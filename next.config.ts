@@ -2,6 +2,7 @@ import type {NextConfig} from 'next';
 
 const nextConfig: NextConfig = {
   /* Dynamic deployment config optimized for Vercel */
+  output: 'standalone',
   typescript: {
     ignoreBuildErrors: true,
   },

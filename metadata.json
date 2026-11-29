@@ -1,4 +1,7 @@
 {
-  "name": "studio-7729586470",
-  "description": "App imported from Firebase Studio"
+  "name": "D4RKV3NOM",
+  "description": "A community reading and writing platform with AI assistance, real-time messaging, stories, and custom themes.",
+  "capabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
 }
