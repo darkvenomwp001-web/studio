@@ -18,10 +18,11 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { cn } from '@/lib/utils';
 import { Badge } from '../ui/badge';
+import { useOnlineStatus } from '@/hooks/useOnlineStatus';
 
 export default function Header() {
   const [mounted, setMounted] = useState(false);
-  const [isOnline, setIsOnline] = useState(true);
+  const isOnline = useOnlineStatus();
   const { user, loading, savedAccounts, switchAccount, removeSavedAccount, signOutFirebase } = useAuth(); 
   const router = useRouter();
   
@@ -31,19 +32,6 @@ export default function Header() {
 
   useEffect(() => {
     setMounted(true);
-    
-    // Connectivity Sensing Node
-    const handleOnline = () => setIsOnline(true);
-    const handleOffline = () => setIsOnline(false);
-    
-    window.addEventListener('online', handleOnline);
-    window.addEventListener('offline', handleOffline);
-    setIsOnline(navigator.onLine);
-    
-    return () => {
-      window.removeEventListener('online', handleOnline);
-      window.removeEventListener('offline', handleOffline);
-    };
   }, []);
   
   if (!mounted) { 
@@ -83,6 +71,8 @@ export default function Header() {
       e.preventDefault();
       e.stopPropagation();
 
+      if (!isOnline) return;
+
       if (isLongPressDetected) {
           setTimeout(() => setIsLongPressDetected(false), 200);
           return;
@@ -111,33 +101,55 @@ export default function Header() {
 
         <nav className="flex items-center gap-2 md:gap-3">
           <div className="hidden md:flex items-center gap-1">
-            <Link href="/" passHref>
-              <Button variant="ghost" className="flex items-center gap-2 text-sm hover:bg-accent/50 hover:text-accent-foreground">
+            {isOnline ? (
+              <Link href="/" passHref>
+                <Button variant="ghost" className="flex items-center gap-2 text-sm hover:bg-accent/50 hover:text-accent-foreground">
+                  <Home className="h-5 w-5" /> Home
+                </Button>
+              </Link>
+            ) : (
+              <Button variant="ghost" disabled className="flex items-center gap-2 text-sm opacity-40 cursor-not-allowed" title="Unavailable offline">
                 <Home className="h-5 w-5" /> Home
               </Button>
-            </Link>
+            )}
             <Link href="/library" passHref>
               <Button variant="ghost" className="flex items-center gap-2 text-sm hover:bg-accent/50 hover:text-accent-foreground">
                 <Library className="h-5 w-5" /> Library
               </Button>
             </Link>
-            <Link href="/search" passHref>
-              <Button variant="ghost" className="flex items-center gap-2 text-sm hover:bg-accent/50 hover:text-accent-foreground">
+            {isOnline ? (
+              <Link href="/search" passHref>
+                <Button variant="ghost" className="flex items-center gap-2 text-sm hover:bg-accent/50 hover:text-accent-foreground">
+                  <Search className="h-5 w-5" /> Search
+                </Button>
+              </Link>
+            ) : (
+              <Button variant="ghost" disabled className="flex items-center gap-2 text-sm opacity-40 cursor-not-allowed" title="Unavailable offline">
                 <Search className="h-5 w-5" /> Search
               </Button>
-            </Link>
-            {user && (
+            )}
+            {user && (isOnline ? (
               <Link href="/write" passHref>
                 <Button variant="ghost" className="flex items-center gap-2 text-sm hover:bg-accent/50 hover:text-accent-foreground">
                   <Edit3 className="h-5 w-5" /> Write
                 </Button>
               </Link>
-            )}
-            <Link href="/notifications" passHref>
-              <Button variant="ghost" className="flex items-center gap-2 text-sm hover:bg-accent/50 hover:text-accent-foreground">
+            ) : (
+              <Button variant="ghost" disabled className="flex items-center gap-2 text-sm opacity-40 cursor-not-allowed" title="Unavailable offline">
+                <Edit3 className="h-5 w-5" /> Write
+              </Button>
+            ))}
+            {isOnline ? (
+              <Link href="/notifications" passHref>
+                <Button variant="ghost" className="flex items-center gap-2 text-sm hover:bg-accent/50 hover:text-accent-foreground">
+                  <Bell className="h-5 w-5" /> Inbox
+                </Button>
+              </Link>
+            ) : (
+              <Button variant="ghost" disabled className="flex items-center gap-2 text-sm opacity-40 cursor-not-allowed" title="Unavailable offline">
                 <Bell className="h-5 w-5" /> Inbox
               </Button>
-            </Link>
+            )}
           </div>
           
           {loading ? (

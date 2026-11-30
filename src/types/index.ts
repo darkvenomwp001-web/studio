@@ -227,7 +227,7 @@ export interface Message {
     isUnsent?: boolean;
 }
 
-export type ReactionType = 'like' | 'love' | 'haha' | 'sad' | 'angry' | 'happy';
+export type ReactionType = 'like' | 'love' | 'haha' | 'wow' | 'sad' | 'angry' | 'happy';
 
 export interface Reaction {
     id: string; 
@@ -288,15 +288,21 @@ export interface StatusUpdate {
     mediaType?: 'image' | 'video';
     images?: { url: string; mediaType: 'image' | 'video' }[];
     collageLayout?: 'single' | '2-v' | '2-h' | '3-t' | '4-g';
+    note?: string;
+    backgroundStyle?: string;
     textOverlay?: string;
     expiresAt: any | null;
     createdAt: any;
+    updatedAt?: any;
     status: 'published' | 'draft';
     visibility: 'public' | 'close-friends';
     isHidden?: boolean;
     mediaTransform?: { scale: number; rotation: number; x: number; y: number };
     reactionsCount?: number;
     reactionCounts?: Record<string, number>;
+    repostsCount?: number;
+    mentions?: { userId: string; username: string; position: { x: number; y: number }; scale?: number; rotation?: number }[];
+    stickers?: { emoji: string; position: { x: number; y: number }; scale?: number; rotation?: number }[];
     textOverlayStyle?: {
         font?: 'sans' | 'serif' | 'mono';
         alignment?: 'left' | 'center' | 'right';

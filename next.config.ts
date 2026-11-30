@@ -45,17 +45,21 @@ const nextConfig: NextConfig = {
         '@opentelemetry/otlp-grpc-exporter-base': 'empty-module',
         '@opentelemetry/otlp-proto-exporter-base': 'empty-module',
         '@opentelemetry/otlp-transformer': 'empty-module',
+        '@opentelemetry/exporter-trace-otlp-grpc': 'empty-module',
+        '@opentelemetry/sdk-node': 'empty-module',
       },
     },
   },
   webpack: (config) => {
-    // Fix for @opentelemetry/exporter-jaeger error on Vercel/Genkit
+    // Fix for @opentelemetry errors on Vercel/Genkit
     config.resolve.alias = {
       ...config.resolve.alias,
       '@opentelemetry/exporter-jaeger': false,
       '@opentelemetry/otlp-grpc-exporter-base': false,
       '@opentelemetry/otlp-proto-exporter-base': false,
       '@opentelemetry/otlp-transformer': false,
+      '@opentelemetry/exporter-trace-otlp-grpc': false,
+      '@opentelemetry/sdk-node': false,
     };
     return config;
   },

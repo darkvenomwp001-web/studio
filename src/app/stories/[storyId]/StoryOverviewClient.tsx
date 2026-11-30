@@ -25,7 +25,9 @@ import {
   Lock,
   ChevronDown,
   Share2,
-  Calendar
+  Calendar,
+  DownloadCloud,
+  CheckCircle2
 } from 'lucide-react';
 import type { Story, UserSummary, Chapter } from '@/types';
 import { useToast } from '@/hooks/use-toast';
@@ -33,22 +35,46 @@ import { useAuth } from '@/hooks/useAuth';
 import { cn, formatCompactNumber } from '@/lib/utils';
 import { db } from '@/lib/firebase';
 import { doc, onSnapshot, collection, query, where, Timestamp, updateDoc, increment } from 'firebase/firestore';
+import { useOnlineStatus } from '@/hooks/useOnlineStatus';
+import { getOfflineStory, isStorySavedOffline, parseSafeTimestamp, removeOfflineStory, saveStoryOffline } from '@/lib/offline-db';
 
 export default function StoryOverviewClient({ storyId }: { storyId: string }) {
   const router = useRouter();
   const { user, addToLibrary, removeFromLibrary, authLoading } = useAuth();
   const { toast } = useToast();
+  const isOnline = useOnlineStatus();
+  const isOffline = !isOnline;
 
   const [story, setStory] = useState<Story | null>(null);
   const [authorInfo, setAuthorInfo] = useState<UserSummary | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isDescriptionExpanded, setIsDescriptionExpanded] = useState(false);
   const [commentCount, setCommentCount] = useState(0);
+  const [isSavedOffline, setIsSavedOffline] = useState(false);
+  const [isTogglingOffline, setIsTogglingOffline] = useState(false);
+
+  useEffect(() => {
+    if (!storyId) return;
+    isStorySavedOffline(storyId).then(setIsSavedOffline).catch(() => {});
+  }, [storyId]);
 
   useEffect(() => {
     if (!storyId) return;
 
     setIsLoading(true);
+    if (isOffline) {
+      getOfflineStory(storyId)
+        .then((offlineStory) => {
+          if (offlineStory) {
+            setStory(offlineStory);
+            setAuthorInfo(offlineStory.author);
+          }
+          setIsLoading(false);
+        })
+        .catch(() => setIsLoading(false));
+      return;
+    }
+
     const storyDocRef = doc(db, 'stories', storyId);
     const unsubscribeStory = onSnapshot(storyDocRef, (docSnap) => {
         if (docSnap.exists()) {
@@ -57,18 +83,25 @@ export default function StoryOverviewClient({ storyId }: { storyId: string }) {
             setAuthorInfo(data.author);
         }
         setIsLoading(false);
+    }, async () => {
+        const offlineStory = await getOfflineStory(storyId);
+        if (offlineStory) {
+          setStory(offlineStory);
+          setAuthorInfo(offlineStory.author);
+        }
+        setIsLoading(false);
     });
 
     const commentsQuery = query(collection(db, 'comments'), where('storyId', '==', storyId));
     const unsubscribeComments = onSnapshot(commentsQuery, (snapshot) => {
       setCommentCount(snapshot.size);
-    });
+    }, () => {});
 
     return () => {
       unsubscribeStory();
       unsubscribeComments();
     };
-  }, [storyId]);
+  }, [storyId, isOffline]);
 
   const publishedChapters = useMemo(() => {
     if (!story) return [];
@@ -81,8 +114,8 @@ export default function StoryOverviewClient({ storyId }: { storyId: string }) {
         
         // Hide scheduled chapters
         if (ch.scheduledAt) {
-            const scheduledDate = ch.scheduledAt instanceof Timestamp ? ch.scheduledAt.toDate() : new Date(ch.scheduledAt);
-            if (scheduledDate > new Date()) return false;
+            const scheduledDate = parseSafeTimestamp(ch.scheduledAt);
+            if (scheduledDate && scheduledDate > new Date()) return false;
         }
 
         // Standard checks
@@ -114,6 +147,26 @@ export default function StoryOverviewClient({ storyId }: { storyId: string }) {
       removeFromLibrary(story.id);
     } else {
       addToLibrary(story);
+    }
+  };
+
+  const handleToggleOfflineSave = async () => {
+    if (!story || isOffline || isTogglingOffline) return;
+    setIsTogglingOffline(true);
+    try {
+      if (isSavedOffline) {
+        await removeOfflineStory(story.id);
+        setIsSavedOffline(false);
+        toast({ title: 'Removed from device', description: `"${story.title}" removed from offline storage.` });
+      } else {
+        await saveStoryOffline(story);
+        setIsSavedOffline(true);
+        toast({ title: 'Saved for offline', description: `"${story.title}" is now readable offline.` });
+      }
+    } catch {
+      toast({ title: 'Save failed', description: 'Could not save this story for offline reading.', variant: 'destructive' });
+    } finally {
+      setIsTogglingOffline(false);
     }
   };
 
@@ -169,14 +222,26 @@ export default function StoryOverviewClient({ storyId }: { storyId: string }) {
               )}>{story.status || 'Ongoing'}</Badge>
           </div>
 
-          <div className="flex items-center gap-3 w-full sm:w-auto">
+          <div className="flex items-center gap-3 w-full sm:w-auto flex-wrap">
               <Button size="lg" className="flex-1 sm:flex-none bg-primary hover:bg-primary/90 text-primary-foreground h-12 px-10 rounded-full shadow-xl shadow-primary/20 text-lg font-bold" onClick={handleReadClick}>
                 <BookOpen className="mr-2 h-5 w-5" /> Start Reading
               </Button>
-              <Button size="icon" variant="outline" className="rounded-full h-12 w-12 border-border/60 hover:bg-muted" onClick={handleLibraryAction} title={isInLibrary ? "In Library" : "Add to Library"}>
+              <Button size="icon" variant="outline" disabled={isOffline} className="rounded-full h-12 w-12 border-border/60 hover:bg-muted" onClick={handleLibraryAction} title={isInLibrary ? "In Library" : "Add to Library"}>
                 {isInLibrary ? <BookmarkCheck className="h-6 w-6 text-primary" /> : <BookmarkPlus className="h-6 w-6 text-muted-foreground" />}
               </Button>
-              {isOwner && (
+              {!isOffline && (
+                <Button
+                  size="icon"
+                  variant="outline"
+                  disabled={isTogglingOffline}
+                  className={cn("rounded-full h-12 w-12 border-border/60 hover:bg-muted", isSavedOffline && "border-emerald-500/40 text-emerald-500 bg-emerald-500/10")}
+                  onClick={handleToggleOfflineSave}
+                  title={isSavedOffline ? "Saved for offline (tap to remove)" : "Save for offline reading"}
+                >
+                  {isTogglingOffline ? <Loader2 className="h-5 w-5 animate-spin" /> : isSavedOffline ? <CheckCircle2 className="h-5 w-5" /> : <DownloadCloud className="h-5 w-5 text-muted-foreground" />}
+                </Button>
+              )}
+              {isOwner && !isOffline && (
                 <Link href={`/write/edit-details?storyId=${story.id}`} passHref>
                     <Button size="icon" variant="outline" className="rounded-full h-12 w-12 border-border/60 hover:bg-muted" title="Manage Manuscript">
                         <Edit className="h-5 w-5 text-muted-foreground" />

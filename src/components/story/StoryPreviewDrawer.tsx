@@ -23,7 +23,9 @@ import {
   Lock,
   ChevronDown,
   ChevronRight,
-  X
+  X,
+  DownloadCloud,
+  CheckCircle2
 } from 'lucide-react';
 import type { Story, UserSummary } from '@/types';
 import { useToast } from '@/hooks/use-toast';
@@ -34,18 +36,29 @@ import { doc, onSnapshot, collection, query, where } from 'firebase/firestore';
 import { useStoryPreview } from '@/context/StoryPreviewProvider';
 import { Drawer, DrawerContent, DrawerHeader, DrawerTitle, DrawerDescription } from '@/components/ui/drawer';
 import { useRouter } from 'next/navigation';
+import { useOnlineStatus } from '@/hooks/useOnlineStatus';
+import { getOfflineStory, isStorySavedOffline, removeOfflineStory, saveStoryOffline } from '@/lib/offline-db';
 
 function StoryPreviewContent({ storyId }: { storyId: string }) {
   const { user, addToLibrary, removeFromLibrary, authLoading } = useAuth();
   const router = useRouter();
   const { toast } = useToast();
   const { onClose } = useStoryPreview();
+  const isOnline = useOnlineStatus();
+  const isOffline = !isOnline;
 
   const [story, setStory] = useState<Story | null>(null);
   const [authorInfo, setAuthorInfo] = useState<UserSummary | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isDescriptionExpanded, setIsDescriptionExpanded] = useState(false);
   const [commentCount, setCommentCount] = useState(0);
+  const [isSavedOffline, setIsSavedOffline] = useState(false);
+  const [isTogglingOffline, setIsTogglingOffline] = useState(false);
+
+  useEffect(() => {
+    if (!storyId) return;
+    isStorySavedOffline(storyId).then(setIsSavedOffline).catch(() => {});
+  }, [storyId]);
 
   useEffect(() => {
     if (!storyId) {
@@ -54,6 +67,22 @@ function StoryPreviewContent({ storyId }: { storyId: string }) {
     }
 
     setIsLoading(true);
+
+    if (isOffline) {
+      getOfflineStory(storyId)
+        .then((offlineStory) => {
+          if (offlineStory) {
+            setStory(offlineStory);
+            setAuthorInfo(offlineStory.author);
+          } else {
+            setStory(null);
+            onClose();
+          }
+          setIsLoading(false);
+        })
+        .catch(() => setIsLoading(false));
+      return;
+    }
     
     const storyDocRef = doc(db, 'stories', storyId);
     const unsubscribeStory = onSnapshot(storyDocRef, (docSnap) => {
@@ -63,8 +92,8 @@ function StoryPreviewContent({ storyId }: { storyId: string }) {
             const canView = 
                 data.visibility === 'Public' ||
                 data.visibility === 'Unlisted' ||
-                (data.visibility === 'Private' && user && (data.author.id === user.id || data.collaborators?.some(c => c.id === user.id))) ||
-                (data.status === 'Draft' && user && (data.author.id === user.id || data.collaborators?.some(c => c.id === user.id)));
+                (data.visibility === 'Private' && user && (data.author?.id === user.id || data.collaborators?.some(c => c.id === user.id))) ||
+                (data.status === 'Draft' && user && (data.author?.id === user.id || data.collaborators?.some(c => c.id === user.id)));
 
             if (canView) {
                 setStory(data);
@@ -78,21 +107,26 @@ function StoryPreviewContent({ storyId }: { storyId: string }) {
             onClose(); // Automatically close if story doesn't exist
         }
         setIsLoading(false);
-    }, (error) => {
+    }, async (error) => {
         console.error("Error fetching story data:", error);
+        const offlineStory = await getOfflineStory(storyId);
+        if (offlineStory) {
+          setStory(offlineStory);
+          setAuthorInfo(offlineStory.author);
+        }
         setIsLoading(false);
     });
 
     const commentsQuery = query(collection(db, 'comments'), where('storyId', '==', storyId));
     const unsubscribeComments = onSnapshot(commentsQuery, (snapshot) => {
       setCommentCount(snapshot.size);
-    });
+    }, () => {});
 
     return () => {
       unsubscribeStory();
       unsubscribeComments();
     };
-  }, [storyId, user, onClose, toast]);
+  }, [storyId, user, onClose, toast, isOffline]);
 
   const publishedChapters = useMemo(() => {
     return story?.chapters?.filter(ch => ch.status === 'Published' || ch.accessType === 'premium') || [];
@@ -110,7 +144,7 @@ function StoryPreviewContent({ storyId }: { storyId: string }) {
   };
 
   const handleLibraryAction = () => {
-    if (!story) return;
+    if (!story || isOffline) return;
     if (!user) {
         router.push('/auth/signin');
         return;
@@ -121,6 +155,26 @@ function StoryPreviewContent({ storyId }: { storyId: string }) {
       removeFromLibrary(story.id);
     } else {
       addToLibrary(story);
+    }
+  };
+
+  const handleToggleOfflineSave = async () => {
+    if (!story || isOffline || isTogglingOffline) return;
+    setIsTogglingOffline(true);
+    try {
+      if (isSavedOffline) {
+        await removeOfflineStory(story.id);
+        setIsSavedOffline(false);
+        toast({ title: 'Removed from device', description: `"${story.title}" removed from offline storage.` });
+      } else {
+        await saveStoryOffline(story);
+        setIsSavedOffline(true);
+        toast({ title: 'Saved for offline', description: `"${story.title}" is now readable offline.` });
+      }
+    } catch {
+      toast({ title: 'Save failed', description: 'Could not save this story for offline reading.', variant: 'destructive' });
+    } finally {
+      setIsTogglingOffline(false);
     }
   };
 
@@ -135,7 +189,7 @@ function StoryPreviewContent({ storyId }: { storyId: string }) {
   if (!story) return null;
   
   const totalPublishedChapters = publishedChapters.length;
-  const isAuthorOrCollaborator = user && (story.author.id === user.id || story.collaborators?.some(c => c.id === user.id));
+  const isAuthorOrCollaborator = user && (story.author?.id === user.id || story.collaborators?.some(c => c.id === user.id));
   const isInLibrary = user?.readingList?.some(item => item.id === story.id);
   const totalVotes = story.chapters?.reduce((acc, chapter) => acc + (chapter.votes || 0), 0) || 0;
 
@@ -156,20 +210,33 @@ function StoryPreviewContent({ storyId }: { storyId: string }) {
         <div className="flex flex-col items-center sm:items-start flex-grow text-center sm:text-left">
           <h1 className="text-2xl md:text-3xl font-headline font-bold text-foreground leading-tight">{story.title}</h1>
           <Link
-            href={`/profile/${story.author.id}`}
-            className="inline-flex items-center gap-2.5 text-md text-muted-foreground hover:text-primary transition-colors group mt-1"
+            href={isOffline ? '#' : `/profile/${story.author?.id || ''}`}
+            onClick={(e) => { if (isOffline) e.preventDefault(); }}
+            className={cn("inline-flex items-center gap-2.5 text-md text-muted-foreground hover:text-primary transition-colors group mt-1", isOffline && "pointer-events-none opacity-60")}
           >
-            <span className="font-medium group-hover:underline">@{story.author.username}</span>
+            <span className="font-medium group-hover:underline">@{story.author?.username || 'unknown'}</span>
           </Link>
         
-          <div className="flex items-center gap-2 mt-4">
+          <div className="flex items-center gap-2 mt-4 flex-wrap justify-center sm:justify-start">
               <Button size="lg" onClick={handleReadClick} className="bg-primary hover:bg-primary/90 text-primary-foreground shadow-lg rounded-full px-8">
                 <BookOpen className="mr-2 h-5 w-5" /> Read
               </Button>
-              <Button size="icon" variant="outline" className="rounded-full h-11 w-11" onClick={handleLibraryAction}>
+              <Button size="icon" variant="outline" disabled={isOffline} className="rounded-full h-11 w-11" onClick={handleLibraryAction} title={isInLibrary ? 'In Library' : 'Add to Library'}>
                 {isInLibrary ? <BookmarkCheck className="h-5 w-5 text-primary" /> : <BookmarkPlus className="h-5 w-5" />}
               </Button>
-              {isAuthorOrCollaborator && (
+              {!isOffline && (
+                <Button
+                  size="icon"
+                  variant="outline"
+                  disabled={isTogglingOffline}
+                  className={cn("rounded-full h-11 w-11", isSavedOffline && "border-emerald-500/40 text-emerald-500 bg-emerald-500/10")}
+                  onClick={handleToggleOfflineSave}
+                  title={isSavedOffline ? 'Saved for offline (tap to remove)' : 'Save for offline reading'}
+                >
+                  {isTogglingOffline ? <Loader2 className="h-5 w-5 animate-spin" /> : isSavedOffline ? <CheckCircle2 className="h-5 w-5" /> : <DownloadCloud className="h-5 w-5" />}
+                </Button>
+              )}
+              {isAuthorOrCollaborator && !isOffline && (
                 <Link href={`/write/edit-details?storyId=${story.id}`} onClick={onClose} passHref>
                     <Button size="icon" variant="outline" className="rounded-full h-11 w-11">
                     <Edit className="h-5 w-5" />

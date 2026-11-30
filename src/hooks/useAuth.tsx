@@ -47,6 +47,7 @@ import { errorEmitter } from '@/firebase/error-emitter';
 import { FirestorePermissionError, type SecurityRuleContext } from '@/firebase/errors';
 
 const USER_STORAGE_NAME = 'litverse_user_info';
+const OFFLINE_USER_STORAGE_NAME = 'litverse_offline_user';
 const SAVED_ACCOUNTS_STORAGE_NAME = 'litverse_saved_identities';
 
 interface AppUser extends AppUserType {
@@ -107,14 +108,20 @@ const AUTH_PAGES = ['/auth/signin', '/auth/signup'];
 const DEFAULT_HOME_PATH = '/';
 const DEFAULT_LOGIN_PATH = '/auth/signin';
 
-function AuthGuard() {
-  const { user, loading, authLoading, isSwitchingIdentities } = useAuth();
+function AuthGuard({ isSwitchingIdentities }: { isSwitchingIdentities: boolean }) {
+  const { user, loading, authLoading } = useAuth();
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
 
   useEffect(() => {
     if (loading || authLoading || isSwitchingIdentities) return;
+
+    // Never kick offline users to /auth/signin; offline mode routes to /library or reader
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      return;
+    }
+
     const isAuthRoute = AUTH_PAGES.includes(pathname);
     const isAuthenticated = user && !user.isAnonymous;
     
@@ -135,13 +142,7 @@ function AuthGuard() {
 }
 
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const [user, setUser] = useState<AppUser | null>(() => {
-    if (typeof window !== 'undefined') {
-      const cached = sessionStorage.getItem(USER_STORAGE_NAME);
-      return cached ? JSON.parse(cached) : null;
-    }
-    return null;
-  });
+  const [user, setUser] = useState<AppUser | null>(null);
 
   const [savedAccounts, setSavedAccounts] = useState<SavedIdentity[]>([]);
   const [loading, setLoading] = useState(true);
@@ -159,8 +160,23 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (typeof window !== 'undefined') {
+        const cachedUser = sessionStorage.getItem(USER_STORAGE_NAME) || localStorage.getItem(OFFLINE_USER_STORAGE_NAME);
+        if (cachedUser) {
+            try {
+                const parsed = JSON.parse(cachedUser);
+                setUser(prev => prev ?? parsed);
+            } catch {
+                // ignore malformed storage
+            }
+        }
         const stored = localStorage.getItem(SAVED_ACCOUNTS_STORAGE_NAME);
-        if (stored) setSavedAccounts(JSON.parse(stored));
+        if (stored) {
+            try {
+                setSavedAccounts(JSON.parse(stored));
+            } catch {
+                // ignore malformed storage
+            }
+        }
     }
   }, []);
 
@@ -238,17 +254,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!user || user.isAnonymous) return;
+    if (typeof navigator !== 'undefined' && !navigator.onLine) return;
     const userStatusRef = ref(rtdb, `/status/${user.id}`);
     const connectedRef = ref(rtdb, '.info/connected');
     const unsub = onValue(connectedRef, (snap) => {
       if (snap.val() === false) return;
       onDisconnect(userStatusRef).set({ state: 'offline', last_changed: rtdbTimestamp(), active_path: null }).then(() => {
         set(userStatusRef, { state: 'online', last_changed: rtdbTimestamp(), active_path: window.location.pathname });
-      });
+      }).catch(() => {});
     });
     return () => {
       unsub();
-      set(userStatusRef, { state: 'offline', last_changed: rtdbTimestamp(), active_path: null });
+      if (typeof navigator === 'undefined' || navigator.onLine) {
+        set(userStatusRef, { state: 'offline', last_changed: rtdbTimestamp(), active_path: null }).catch(() => {});
+      }
     };
   }, [user]);
 
@@ -290,7 +309,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
               followingIds: firestoreUserData.followingIds || [],
               closeFriendIds: firestoreUserData.closeFriendIds || [],
               fcmTokens: firestoreUserData.fcmTokens || [],
-              readingList: firestoreUserData.readingList || [],
+              readingList: Array.from(
+                new Map(
+                  (firestoreUserData.readingList || [])
+                    .filter((item): item is ReadingListItem => Boolean(item && item.id))
+                    .map((item) => [String(item.id).trim(), { ...item, id: String(item.id).trim() }])
+                ).values()
+              ),
               isAnonymous: firebaseUser.isAnonymous,
               isVerified: firestoreUserData.isVerified || false,
               isBanned: firestoreUserData.isBanned || false,
@@ -302,7 +327,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
               updatedAt: firestoreUserData.updatedAt,
             };
             setUser(fullUser);
-            if (typeof window !== 'undefined') sessionStorage.setItem(USER_STORAGE_NAME, JSON.stringify(fullUser));
+            if (typeof window !== 'undefined') {
+              sessionStorage.setItem(USER_STORAGE_NAME, JSON.stringify(fullUser));
+              try {
+                localStorage.setItem(OFFLINE_USER_STORAGE_NAME, JSON.stringify(fullUser));
+              } catch {
+                // ignore storage quota errors
+              }
+            }
             
             if (!firebaseUser.isAnonymous) {
               addSavedAccount({ 
@@ -317,18 +349,36 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             if(fullUser.achievements) handleAchievementUnlock(fullUser.achievements, oldAchievements);
             setLoading(false);
           } else {
+            // If offline and we already have cached user data, keep it instead of overwriting
+            if (typeof navigator !== 'undefined' && !navigator.onLine && user) {
+              setLoading(false);
+              return;
+            }
             const isAnonymous = firebaseUser.isAnonymous;
             const username = isAnonymous ? `Guest${firebaseUser.uid.substring(0, 6)}` : firebaseUser.displayName?.replace(/\s/g, '').toLowerCase() || firebaseUser.email?.split('@')[0].toLowerCase() || `user_${firebaseUser.uid.substring(0, 5)}`;
             const displayName = isAnonymous ? 'A Mysterious Guest' : (firebaseUser.displayName || username);
             const newUserProfile: any = { id: firebaseUser.uid, username, displayName, email: firebaseUser.email || '', emailVerified: firebaseUser.emailVerified, avatarUrl: firebaseUser.photoURL || `https://placehold.co/100x100.png?text=${displayName.charAt(0).toUpperCase()}`, bio: isAnonymous ? 'Just visiting!' : 'New to DVHIDEOUT!', messagingPreference: 'everyone', privacySettings: { lastSeen: 'everyone', onlineStatus: 'everyone', profilePhoto: 'everyone', stories: 'everyone', readReceipts: true }, level: 1, xp: 0, achievements: [], notificationSettings: { emailOnNewFollower: true, emailOnCommentReply: true, emailOnNewLetter: true, emailOnNews: false }, followersCount: 0, followingCount: 0, followingIds: [], closeFriendIds: [], fcmTokens: [], readingList: [], readerSettings: { swipeToNavigate: true, navigationStyle: 'horizontal', autoNextChapter: false }, isAnonymous, createdAt: serverTimestamp(), updatedAt: serverTimestamp() };
-            setDoc(userRef, newUserProfile, { merge: true }).catch(async (serverError) => {
-                errorEmitter.emit('permission-error', new FirestorePermissionError({ path: userRef.path, operation: 'create', requestResourceData: newUserProfile }));
+            setDoc(userRef, newUserProfile, { merge: true }).catch(async () => {
+                if (typeof navigator === 'undefined' || navigator.onLine) {
+                  errorEmitter.emit('permission-error', new FirestorePermissionError({ path: userRef.path, operation: 'create', requestResourceData: newUserProfile }));
+                }
             });
             setUser(newUserProfile); 
-            if (typeof window !== 'undefined') sessionStorage.setItem(USER_STORAGE_NAME, JSON.stringify(newUserProfile));
+            if (typeof window !== 'undefined') {
+              sessionStorage.setItem(USER_STORAGE_NAME, JSON.stringify(newUserProfile));
+              try {
+                localStorage.setItem(OFFLINE_USER_STORAGE_NAME, JSON.stringify(newUserProfile));
+              } catch {
+                // ignore
+              }
+            }
             setLoading(false);
           }
         }, async (error) => {
+            setLoading(false);
+            if (typeof navigator !== 'undefined' && (!navigator.onLine || error?.code === 'unavailable')) {
+              return;
+            }
             errorEmitter.emit('permission-error', new FirestorePermissionError({ path: userRef.path, operation: 'get' }));
         });
         
@@ -350,13 +400,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             }
             setNotifications(fetchedNotifs);
         }, async (error) => {
+            if (typeof navigator !== 'undefined' && (!navigator.onLine || error?.code === 'unavailable')) {
+              return;
+            }
             errorEmitter.emit('permission-error', new FirestorePermissionError({ path: 'notifications', operation: 'list' }));
         });
 
         const lettersQuery = query(collection(db, 'letters'), where('authorId', '==', firebaseUser.uid), where('isReadByAuthor', '==', false));
         unsubscribeLetters = onSnapshot(lettersQuery, (snapshot) => {
           setUnreadLettersCount(snapshot.size);
-        });
+        }, () => {});
 
         const convsQuery = query(collection(db, 'conversations'), where('participantIds', 'array-contains', firebaseUser.uid));
         unsubscribeConvs = onSnapshot(convsQuery, (snapshot) => {
@@ -365,10 +418,25 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             return data.lastMessage?.senderId !== firebaseUser.uid && data.lastMessage?.isRead === false;
           }).length;
           setUnreadConversationsCount(count);
-        });
+        }, () => {});
 
-        getRedirectResult(auth).then((result) => { if (result) showIsland({ title: "Archival Access Restored", type: 'success' }); }).catch(console.error);
+        if (typeof navigator === 'undefined' || navigator.onLine) {
+          getRedirectResult(auth).then((result) => { if (result) showIsland({ title: "Archival Access Restored", type: 'success' }); }).catch(console.error);
+        }
       } else {
+        // If offline and we have cached offline user data, keep it accessible for offline reading
+        if (typeof window !== 'undefined' && typeof navigator !== 'undefined' && !navigator.onLine) {
+          const cachedOffline = localStorage.getItem(OFFLINE_USER_STORAGE_NAME);
+          if (cachedOffline) {
+            try {
+              setUser(JSON.parse(cachedOffline));
+              setLoading(false);
+              return;
+            } catch {
+              // ignore
+            }
+          }
+        }
         setUser(null);
         setLoading(false);
         setNotifications([]);
@@ -505,6 +573,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       await signOut(auth);
       if (typeof window !== 'undefined') {
           sessionStorage.removeItem(USER_STORAGE_NAME);
+          localStorage.removeItem(OFFLINE_USER_STORAGE_NAME);
           localStorage.removeItem(SAVED_ACCOUNTS_STORAGE_NAME);
           setSavedAccounts([]);
       }
@@ -629,24 +698,31 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const addToLibrary = useCallback(async (story: Story) => {
     if (!user) return;
-    const item: ReadingListItem = { id: story.id, title: story.title, author: story.author, chapters: story.chapters, lastUpdated: story.lastUpdated, coverImageUrl: story.coverImageUrl, status: story.status };
-    updateDoc(doc(db, 'users', user.id), { readingList: arrayUnion(item) })
+    const cleanId = String(story.id).trim();
+    const item: ReadingListItem = { id: cleanId, title: story.title, author: story.author, chapters: story.chapters, lastUpdated: story.lastUpdated, coverImageUrl: story.coverImageUrl, status: story.status };
+    const existingMap = new Map<string, ReadingListItem>();
+    for (const entry of user.readingList || []) {
+      if (!entry || !entry.id) continue;
+      const eid = String(entry.id).trim();
+      if (eid && eid !== cleanId) existingMap.set(eid, { ...entry, id: eid });
+    }
+    const dedupedList = [item, ...Array.from(existingMap.values())];
+    updateDoc(doc(db, 'users', user.id), { readingList: dedupedList })
         .then(() => showIsland({ title: "Manuscript Archived", type: 'success' }))
-        .catch(async (error) => {
-            errorEmitter.emit('permission-error', new FirestorePermissionError({ path: `users/${user.id}`, operation: 'update', requestResourceData: { readingList: 'arrayUnion' } }));
+        .catch(async () => {
+            errorEmitter.emit('permission-error', new FirestorePermissionError({ path: `users/${user.id}`, operation: 'update', requestResourceData: { readingList: 'update' } }));
         });
   }, [user, showIsland]);
 
   const removeFromLibrary = useCallback(async (storyId: string) => {
     if (!user) return;
-    const itemToRemove = user.readingList?.find(i => i.id === storyId);
-    if (itemToRemove) {
-        updateDoc(doc(db, 'users', user.id), { readingList: arrayRemove(itemToRemove) })
-            .then(() => showIsland({ title: "Archive entry removed", type: 'info' }))
-            .catch(async (error) => {
-                errorEmitter.emit('permission-error', new FirestorePermissionError({ path: `users/${user.id}`, operation: 'update', requestResourceData: { readingList: 'arrayRemove' } }));
-            });
-    }
+    const cleanId = String(storyId).trim();
+    const filteredList = (user.readingList || []).filter(i => i && String(i.id).trim() !== cleanId);
+    updateDoc(doc(db, 'users', user.id), { readingList: filteredList })
+        .then(() => showIsland({ title: "Archive entry removed", type: 'info' }))
+        .catch(async () => {
+            errorEmitter.emit('permission-error', new FirestorePermissionError({ path: `users/${user.id}`, operation: 'update', requestResourceData: { readingList: 'remove' } }));
+        });
   }, [user, showIsland]);
 
   const setNewUserPassword = useCallback(async (password: string) => {
@@ -722,7 +798,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   return (
     <AuthContext.Provider value={contextValue}>
       <Suspense fallback={null}>
-        <AuthGuard />
+        <AuthGuard isSwitchingIdentities={isSwitchingIdentities} />
       </Suspense>
       {children}
     </AuthContext.Provider>

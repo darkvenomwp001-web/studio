@@ -92,7 +92,8 @@ import {
   Bird,
   Trees,
   CloudLightning,
-  Hash
+  Hash,
+  WifiOff
 } from 'lucide-react';
 import { useTheme } from 'next-themes';
 import { ScrollArea, ScrollBar } from '@/components/ui/scroll-area';
@@ -116,6 +117,15 @@ import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from '
 import { Textarea } from '@/components/ui/textarea';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { useOnlineStatus } from '@/hooks/useOnlineStatus';
+import {
+  getOfflineStory,
+  isStorySavedOffline,
+  saveStoryOffline,
+  saveReadingProgress,
+  prefetchNextChapterForLibraryStory,
+  parseSafeTimestamp,
+} from '@/lib/offline-db';
 
 type FontSize = 'sm' | 'base' | 'lg' | 'xl';
 type FontFamily = 'sans' | 'serif';
@@ -146,10 +156,35 @@ export default function ChapterReaderClient({ storyId, chapterId }: { storyId: s
   const { showIsland } = useDynamicIsland();
   const { toast } = useToast();
   const { theme, setTheme } = useTheme();
-  
+  const isOnline = useOnlineStatus();
+  const isOffline = !isOnline;
+
+  // Resolve storyId & chapterId safely even when booted from an offline SW shell
+  const [resolvedIds, setResolvedIds] = useState<{ storyId: string; chapterId: string }>({
+    storyId,
+    chapterId,
+  });
+
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      const match = window.location.pathname.match(/^\/stories\/([^/]+)\/read\/([^/]+)/);
+      if (match) {
+        const pathStoryId = decodeURIComponent(match[1]);
+        const pathChapterId = decodeURIComponent(match[2]);
+        setResolvedIds({ storyId: pathStoryId, chapterId: pathChapterId });
+        return;
+      }
+    }
+    setResolvedIds({ storyId, chapterId });
+  }, [storyId, chapterId, pathname]);
+
+  const activeStoryId = resolvedIds.storyId;
+  const activeChapterId = resolvedIds.chapterId;
+
   const [story, setStory] = useState<Story | null>(null);
   const [currentChapter, setCurrentChapter] = useState<Chapter | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const [offlineNotSaved, setOfflineNotSaved] = useState(false);
   
   const [controlsVisible, setControlsVisible] = useState(true);
   const lastScrollY = useRef(0);
@@ -159,7 +194,6 @@ export default function ChapterReaderClient({ storyId, chapterId }: { storyId: s
   const [isAccessGranted, setIsAccessGranted] = useState(false);
   const [accessReason, setAccessReason] = useState<'locked' | 'scheduled' | 'exclusive' | 'none'>('none');
   const [isVoting, setIsVoting] = useState(false);
-  const [isOffline, setIsOffline] = useState(false);
 
   // Discussion Node state
   const [paragraphCommentCounts, setParagraphCommentCounts] = useState<Record<string, number>>({});
@@ -214,19 +248,16 @@ export default function ChapterReaderClient({ storyId, chapterId }: { storyId: s
     ],
     content: '',
     editable: false,
+    immediatelyRender: false,
   });
 
-  useEffect(() => {
-    if (editor && currentChapter) {
-      editor.commands.setContent(currentChapter.content, false);
-      scanParagraphComments();
+  const scanParagraphComments = useCallback(async () => {
+    if (!activeStoryId || !activeChapterId || isOffline) {
+      if (isOffline) setParagraphCommentCounts({});
+      return;
     }
-  }, [editor, currentChapter?.id, currentChapter?.content]);
-
-  const scanParagraphComments = async () => {
-    if (!storyId || !chapterId) return;
     try {
-        const q = query(collection(db, 'comments'), where('storyId', '==', storyId), where('chapterId', '==', chapterId));
+        const q = query(collection(db, 'comments'), where('storyId', '==', activeStoryId), where('chapterId', '==', activeChapterId));
         const snap = await getDocs(q);
         const counts: Record<string, number> = {};
         snap.forEach(d => {
@@ -237,7 +268,14 @@ export default function ChapterReaderClient({ storyId, chapterId }: { storyId: s
         });
         setParagraphCommentCounts(counts);
     } catch (e) { console.error(e); }
-  };
+  }, [activeStoryId, activeChapterId, isOffline]);
+
+  useEffect(() => {
+    if (editor && currentChapter) {
+      editor.commands.setContent(currentChapter.content, false);
+      scanParagraphComments();
+    }
+  }, [editor, currentChapter?.id, currentChapter?.content, scanParagraphComments]);
 
   useEffect(() => {
     if (!editor) return;
@@ -249,7 +287,7 @@ export default function ChapterReaderClient({ storyId, chapterId }: { storyId: s
             if (!text) return;
             
             const count = paragraphCommentCounts[text];
-            if (count) {
+            if (count && !isOffline) {
                 p.setAttribute('data-has-comments', 'true');
                 if (!p.querySelector('.discussion-node')) {
                     const node = document.createElement('div');
@@ -257,7 +295,7 @@ export default function ChapterReaderClient({ storyId, chapterId }: { storyId: s
                     node.innerHTML = `💬 <span class="text-[9px] font-black">${count}</span>`;
                     node.onclick = (e) => {
                         e.stopPropagation();
-                        router.push(`/stories/${storyId}/read/${chapterId}/comments?quote=${encodeURIComponent(text)}`);
+                        router.push(`/stories/${activeStoryId}/read/${activeChapterId}/comments?quote=${encodeURIComponent(text)}`);
                     };
                     p.appendChild(node);
                 }
@@ -269,14 +307,14 @@ export default function ChapterReaderClient({ storyId, chapterId }: { storyId: s
     };
 
     scanDOM();
-  }, [editor, paragraphCommentCounts, storyId, chapterId, router]);
+  }, [editor, paragraphCommentCounts, activeStoryId, activeChapterId, router, isOffline]);
 
   const wordCount = useMemo(() => editor?.storage.characterCount.words() || 0, [editor?.storage.characterCount.words()]);
   const totalMinutes = useMemo(() => Math.max(1, Math.round(wordCount / 225)), [wordCount]);
   const minutesLeft = useMemo(() => Math.max(0, Math.round(totalMinutes * (1 - readingProgress / 100))), [totalMinutes, readingProgress]);
 
   useEffect(() => {
-    if (isLoading || ambientSound === 'none') {
+    if (isLoading || ambientSound === 'none' || isOffline) {
         if (audioRef.current) audioRef.current.pause();
         return;
     }
@@ -296,7 +334,7 @@ export default function ChapterReaderClient({ storyId, chapterId }: { storyId: s
     return () => {
         if (audioRef.current) audioRef.current.pause();
     };
-  }, [ambientSound, isLoading, atmosphereVolume]);
+  }, [ambientSound, isLoading, atmosphereVolume, isOffline]);
 
   const filteredChapters = useMemo(() => {
     if (!story || !searchTerm.trim()) return story?.chapters || [];
@@ -340,6 +378,20 @@ export default function ChapterReaderClient({ storyId, chapterId }: { storyId: s
       return [...sortedChapters].reverse().find(c => c.order < (currentChapter.order || 0))?.id;
   }, [sortedChapters, currentChapter]);
 
+  const navigateToChapter = useCallback((targetChapterId: string) => {
+    if (!targetChapterId || !activeStoryId) return;
+    const nextPath = `/stories/${activeStoryId}/read/${targetChapterId}`;
+    if (isOffline) {
+      setResolvedIds({ storyId: activeStoryId, chapterId: targetChapterId });
+      if (typeof window !== 'undefined') {
+        window.history.replaceState(null, '', nextPath);
+        window.scrollTo({ top: 0, behavior: 'auto' });
+      }
+    } else {
+      router.push(nextPath);
+    }
+  }, [activeStoryId, isOffline, router]);
+
   const handleTouchStart = (e: React.TouchEvent) => {
     if (isInteractionLocked) return;
     touchStartY.current = e.targetTouches[0].clientY;
@@ -359,9 +411,9 @@ export default function ChapterReaderClient({ storyId, chapterId }: { storyId: s
 
     if (Math.abs(diffY) > Math.abs(diffX) && Math.abs(diffY) > threshold) {
         if (diffY > 0 && isAtBottom && nextChapterId) {
-            router.push(`/stories/${storyId}/read/${nextChapterId}`);
+            navigateToChapter(nextChapterId);
         } else if (diffY < 0 && isAtTop && prevChapterId) {
-            router.push(`/stories/${storyId}/read/${prevChapterId}`);
+            navigateToChapter(prevChapterId);
         }
     }
   };
@@ -385,58 +437,171 @@ export default function ChapterReaderClient({ storyId, chapterId }: { storyId: s
     return () => clearInterval(interval);
   }, [autoScrollSpeed]);
 
-  useEffect(() => {
-    if (!storyId || !chapterId) { setIsLoading(false); return; }
-    setIsLoading(true);
-    const storyDocRef = doc(db, 'stories', storyId);
-    const unsubscribeStory = onSnapshot(storyDocRef, (docSnap) => {
-      if (docSnap.exists()) {
-        const storyData = { id: docSnap.id, ...docSnap.data() } as Story;
-        setStory(storyData);
-        
-        const disclaimerKey = `disclaimer-seen-${storyId}`;
-        if (storyData.disclaimer && !sessionStorage.getItem(disclaimerKey)) {
-            setIsDisclaimerOpen(true);
-        }
+  const applyStoryData = useCallback((storyData: Story) => {
+    setStory(storyData);
+    setOfflineNotSaved(false);
 
-        const chapterData = storyData.chapters?.find(c => c.id === chapterId);
-        if (chapterData) {
-          setCurrentChapter(chapterData);
-          const isOwner = currentUser && (storyData.author.id === currentUser.id || storyData.collaboratorIds?.includes(currentUser.id));
-          let hasAccess = false;
-          let reason: 'locked' | 'scheduled' | 'exclusive' | 'none' = 'none';
-          if (isOwner) hasAccess = true;
-          else {
-              if (chapterData.scheduledAt) {
-                  const scheduledTime = (chapterData.scheduledAt as Timestamp).toDate();
-                  if (scheduledTime > new Date()) reason = 'scheduled';
-                  else hasAccess = true;
-              }
-              if (chapterData.accessType === 'exclusive') {
-                  if (currentUser && chapterData.invitedUserIds?.includes(currentUser.id)) hasAccess = true;
-                  else { hasAccess = false; reason = 'exclusive'; }
-              } else if (!chapterData.scheduledAt || reason !== 'scheduled') {
-                  if (chapterData.status === 'Published' || chapterData.accessType === 'premium') hasAccess = true;
-                  else reason = 'locked';
-              }
+    const disclaimerKey = `disclaimer-seen-${activeStoryId}`;
+    if (storyData.disclaimer && typeof sessionStorage !== 'undefined' && !sessionStorage.getItem(disclaimerKey)) {
+      setIsDisclaimerOpen(true);
+    }
+
+    const chapters = storyData.chapters || [];
+    const chapterData =
+      chapters.find(c => c.id === activeChapterId) ||
+      [...chapters].sort((a, b) => a.order - b.order)[0];
+
+    if (chapterData) {
+      setCurrentChapter(chapterData);
+      const authorId = storyData.author?.id;
+      const isOwner = currentUser && authorId && (authorId === currentUser.id || storyData.collaboratorIds?.includes(currentUser.id));
+      let hasAccess = false;
+      let reason: 'locked' | 'scheduled' | 'exclusive' | 'none' = 'none';
+
+      if (isOwner) {
+        hasAccess = true;
+      } else {
+        if (chapterData.scheduledAt) {
+          const scheduledTime = parseSafeTimestamp(chapterData.scheduledAt);
+          if (scheduledTime && scheduledTime > new Date()) {
+            reason = 'scheduled';
+          } else {
+            hasAccess = true;
           }
-          setIsAccessGranted(hasAccess);
-          setAccessReason(reason);
-        } else { router.push(`/stories/${storyId}`); }
-      } else { router.push('/'); }
+        }
+        if (chapterData.accessType === 'exclusive') {
+          if (currentUser && chapterData.invitedUserIds?.includes(currentUser.id)) {
+            hasAccess = true;
+          } else {
+            hasAccess = false;
+            reason = 'exclusive';
+          }
+        } else if (!chapterData.scheduledAt || reason !== 'scheduled') {
+          if (chapterData.status === 'Published' || chapterData.accessType === 'premium') {
+            hasAccess = true;
+          } else {
+            reason = 'locked';
+          }
+        }
+      }
+
+      setIsAccessGranted(hasAccess);
+      setAccessReason(reason);
+
+      if (hasAccess) {
+        saveReadingProgress({
+          storyId: storyData.id,
+          chapterId: chapterData.id,
+          chapterTitle: chapterData.title,
+          chapterOrder: chapterData.order,
+          scrollProgress: 0,
+        }).catch(() => {});
+      }
+    } else {
+      if (isOffline) {
+        setOfflineNotSaved(true);
+      } else {
+        router.push(`/stories/${activeStoryId}`);
+      }
+    }
+  }, [activeStoryId, activeChapterId, currentUser, isOffline, router]);
+
+  useEffect(() => {
+    if (!activeStoryId || !activeChapterId) {
       setIsLoading(false);
-    });
-    return () => unsubscribeStory();
-  }, [storyId, chapterId, currentUser?.id, router, toast, authLoading]);
+      return;
+    }
+
+    let cancelled = false;
+    setIsLoading(true);
+    setOfflineNotSaved(false);
+
+    const loadFromOffline = async () => {
+      const offlineStory = await getOfflineStory(activeStoryId);
+      if (cancelled) return;
+      if (offlineStory) {
+        applyStoryData(offlineStory);
+      } else {
+        setStory(null);
+        setCurrentChapter(null);
+        setOfflineNotSaved(true);
+      }
+      setIsLoading(false);
+    };
+
+    if (isOffline) {
+      loadFromOffline();
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    const storyDocRef = doc(db, 'stories', activeStoryId);
+    const unsubscribeStory = onSnapshot(
+      storyDocRef,
+      async (docSnap) => {
+        if (cancelled) return;
+        if (docSnap.exists()) {
+          const storyData = { id: docSnap.id, ...docSnap.data() } as Story;
+          applyStoryData(storyData);
+          // Keep existing offline copy refreshed if already saved to device
+          if (await isStorySavedOffline(activeStoryId)) {
+            saveStoryOffline(storyData).catch(() => {});
+          }
+          setIsLoading(false);
+        } else {
+          await loadFromOffline();
+        }
+      },
+      async () => {
+        if (!cancelled) {
+          await loadFromOffline();
+        }
+      }
+    );
+
+    return () => {
+      cancelled = true;
+      unsubscribeStory();
+    };
+  }, [activeStoryId, activeChapterId, isOffline, applyStoryData]);
+
+  // Persist scroll reading progress periodically
+  useEffect(() => {
+    if (!story || !currentChapter || !isAccessGranted) return;
+    const timer = setTimeout(() => {
+      saveReadingProgress({
+        storyId: story.id,
+        chapterId: currentChapter.id,
+        chapterTitle: currentChapter.title,
+        chapterOrder: currentChapter.order,
+        scrollProgress: Math.round(readingProgress),
+      }).catch(() => {});
+    }, 1000);
+    return () => clearTimeout(timer);
+  }, [story?.id, currentChapter?.id, currentChapter?.title, currentChapter?.order, readingProgress, isAccessGranted]);
+
+  // Automatically fetch & cache the next chapter in the background when reading a library story online
+  useEffect(() => {
+    if (isOffline || !story || !currentChapter) return;
+    const isStoryInUserLibrary = currentUser?.readingList?.some(item => item && item.id === story.id);
+    if (!isStoryInUserLibrary) return;
+
+    prefetchNextChapterForLibraryStory(story, currentChapter.id).catch(() => {});
+  }, [isOffline, story, currentChapter?.id, currentUser?.readingList]);
 
   const handleAcceptDisclaimer = () => {
-      const disclaimerKey = `disclaimer-seen-${storyId}`;
+      const disclaimerKey = `disclaimer-seen-${activeStoryId}`;
       sessionStorage.setItem(disclaimerKey, 'true');
       setIsDisclaimerOpen(false);
   };
 
   const handleVoteClick = async () => {
-    if (!currentUser || !story || !currentChapter || isVoting || isOffline) return;
+    if (isOffline) {
+      toast({ title: "Unavailable Offline", description: "You cannot vote while offline.", variant: "destructive" });
+      return;
+    }
+    if (!currentUser || !story || !currentChapter || isVoting) return;
     setIsVoting(true);
     const wasVoting = currentChapter?.voterIds?.includes(currentUser.id) || false;
     const newVoterIds = wasVoting ? currentChapter?.voterIds!.filter(id => id !== currentUser.id) : [...(currentChapter?.voterIds || []), currentUser.id];
@@ -445,7 +610,7 @@ export default function ChapterReaderClient({ storyId, chapterId }: { storyId: s
     
     updateDoc(doc(db, 'stories', story.id), { chapters: updatedChapters })
       .then(() => {
-          if (!wasVoting && story.author.id !== currentUser.id) {
+          if (!wasVoting && story.author?.id && story.author.id !== currentUser.id) {
               addNotification({
                   userId: story.author.id,
                   type: 'reaction',
@@ -459,6 +624,10 @@ export default function ChapterReaderClient({ storyId, chapterId }: { storyId: s
   };
 
   const handleLibraryAction = () => {
+    if (isOffline) {
+      toast({ title: "Unavailable Offline", description: "Library changes require an internet connection.", variant: "destructive" });
+      return;
+    }
     if (!story || !currentUser) { router.push('/auth/signin'); return; }
     const isInLib = currentUser.readingList?.some(item => item && item.id === story.id);
     if (isInLib) removeFromLibrary(story.id);
@@ -466,6 +635,10 @@ export default function ChapterReaderClient({ storyId, chapterId }: { storyId: s
   };
 
   const handleAnnotationAction = useCallback((type: 'highlight' | 'comment') => {
+    if (isOffline) {
+      toast({ title: "Unavailable Offline", description: "Highlighting and commenting require an internet connection.", variant: "destructive" });
+      return;
+    }
     if (!editor) return;
     const { from, to } = editor.state.selection;
     if (from === to) return;
@@ -478,7 +651,7 @@ export default function ChapterReaderClient({ storyId, chapterId }: { storyId: s
     } else {
         router.push(`/stories/${story?.id}/read/${currentChapter?.id}/comments?quote=${encodeURIComponent(text.trim())}`);
     }
-  }, [editor, story?.id, currentChapter?.id, router]);
+  }, [editor, story?.id, currentChapter?.id, router, isOffline, toast]);
 
   const saveAnnotation = async () => {
     if (!currentUser || !story || !currentChapter || !selectedText.trim() || isOffline) return;
@@ -572,6 +745,29 @@ export default function ChapterReaderClient({ storyId, chapterId }: { storyId: s
   `;
 
   if (isLoading || !editor) return <div className="flex justify-center items-center h-screen bg-background"><Loader2 className="h-12 w-12 animate-spin text-primary" /></div>;
+
+  if (offlineNotSaved) {
+    return (
+      <div className="flex flex-col items-center justify-center min-h-screen bg-background p-6 text-center space-y-6">
+        <div className="p-6 rounded-3xl bg-muted/30 border border-border/40">
+          <WifiOff className="h-12 w-12 text-muted-foreground/50 mx-auto" />
+        </div>
+        <div className="space-y-2 max-w-sm">
+          <h1 className="text-2xl font-headline font-bold">Story Not Saved Offline</h1>
+          <p className="text-sm text-muted-foreground">
+            This story hasn&apos;t been saved to your device yet. Return to your Library to read your saved offline stories.
+          </p>
+        </div>
+        <Link href="/library">
+          <Button className="rounded-full px-8 h-12 font-bold gap-2">
+            <Library className="h-4 w-4" />
+            Back to Library
+          </Button>
+        </Link>
+      </div>
+    );
+  }
+
   if (!story || !currentChapter) return null;
 
   const isInLibrary = currentUser?.readingList?.some(item => item && item.id === story.id);
@@ -589,11 +785,28 @@ export default function ChapterReaderClient({ storyId, chapterId }: { storyId: s
         controlsVisible && !isInteractionLocked ? 'translate-y-0 opacity-100' : '-translate-y-24 opacity-0 scale-95'
       )}>
         <div className="flex items-center ml-1 gap-1">
-            <Link href="/" passHref><Button variant="ghost" size="icon" className="rounded-full h-10 w-10 hover:bg-primary/10"><Home className="h-5 w-5" /></Button></Link>
+            <Link href={isOffline ? '/library' : '/'} passHref>
+              <Button variant="ghost" size="icon" className="rounded-full h-10 w-10 hover:bg-primary/10" title={isOffline ? 'Back to Offline Library' : 'Home'}>
+                {isOffline ? <Library className="h-5 w-5" /> : <Home className="h-5 w-5" />}
+              </Button>
+            </Link>
         </div>
         
-        <div className="truncate text-center mx-2 flex-1 flex flex-col items-center">
-            <h1 className="text-[10px] font-black uppercase tracking-[0.2em] text-primary mb-0.5 truncate max-w-full">{story.title}</h1>
+        <div className="truncate text-center mx-2 flex-1 flex flex-col items-center min-w-0">
+            <div className="flex items-center justify-center gap-2 max-w-full min-w-0">
+              <h1 className="text-[10px] font-black uppercase tracking-[0.2em] text-primary mb-0.5 truncate min-w-0">{story.title}</h1>
+              {isOffline && (
+                <Badge
+                  variant="outline"
+                  className="h-5 px-2 text-[9px] font-black uppercase tracking-widest bg-amber-500/15 text-amber-500 border-amber-500/30 rounded-full shrink-0 gap-1 shadow-sm"
+                  title="You are currently reading in offline mode"
+                >
+                  <WifiOff className="h-2.5 w-2.5 animate-pulse" />
+                  <span className="hidden sm:inline">Offline Mode</span>
+                  <span className="sm:hidden">Offline</span>
+                </Badge>
+              )}
+            </div>
             <div className="flex items-center gap-2">
                 <span className="text-[9px] font-bold text-muted-foreground/60 uppercase truncate max-w-[150px]">{currentChapter.title}</span>
                 <span className="w-1 h-1 bg-muted-foreground/20 rounded-full" />
@@ -678,19 +891,28 @@ export default function ChapterReaderClient({ storyId, chapterId }: { storyId: s
                         </TabsContent>
 
                         <TabsContent value="sound" className="space-y-4">
-                            <RadioGroup value={ambientSound} onValueChange={setAmbientSound} className="grid grid-cols-3 gap-2">
-                                {AMBIENT_SOUNDS.map(s => (
-                                    <Label key={s.id} htmlFor={`sound-${s.id}`} className={cn("flex flex-col items-center justify-center p-3 rounded-2xl border-2 transition-all cursor-pointer gap-1.5 shadow-sm", ambientSound === s.id ? "border-primary bg-primary/5" : "border-transparent bg-muted/30 hover:bg-muted/50")}>
-                                        <RadioGroupItem value={s.id} id={`sound-${s.id}`} className="sr-only" />
-                                        <s.icon className={cn("h-4 w-4", ambientSound === s.id ? "text-primary" : "text-muted-foreground")} />
-                                        <span className="text-[8px] font-black uppercase tracking-tighter text-center leading-none">{s.label}</span>
-                                    </Label>
-                                ))}
-                            </RadioGroup>
-                            <div className="pt-2 space-y-4">
-                                <div className="flex justify-between items-center"><Label className="text-[10px] font-bold uppercase tracking-widest opacity-60">Atmosphere Volume</Label><span className="text-[10px] font-black tabular-nums">{atmosphereVolume}%</span></div>
-                                <Slider value={[atmosphereVolume]} onValueChange={([v]) => setAtmosphereVolume(v)} max={100} step={1} className="py-2" />
-                            </div>
+                            {isOffline ? (
+                              <div className="py-8 text-center space-y-2">
+                                <WifiOff className="h-6 w-6 text-muted-foreground/40 mx-auto" />
+                                <p className="text-xs text-muted-foreground">Ambient audio is unavailable offline.</p>
+                              </div>
+                            ) : (
+                              <>
+                                <RadioGroup value={ambientSound} onValueChange={setAmbientSound} className="grid grid-cols-3 gap-2">
+                                    {AMBIENT_SOUNDS.map(s => (
+                                        <Label key={s.id} htmlFor={`sound-${s.id}`} className={cn("flex flex-col items-center justify-center p-3 rounded-2xl border-2 transition-all cursor-pointer gap-1.5 shadow-sm", ambientSound === s.id ? "border-primary bg-primary/5" : "border-transparent bg-muted/30 hover:bg-muted/50")}>
+                                            <RadioGroupItem value={s.id} id={`sound-${s.id}`} className="sr-only" />
+                                            <s.icon className={cn("h-4 w-4", ambientSound === s.id ? "text-primary" : "text-muted-foreground")} />
+                                            <span className="text-[8px] font-black uppercase tracking-tighter text-center leading-none">{s.label}</span>
+                                        </Label>
+                                    ))}
+                                </RadioGroup>
+                                <div className="pt-2 space-y-4">
+                                    <div className="flex justify-between items-center"><Label className="text-[10px] font-bold uppercase tracking-widest opacity-60">Atmosphere Volume</Label><span className="text-[10px] font-black tabular-nums">{atmosphereVolume}%</span></div>
+                                    <Slider value={[atmosphereVolume]} onValueChange={([v]) => setAtmosphereVolume(v)} max={100} step={1} className="py-2" />
+                                </div>
+                              </>
+                            )}
                         </TabsContent>
                     </Tabs>
                 </PopoverContent>
@@ -710,10 +932,18 @@ export default function ChapterReaderClient({ storyId, chapterId }: { storyId: s
               <ScrollArea className="flex-1">
                   <div className="p-4 space-y-1">
                       {filteredChapters.sort((a,b) => a.order - b.order).map(ch => (
-                          <Link key={ch.id} href={`/stories/${story.id}/read/${ch.id}`} onClick={() => setIsTocOpen(false)} className={cn("flex items-center gap-3 p-4 rounded-2xl transition-all border border-transparent", ch.id === chapterId ? "bg-primary/10 text-primary border-primary/20 shadow-inner" : "hover:bg-primary/5")}>
-                              <span className={cn("text-[10px] font-black w-8 h-8 rounded-xl flex items-center justify-center shrink-0 shadow-sm", ch.id === chapterId ? "bg-primary text-white" : "bg-muted")}>{ch.order}</span>
-                              <div className="flex-1 min-w-0"><span className={cn("text-sm font-bold truncate block", ch.id === chapterId ? "text-primary" : "text-foreground")}>{ch.title}</span></div>
-                          </Link>
+                          <button
+                            key={ch.id}
+                            type="button"
+                            onClick={() => {
+                              setIsTocOpen(false);
+                              navigateToChapter(ch.id);
+                            }}
+                            className={cn("w-full text-left flex items-center gap-3 p-4 rounded-2xl transition-all border border-transparent", ch.id === activeChapterId ? "bg-primary/10 text-primary border-primary/20 shadow-inner" : "hover:bg-primary/5")}
+                          >
+                              <span className={cn("text-[10px] font-black w-8 h-8 rounded-xl flex items-center justify-center shrink-0 shadow-sm", ch.id === activeChapterId ? "bg-primary text-white" : "bg-muted")}>{ch.order}</span>
+                              <div className="flex-1 min-w-0"><span className={cn("text-sm font-bold truncate block", ch.id === activeChapterId ? "text-primary" : "text-foreground")}>{ch.title}</span></div>
+                          </button>
                       ))}
                       {filteredChapters.length === 0 && <p className="text-center py-10 text-[10px] font-black uppercase opacity-40">No entries identified</p>}
                   </div>
@@ -740,7 +970,7 @@ export default function ChapterReaderClient({ storyId, chapterId }: { storyId: s
 
         {isAccessGranted ? (
             <div className="relative" onClick={handleManuscriptClick}>
-                {editor && (
+                {editor && !isOffline && (
                     <BubbleMenu editor={editor} shouldShow={({ editor }) => editor ? !editor.state.selection.empty : false} className="flex items-center gap-1.5 p-1.5 bg-card/95 backdrop-blur-3xl border border-white/20 rounded-full shadow-3xl transform-gpu animate-in zoom-in-95 duration-200">
                         <Button variant="ghost" size="icon" onClick={() => handleAnnotationAction('highlight')} className="h-10 w-10 rounded-full text-muted-foreground hover:text-primary transition-all"><Highlighter className="h-5 w-5" /></Button>
                         <div className="w-px h-6 bg-border/40 mx-0.5" />
@@ -763,7 +993,7 @@ export default function ChapterReaderClient({ storyId, chapterId }: { storyId: s
                 </article>
             </div>
         ) : (
-            <div className="flex flex-col items-center justify-center min-h-[70vh] p-8 text-center animate-in fade-in zoom-in-95 duration-700"><Lock className="h-20 w-20 text-yellow-500/30 mb-6" /><h2 className="text-3xl font-headline font-bold mb-2">Access Restricted</h2><p className="text-muted-foreground max-xs mb-10">This story entry is currently locked or scheduled for later release.</p><Button variant="outline" className="rounded-full px-12 h-14 font-black uppercase tracking-widest text-xs border-border/40" onClick={() => router.push(`/stories/${storyId}`)}>Back to Overview</Button></div>
+            <div className="flex flex-col items-center justify-center min-h-[70vh] p-8 text-center animate-in fade-in zoom-in-95 duration-700"><Lock className="h-20 w-20 text-yellow-500/30 mb-6" /><h2 className="text-3xl font-headline font-bold mb-2">Access Restricted</h2><p className="text-muted-foreground max-xs mb-10">This story entry is currently locked or scheduled for later release.</p><Button variant="outline" className="rounded-full px-12 h-14 font-black uppercase tracking-widest text-xs border-border/40" onClick={() => router.push(isOffline ? '/library' : `/stories/${activeStoryId}`)}>{isOffline ? 'Back to Library' : 'Back to Overview'}</Button></div>
         )}
       </main>
 
@@ -772,14 +1002,54 @@ export default function ChapterReaderClient({ storyId, chapterId }: { storyId: s
         controlsVisible && !isInteractionLocked ? 'translate-y-0 opacity-100' : 'translate-y-24 opacity-0 scale-95'
       )}>
         <div className="bg-card/70 backdrop-blur-3xl border border-white/10 shadow-[0_25px_60px_rgba(0,0,0,0.5)] rounded-[2.5rem] p-2 flex items-center justify-between">
-            <Button variant="ghost" size="icon" className="h-12 w-12 rounded-full transition-all active:scale-90" onClick={() => prevChapterId && router.push(`/stories/${storyId}/read/${prevChapterId}`)} disabled={!prevChapterId}><ArrowLeft className="h-6 w-6" /></Button>
+            <Button variant="ghost" size="icon" className="h-12 w-12 rounded-full transition-all active:scale-90" onClick={() => prevChapterId && navigateToChapter(prevChapterId)} disabled={!prevChapterId}><ArrowLeft className="h-6 w-6" /></Button>
             <div className="flex items-center gap-1 bg-muted/40 rounded-full p-1 border border-white/5 shadow-inner">
-                <Button variant="ghost" size="sm" className="rounded-full h-10 md:h-12 px-5 gap-2.5 transition-all" onClick={handleVoteClick} disabled={isVoting || isOffline}><ThumbsUp className={cn("h-5 w-5", currentChapter?.voterIds?.includes(currentUser?.id || '') && "fill-primary text-primary")} /><span className="text-xs font-black">{formatCompactNumber(currentChapter?.votes || 0)}</span></Button>
-                <Link href={isOffline ? '#' : `/stories/${storyId}/read/${chapterId}/comments`} passHref><Button variant="ghost" size="sm" className="rounded-full h-10 md:h-12 px-5 gap-2.5"><MessageSquare className="h-5 w-5" /><span className="text-xs font-black">{formatCompactNumber(currentChapter?.commentsCount || 0)}</span></Button></Link>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className={cn("rounded-full h-10 md:h-12 px-5 gap-2.5 transition-all", isOffline && "opacity-40 cursor-not-allowed")}
+                  onClick={handleVoteClick}
+                  disabled={isVoting || isOffline}
+                  title={isOffline ? "Voting unavailable offline" : "Vote for this chapter"}
+                >
+                  <ThumbsUp className={cn("h-5 w-5", currentChapter?.voterIds?.includes(currentUser?.id || '') && "fill-primary text-primary")} />
+                  <span className="text-xs font-black">{formatCompactNumber(currentChapter?.votes || 0)}</span>
+                </Button>
+
+                {isOffline ? (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    disabled
+                    className="rounded-full h-10 md:h-12 px-5 gap-2.5 opacity-40 cursor-not-allowed"
+                    title="Comments unavailable offline"
+                  >
+                    <MessageSquare className="h-5 w-5" />
+                    <span className="text-xs font-black">{formatCompactNumber(currentChapter?.commentsCount || 0)}</span>
+                  </Button>
+                ) : (
+                  <Link href={`/stories/${activeStoryId}/read/${activeChapterId}/comments`} passHref>
+                    <Button variant="ghost" size="sm" className="rounded-full h-10 md:h-12 px-5 gap-2.5">
+                      <MessageSquare className="h-5 w-5" />
+                      <span className="text-xs font-black">{formatCompactNumber(currentChapter?.commentsCount || 0)}</span>
+                    </Button>
+                  </Link>
+                )}
+
                 <div className="w-px h-6 bg-border/40 mx-1" />
-                <Button variant="ghost" size="icon" className={cn("rounded-full h-10 md:h-12 w-10 md:w-12", isInLibrary ? "text-primary bg-primary/5" : "")} onClick={handleLibraryAction}>{isInLibrary ? <BookmarkCheck className="h-5 w-5" /> : <Plus className="h-5 w-5" />}</Button>
+
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  disabled={isOffline}
+                  className={cn("rounded-full h-10 md:h-12 w-10 md:w-12", isInLibrary ? "text-primary bg-primary/5" : "", isOffline && "opacity-40 cursor-not-allowed")}
+                  onClick={handleLibraryAction}
+                  title={isOffline ? "Library sync unavailable offline" : isInLibrary ? "Remove from Library" : "Add to Library"}
+                >
+                  {isInLibrary ? <BookmarkCheck className="h-5 w-5" /> : <Plus className="h-5 w-5" />}
+                </Button>
             </div>
-            <Button variant="ghost" size="icon" className="h-12 w-12 rounded-full transition-all active:scale-90" onClick={() => nextChapterId && router.push(`/stories/${storyId}/read/${nextChapterId}`)} disabled={!nextChapterId}><ArrowRight className="h-6 w-6" /></Button>
+            <Button variant="ghost" size="icon" className="h-12 w-12 rounded-full transition-all active:scale-90" onClick={() => nextChapterId && navigateToChapter(nextChapterId)} disabled={!nextChapterId}><ArrowRight className="h-6 w-6" /></Button>
         </div>
       </footer>
       

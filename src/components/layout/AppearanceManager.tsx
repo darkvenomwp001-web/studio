@@ -84,7 +84,7 @@ export default function AppearanceManager() {
             audioRef.current.volume = 0.2;
         }
 
-        if (type === 'none') {
+        if (type === 'none' || (typeof navigator !== 'undefined' && !navigator.onLine)) {
             audioRef.current.pause();
             return;
         }

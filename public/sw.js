@@ -1,0 +1,253 @@
+const PAGES_CACHE = 'd4rkv3nom-pages-v2';
+const STATIC_CACHE = 'd4rkv3nom-static-v2';
+const MEDIA_CACHE = 'd4rkv3nom-media-v2';
+
+const PRECACHE_URLS = ['/library'];
+
+self.addEventListener('install', (event) => {
+  self.skipWaiting();
+  event.waitUntil(
+    caches.open(PAGES_CACHE).then((cache) => {
+      return Promise.allSettled(
+        PRECACHE_URLS.map((url) =>
+          fetch(url, { credentials: 'same-origin' }).then((res) => {
+            if (res && res.ok) {
+              return cache.put(url, res);
+            }
+          }).catch(() => {})
+        )
+      );
+    })
+  );
+});
+
+self.addEventListener('activate', (event) => {
+  const validCaches = new Set([PAGES_CACHE, STATIC_CACHE, MEDIA_CACHE]);
+  event.waitUntil(
+    caches
+      .keys()
+      .then((keys) =>
+        Promise.all(
+          keys.map((key) => {
+            if (!validCaches.has(key)) {
+              return caches.delete(key);
+            }
+          })
+        )
+      )
+      .then(() => self.clients.claim())
+  );
+});
+
+function isFirebaseOrApiRequest(url) {
+  const host = url.hostname;
+  return (
+    host.includes('googleapis.com') ||
+    host.includes('firebaseio.com') ||
+    host.includes('firebaseapp.com') ||
+    host.includes('cloudfunctions.net') ||
+    host.includes('soundhelix.com') ||
+    url.pathname.startsWith('/api/')
+  );
+}
+
+async function findAnyReaderShell(cache) {
+  const keys = await cache.keys();
+  for (const req of keys) {
+    try {
+      const u = new URL(req.url);
+      if (/^\/stories\/[^/]+\/read\/[^/]+$/.test(u.pathname) && !u.searchParams.has('_rsc')) {
+        const match = await cache.match(req);
+        if (match) return match;
+      }
+    } catch {
+      // ignore
+    }
+  }
+  return null;
+}
+
+async function warmRouteInBackground(route) {
+  try {
+    const pagesCache = await caches.open(PAGES_CACHE);
+    const response = await fetch(route, { credentials: 'same-origin' });
+    if (!response || !response.ok) return;
+
+    await pagesCache.put(route, response.clone());
+
+    const html = await response.text();
+    const assetMatches = html.match(/\/_next\/static\/[^"'\s<>)]+/g) || [];
+    const uniqueAssets = Array.from(new Set(assetMatches));
+    if (uniqueAssets.length > 0) {
+      const staticCache = await caches.open(STATIC_CACHE);
+      await Promise.allSettled(
+        uniqueAssets.map(async (assetUrl) => {
+          const existing = await staticCache.match(assetUrl);
+          if (existing) return;
+          const assetRes = await fetch(assetUrl, { credentials: 'same-origin' });
+          if (assetRes && assetRes.ok) {
+            await staticCache.put(assetUrl, assetRes);
+          }
+        })
+      );
+    }
+  } catch {
+    // Best-effort background precaching
+  }
+}
+
+async function warmMediaInBackground(mediaUrl) {
+  if (!mediaUrl) return;
+  try {
+    const cache = await caches.open(MEDIA_CACHE);
+    const existing = await cache.match(mediaUrl);
+    if (existing) return;
+    const response = await fetch(mediaUrl, { mode: 'no-cors' });
+    if (response) {
+      await cache.put(mediaUrl, response);
+    }
+  } catch {
+    // Ignore CORS or transient errors
+  }
+}
+
+self.addEventListener('message', (event) => {
+  const data = event.data;
+  if (!data || data.type !== 'PRECACHE_NEXT_CHAPTERS') return;
+
+  const routes = Array.isArray(data.routes) ? data.routes : [];
+  const mediaUrls = Array.isArray(data.mediaUrls) ? data.mediaUrls : [];
+
+  if (routes.length === 0 && mediaUrls.length === 0) return;
+
+  event.waitUntil(
+    Promise.allSettled([
+      ...routes.map((route) => warmRouteInBackground(route)),
+      ...mediaUrls.map((url) => warmMediaInBackground(url)),
+    ])
+  );
+});
+
+self.addEventListener('fetch', (event) => {
+  const { request } = event;
+  if (request.method !== 'GET') return;
+
+  const url = new URL(request.url);
+
+  // Never intercept external Firebase/API calls
+  if (isFirebaseOrApiRequest(url)) {
+    return;
+  }
+
+  // Handle cross-origin images (Cloudinary, Picsum, etc.) with CacheFirst
+  if (url.origin !== self.location.origin) {
+    if (
+      request.destination === 'image' ||
+      url.hostname.includes('res.cloudinary.com') ||
+      url.hostname.includes('picsum.photos') ||
+      url.hostname.includes('placehold.co') ||
+      url.hostname.includes('fonts.gstatic.com')
+    ) {
+      event.respondWith(
+        caches.open(MEDIA_CACHE).then(async (cache) => {
+          const cached = await cache.match(request);
+          if (cached) return cached;
+          try {
+            const response = await fetch(request);
+            if (response && (response.ok || response.type === 'opaque')) {
+              cache.put(request, response.clone()).catch(() => {});
+            }
+            return response;
+          } catch {
+            return cached || Response.error();
+          }
+        })
+      );
+    }
+    return;
+  }
+
+  // Next.js static assets (JS/CSS/fonts/media): NetworkFirst with cache fallback so dev/updated bundles are never stale
+  if (
+    url.pathname.startsWith('/_next/static/') ||
+    url.pathname.startsWith('/_next/image') ||
+    request.destination === 'script' ||
+    request.destination === 'style' ||
+    request.destination === 'font'
+  ) {
+    event.respondWith(
+      caches.open(STATIC_CACHE).then(async (cache) => {
+        try {
+          const response = await fetch(request);
+          if (response && response.ok) {
+            cache.put(request, response.clone()).catch(() => {});
+          }
+          return response;
+        } catch {
+          const cached = await cache.match(request);
+          return cached || Response.error();
+        }
+      })
+    );
+    return;
+  }
+
+  // Full page navigations & route warm-ups: NetworkFirst with intelligent offline fallback
+  const isPageRoute =
+    url.pathname === '/library' ||
+    /^\/stories\/[^/]+\/read\/[^/]+$/.test(url.pathname);
+  const isRscRequest = url.searchParams.has('_rsc') || request.headers.get('RSC') === '1';
+
+  if (request.mode === 'navigate' || (isPageRoute && !isRscRequest)) {
+    event.respondWith(
+      caches.open(PAGES_CACHE).then(async (cache) => {
+        try {
+          const response = await fetch(request);
+          if (response && response.ok) {
+            cache.put(request, response.clone()).catch(() => {});
+          }
+          return response;
+        } catch {
+          // 1. Exact URL match in cache
+          const exactMatch = await cache.match(request);
+          if (exactMatch) return exactMatch;
+
+          // 2. If navigating to a reader page offline, reuse any cached reader HTML shell
+          //    (ChapterReaderClient reads actual storyId/chapterId from window.location.pathname)
+          if (/^\/stories\/[^/]+\/read\/[^/]+/.test(url.pathname)) {
+            const readerShell = await findAnyReaderShell(cache);
+            if (readerShell) return readerShell;
+          }
+
+          // 3. Fallback to cached Library page
+          const libraryMatch = await cache.match('/library');
+          if (libraryMatch) return libraryMatch;
+
+          return Response.error();
+        }
+      })
+    );
+    return;
+  }
+
+  // Next.js RSC / App Router client transitions
+  if (isRscRequest) {
+    event.respondWith(
+      caches.open(PAGES_CACHE).then(async (cache) => {
+        try {
+          const response = await fetch(request);
+          if (response && response.ok) {
+            cache.put(request, response.clone()).catch(() => {});
+          }
+          return response;
+        } catch {
+          const cached = await cache.match(request);
+          if (cached) return cached;
+          // Rejecting forces Next.js router to fall back to window.location navigation,
+          // which hits the 'navigate' handler above and loads the cached shell seamlessly.
+          return Response.error();
+        }
+      })
+    );
+  }
+});

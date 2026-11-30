@@ -1,26 +1,20 @@
-'use client';
-
-import { Suspense } from 'react';
+import type { Metadata } from 'next';
 import { Inter, Space_Grotesk } from 'next/font/google';
 import './globals.css';
-import { Toaster } from "@/components/ui/toaster";
 import { cn } from '@/lib/utils';
-import { AuthProvider } from '@/hooks/useAuth'; 
-import { SplashWrapper } from '@/components/layout/SplashWrapper';
-import PasswordSetupDialog from '@/components/auth/PasswordSetupDialog';
-import { ScrollToTop } from '@/components/layout/ScrollToTop';
-import { ThemeProvider } from '@/components/theme-provider';
-import { StoryPreviewProvider } from '@/context/StoryPreviewProvider';
-import { DynamicIslandProvider } from '@/context/DynamicIslandContext';
-import StoryPreviewDrawer from '@/components/story/StoryPreviewDrawer';
-import FirebaseErrorListener from '@/components/FirebaseErrorListener';
-import AppearanceManager from '@/components/layout/AppearanceManager';
-import NativePermissionGuard from '@/components/layout/NativePermissionGuard';
-import OfflineOverlay from '@/components/layout/OfflineOverlay';
-import { Loader2 } from 'lucide-react';
+import ClientRootProviders from '@/components/layout/ClientRootProviders';
 
 const inter = Inter({ subsets: ['latin'], variable: '--font-inter' });
 const spaceGrotesk = Space_Grotesk({ subsets: ['latin'], variable: '--font-space-grotesk' });
+
+export const metadata: Metadata = {
+  title: 'D4RKV3NOM',
+  description: 'A community reading and writing platform with AI assistance, real-time messaging, stories, and custom themes.',
+  openGraph: {
+    title: 'D4RKV3NOM',
+    description: 'A community reading and writing platform with AI assistance, real-time messaging, stories, and custom themes.',
+  },
+};
 
 export default function RootLayout({
   children,
@@ -29,41 +23,14 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en" suppressHydrationWarning className="overflow-x-hidden max-w-[100vw]">
-      <body 
+      <body
         className={cn(
           "min-h-screen bg-background font-body antialiased overflow-x-hidden max-w-[100vw]",
           inter.variable,
           spaceGrotesk.variable
         )}
       >
-        <ThemeProvider
-            attribute="class"
-            defaultTheme="dark"
-            enableSystem
-            disableTransitionOnChange
-          >
-          <DynamicIslandProvider>
-            <AuthProvider>
-              <AppearanceManager />
-              <NativePermissionGuard />
-              <OfflineOverlay />
-              <SplashWrapper>
-                  <StoryPreviewProvider>
-                    <FirebaseErrorListener />
-                    <ScrollToTop />
-                    <div className="relative flex min-h-screen flex-col overflow-x-hidden max-w-[100vw]">
-                      <Suspense fallback={<div className="flex justify-center items-center h-screen bg-background"><Loader2 className="animate-spin text-primary" /></div>}>
-                        {children}
-                      </Suspense>
-                    </div>
-                    <Toaster />
-                    <PasswordSetupDialog />
-                    <StoryPreviewDrawer />
-                  </StoryPreviewProvider>
-              </SplashWrapper>
-            </AuthProvider>
-          </DynamicIslandProvider>
-        </ThemeProvider>
+        <ClientRootProviders>{children}</ClientRootProviders>
       </body>
     </html>
   );
