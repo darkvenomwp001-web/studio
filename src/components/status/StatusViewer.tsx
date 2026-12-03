@@ -533,11 +533,12 @@ export default function StatusViewer({
         conversationId = convsSnap.docs[0].id;
       }
 
-      await addDoc(collection(db, 'conversations', conversationId, 'messages'), {
+      const addedMsgRef = await addDoc(collection(db, 'conversations', conversationId, 'messages'), {
         senderId: user.id,
         content: replyMessage.trim(),
         timestamp: serverTimestamp(),
         type: 'text',
+        readBy: [user.id],
         statusContext: {
           id: currentStatus.id,
           thumbnail: currentStatus.mediaUrl || currentStatus.images?.[0]?.url || '',
@@ -547,6 +548,7 @@ export default function StatusViewer({
 
       await updateDoc(doc(db, 'conversations', conversationId), {
         updatedAt: serverTimestamp(),
+        'lastMessage.id': addedMsgRef.id,
         'lastMessage.content': replyMessage.trim(),
         'lastMessage.senderId': user.id,
         'lastMessage.timestamp': serverTimestamp(),
@@ -558,7 +560,7 @@ export default function StatusViewer({
           userId: currentStatus.authorId,
           type: 'user_update',
           message: `replied to your status: "${replyMessage.trim().slice(0, 40)}"`,
-          link: `/notifications?tab=messages`,
+          link: `/notifications?tab=messages&c=${conversationId}`,
           actor: {
             id: user.id,
             username: user.username,

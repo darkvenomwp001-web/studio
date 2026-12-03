@@ -164,10 +164,10 @@ function DashboardContent() {
   }
 
   return (
-    <div className="space-y-6 pb-32 animate-in fade-in duration-700 px-4 md:px-6 mt-6 max-w-6xl mx-auto">
+    <div className="w-full min-w-0 space-y-6 pb-32 animate-in fade-in duration-700 px-3 sm:px-6 mt-4 sm:mt-6 max-w-6xl mx-auto">
       
       {/* Condensend Studio Header */}
-      <header className="flex flex-col sm:flex-row items-center justify-between p-6 bg-card/40 backdrop-blur-2xl rounded-[2rem] border border-white/10 shadow-xl gap-4">
+      <header className="flex flex-col sm:flex-row items-center justify-between p-5 sm:p-6 bg-card/40 backdrop-blur-2xl rounded-3xl sm:rounded-[2rem] border border-white/10 shadow-xl gap-4">
           <div className="flex items-center gap-4 text-center sm:text-left">
               <div className="p-3 bg-primary/10 rounded-2xl hidden xs:block">
                   <Feather className="h-6 w-6 text-primary" />

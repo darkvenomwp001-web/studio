@@ -117,36 +117,36 @@ export default function ArchivesPage() {
     }
 
     return (
-        <div className="max-w-4xl mx-auto space-y-10 py-10 px-4 pb-32 animate-in fade-in duration-700">
-            <header className="flex flex-col gap-6">
-                <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-4">
-                        <Button variant="ghost" size="icon" className="rounded-full bg-muted/50 h-11 w-11 shadow-sm" onClick={() => router.back()}>
+        <div className="w-full min-w-0 max-w-4xl mx-auto space-y-8 sm:space-y-10 py-6 sm:py-10 px-3.5 sm:px-6 pb-28 animate-in fade-in duration-700">
+            <header className="flex flex-col gap-5 sm:gap-6">
+                <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-3 sm:gap-4 min-w-0">
+                        <Button variant="ghost" size="icon" className="rounded-full bg-muted/50 h-11 w-11 shadow-sm shrink-0" onClick={() => router.back()}>
                             <ArrowLeft className="h-5 w-5" />
                         </Button>
                         <div className="min-w-0">
-                            <h1 className="text-3xl font-headline font-bold truncate tracking-tight">Archived Nodes</h1>
+                            <h1 className="text-2xl sm:text-3xl font-headline font-bold truncate tracking-tight">Archived Nodes</h1>
                             <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-muted-foreground/60">Digital Vault</p>
                         </div>
                     </div>
-                    <div className="flex items-center bg-muted/30 p-1 rounded-2xl border border-border/40 shadow-inner">
-                        <Button variant={viewMode === 'grid' ? 'secondary' : 'ghost'} size="icon" className="rounded-xl h-10 w-10" onClick={() => setViewMode('grid')}><Grid className="h-4 w-4"/></Button>
-                        <Button variant={viewMode === 'list' ? 'secondary' : 'ghost'} size="icon" className="rounded-xl h-10 w-10" onClick={() => setViewMode('list')}><List className="h-4 w-4"/></Button>
+                    <div className="flex items-center bg-muted/30 p-1 rounded-2xl border border-border/40 shadow-inner shrink-0">
+                        <Button variant={viewMode === 'grid' ? 'secondary' : 'ghost'} size="icon" className="rounded-xl h-9 w-9 sm:h-10 sm:w-10" onClick={() => setViewMode('grid')}><Grid className="h-4 w-4"/></Button>
+                        <Button variant={viewMode === 'list' ? 'secondary' : 'ghost'} size="icon" className="rounded-xl h-9 w-9 sm:h-10 sm:w-10" onClick={() => setViewMode('list')}><List className="h-4 w-4"/></Button>
                     </div>
                 </div>
             </header>
 
             <Tabs defaultValue="signals" className="w-full">
-                <div className="flex justify-center mb-10">
-                    <TabsList className="bg-muted/50 p-1 rounded-full border border-border/40 shadow-sm backdrop-blur-md h-12 w-full max-w-sm">
-                        <TabsTrigger value="signals" className="rounded-full font-bold flex-1 gap-2 data-[state=active]:bg-background data-[state=active]:shadow-md">
-                            <MessageCircle className="h-4 w-4" /> Signals
+                <div className="flex justify-center mb-8 sm:mb-10">
+                    <TabsList className="bg-muted/50 p-1 rounded-full border border-border/40 shadow-sm backdrop-blur-md h-11 sm:h-12 w-full max-w-sm">
+                        <TabsTrigger value="signals" className="rounded-full font-bold flex-1 gap-1.5 text-xs sm:text-sm px-2 data-[state=active]:bg-background data-[state=active]:shadow-md">
+                            <MessageCircle className="h-3.5 w-3.5 sm:h-4 sm:w-4 shrink-0" /> Signals
                         </TabsTrigger>
-                        <TabsTrigger value="manuscripts" className="rounded-full font-bold flex-1 gap-2 data-[state=active]:bg-background data-[state=active]:shadow-md">
-                            <Book className="h-4 w-4" /> Manuscripts
+                        <TabsTrigger value="manuscripts" className="rounded-full font-bold flex-1 gap-1.5 text-xs sm:text-sm px-2 data-[state=active]:bg-background data-[state=active]:shadow-md">
+                            <Book className="h-3.5 w-3.5 sm:h-4 sm:w-4 shrink-0" /> Stories
                         </TabsTrigger>
-                        <TabsTrigger value="visuals" className="rounded-full font-bold flex-1 gap-2 data-[state=active]:bg-background data-[state=active]:shadow-md">
-                            <ImageIcon className="h-4 w-4" /> Visuals
+                        <TabsTrigger value="visuals" className="rounded-full font-bold flex-1 gap-1.5 text-xs sm:text-sm px-2 data-[state=active]:bg-background data-[state=active]:shadow-md">
+                            <ImageIcon className="h-3.5 w-3.5 sm:h-4 sm:w-4 shrink-0" /> Visuals
                         </TabsTrigger>
                     </TabsList>
                 </div>

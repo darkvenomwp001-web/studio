@@ -42,7 +42,7 @@ export default function BroadcastFeed() {
   }, []);
 
   return (
-    <div className="w-full max-w-2xl mx-auto space-y-8 pb-20">
+    <div className="w-full min-w-0 max-w-2xl mx-auto space-y-6 sm:space-y-8 pb-20">
       {isOwner && <CreateBroadcastForm />}
 
       {isLoading ? (
@@ -50,18 +50,18 @@ export default function BroadcastFeed() {
           <Loader2 className="h-10 w-10 animate-spin text-primary" />
         </div>
       ) : broadcasts.length > 0 ? (
-        <div className="grid gap-6">
+        <div className="grid gap-5 sm:gap-6">
           {broadcasts.map(broadcast => (
             <BroadcastCard key={broadcast.id} broadcast={broadcast} isOwner={isOwner} />
           ))}
         </div>
       ) : (
-        <div className="text-center py-32 bg-card/50 rounded-[40px] border-2 border-dashed border-border/40">
-          <div className="bg-muted/30 w-20 h-20 rounded-full flex items-center justify-center mx-auto mb-6">
-            <Radio className="h-10 w-10 text-muted-foreground/30" />
+        <div className="text-center py-16 sm:py-32 px-4 bg-card/50 rounded-3xl sm:rounded-[40px] border-2 border-dashed border-border/40">
+          <div className="bg-muted/30 w-16 h-16 sm:w-20 sm:h-20 rounded-full flex items-center justify-center mx-auto mb-5 sm:mb-6">
+            <Radio className="h-8 w-8 sm:h-10 sm:w-10 text-muted-foreground/30" />
           </div>
-          <h3 className="text-2xl font-headline font-bold mb-2">Silence in the archives</h3>
-          <p className="text-muted-foreground max-w-xs mx-auto px-6">Official updates from the owner will appear here once transmission begins.</p>
+          <h3 className="text-xl sm:text-2xl font-headline font-bold mb-2">Silence in the archives</h3>
+          <p className="text-muted-foreground max-w-xs mx-auto px-4">Official updates from the owner will appear here once transmission begins.</p>
         </div>
       )}
     </div>

@@ -192,9 +192,9 @@ export default function StoryOverviewClient({ storyId }: { storyId: string }) {
   const isOwner = user && story.author?.id === user.id;
 
   return (
-    <div className="container mx-auto max-w-4xl py-8 px-4 space-y-10 animate-in fade-in duration-700">
-      <div className="flex flex-col sm:flex-row items-center sm:items-start gap-8">
-        <div className="relative w-40 sm:w-48 flex-shrink-0 rounded-2xl overflow-hidden shadow-2xl group ring-1 ring-border/40">
+    <div className="w-full min-w-0 max-w-4xl mx-auto py-6 sm:py-8 px-3.5 sm:px-6 space-y-8 sm:space-y-10 animate-in fade-in duration-700 pb-28">
+      <div className="flex flex-col sm:flex-row items-center sm:items-start gap-6 sm:gap-8">
+        <div className="relative w-36 sm:w-48 flex-shrink-0 rounded-2xl overflow-hidden shadow-2xl group ring-1 ring-border/40">
           <Image
             src={story.coverImageUrl || `https://picsum.photos/seed/${story.id}/512/800`}
             alt={story.title}
@@ -205,16 +205,16 @@ export default function StoryOverviewClient({ storyId }: { storyId: string }) {
           />
         </div>
 
-        <div className="flex flex-col items-center sm:items-start flex-grow text-center sm:text-left pt-2">
-          <div className="space-y-1 mb-4">
-            <h1 className="text-3xl md:text-5xl font-headline font-bold text-foreground leading-tight tracking-tight">{story.title}</h1>
-            <Link href={`/profile/${story.author?.id || 'unknown'}`} className="inline-flex items-center gap-2 text-lg text-muted-foreground hover:text-primary transition-colors font-medium">
+        <div className="flex flex-col items-center sm:items-start flex-grow min-w-0 w-full text-center sm:text-left pt-2">
+          <div className="space-y-1 mb-4 w-full min-w-0">
+            <h1 className="text-2xl sm:text-3xl md:text-5xl font-headline font-bold text-foreground leading-tight tracking-tight [overflow-wrap:anywhere]">{story.title}</h1>
+            <Link href={`/profile/${story.author?.id || 'unknown'}`} className="inline-flex items-center gap-2 text-base sm:text-lg text-muted-foreground hover:text-primary transition-colors font-medium">
                 <span>by</span>
                 <span className="font-bold text-foreground hover:underline">@{story.author?.username || 'unknown'}</span>
             </Link>
           </div>
 
-          <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2 mb-8">
+          <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2 mb-6 sm:mb-8">
               <Badge variant="outline" className="bg-primary/5 text-primary border-primary/20 px-3 py-1 rounded-full text-[10px] font-bold uppercase tracking-widest">{story.genre}</Badge>
               <Badge variant="outline" className={cn(
                   "px-3 py-1 rounded-full text-[10px] font-bold uppercase tracking-widest",
@@ -222,11 +222,11 @@ export default function StoryOverviewClient({ storyId }: { storyId: string }) {
               )}>{story.status || 'Ongoing'}</Badge>
           </div>
 
-          <div className="flex items-center gap-3 w-full sm:w-auto flex-wrap">
-              <Button size="lg" className="flex-1 sm:flex-none bg-primary hover:bg-primary/90 text-primary-foreground h-12 px-10 rounded-full shadow-xl shadow-primary/20 text-lg font-bold" onClick={handleReadClick}>
+          <div className="flex items-center justify-center sm:justify-start gap-2.5 sm:gap-3 w-full sm:w-auto flex-wrap">
+              <Button size="lg" className="flex-1 sm:flex-none min-w-[160px] bg-primary hover:bg-primary/90 text-primary-foreground h-12 px-6 sm:px-10 rounded-full shadow-xl shadow-primary/20 text-base sm:text-lg font-bold" onClick={handleReadClick}>
                 <BookOpen className="mr-2 h-5 w-5" /> Start Reading
               </Button>
-              <Button size="icon" variant="outline" disabled={isOffline} className="rounded-full h-12 w-12 border-border/60 hover:bg-muted" onClick={handleLibraryAction} title={isInLibrary ? "In Library" : "Add to Library"}>
+              <Button size="icon" variant="outline" disabled={isOffline} className="rounded-full h-12 w-12 border-border/60 hover:bg-muted shrink-0" onClick={handleLibraryAction} title={isInLibrary ? "In Library" : "Add to Library"}>
                 {isInLibrary ? <BookmarkCheck className="h-6 w-6 text-primary" /> : <BookmarkPlus className="h-6 w-6 text-muted-foreground" />}
               </Button>
               {!isOffline && (
@@ -234,7 +234,7 @@ export default function StoryOverviewClient({ storyId }: { storyId: string }) {
                   size="icon"
                   variant="outline"
                   disabled={isTogglingOffline}
-                  className={cn("rounded-full h-12 w-12 border-border/60 hover:bg-muted", isSavedOffline && "border-emerald-500/40 text-emerald-500 bg-emerald-500/10")}
+                  className={cn("rounded-full h-12 w-12 border-border/60 hover:bg-muted shrink-0", isSavedOffline && "border-emerald-500/40 text-emerald-500 bg-emerald-500/10")}
                   onClick={handleToggleOfflineSave}
                   title={isSavedOffline ? "Saved for offline (tap to remove)" : "Save for offline reading"}
                 >
@@ -243,7 +243,7 @@ export default function StoryOverviewClient({ storyId }: { storyId: string }) {
               )}
               {isOwner && !isOffline && (
                 <Link href={`/write/edit-details?storyId=${story.id}`} passHref>
-                    <Button size="icon" variant="outline" className="rounded-full h-12 w-12 border-border/60 hover:bg-muted" title="Manage Manuscript">
+                    <Button size="icon" variant="outline" className="rounded-full h-12 w-12 border-border/60 hover:bg-muted shrink-0" title="Manage Manuscript">
                         <Edit className="h-5 w-5 text-muted-foreground" />
                     </Button>
                 </Link>
@@ -252,32 +252,32 @@ export default function StoryOverviewClient({ storyId }: { storyId: string }) {
         </div>
       </div>
 
-      <div className="grid grid-cols-4 items-start justify-center gap-x-2 text-center py-8 border-y border-border/40 bg-card/30 rounded-2xl">
+      <div className="grid grid-cols-2 sm:grid-cols-4 items-start justify-center gap-4 sm:gap-x-2 text-center py-6 sm:py-8 px-3 border-y border-border/40 bg-card/30 rounded-2xl">
         <div className="flex flex-col items-center">
           <div className="flex items-center gap-1.5 text-foreground">
-            <Eye className="h-5 w-5 text-primary/60" />
-            <strong className="text-2xl font-bold">{formatCompactNumber(story.views || 0)}</strong>
+            <Eye className="h-4 w-4 sm:h-5 sm:w-5 text-primary/60" />
+            <strong className="text-xl sm:text-2xl font-bold">{formatCompactNumber(story.views || 0)}</strong>
           </div>
           <span className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground mt-1">Reads</span>
         </div>
         <div className="flex flex-col items-center">
           <div className="flex items-center gap-1.5 text-foreground">
-            <Star className="h-5 w-5 text-yellow-500/60" />
-            <strong className="text-2xl font-bold">{formatCompactNumber(totalVotes)}</strong>
+            <Star className="h-4 w-4 sm:h-5 sm:w-5 text-yellow-500/60" />
+            <strong className="text-xl sm:text-2xl font-bold">{formatCompactNumber(totalVotes)}</strong>
           </div>
           <span className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground mt-1">Votes</span>
         </div>
         <div className="flex flex-col items-center">
           <div className="flex items-center gap-1.5 text-foreground">
-            <MessageSquare className="h-5 w-5 text-accent/60" />
-            <strong className="text-2xl font-bold">{formatCompactNumber(commentCount || 0)}</strong>
+            <MessageSquare className="h-4 w-4 sm:h-5 sm:w-5 text-accent/60" />
+            <strong className="text-xl sm:text-2xl font-bold">{formatCompactNumber(commentCount || 0)}</strong>
           </div>
           <span className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground mt-1">Chat</span>
         </div>
         <div className="flex flex-col items-center">
           <div className="flex items-center gap-1.5 text-foreground">
-            <ListOrdered className="h-5 w-5 text-purple-500/60" />
-            <strong className="text-2xl font-bold">{formatCompactNumber(publishedChapters.length || 0)}</strong>
+            <ListOrdered className="h-4 w-4 sm:h-5 sm:w-5 text-purple-500/60" />
+            <strong className="text-xl sm:text-2xl font-bold">{formatCompactNumber(publishedChapters.length || 0)}</strong>
           </div>
           <span className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground mt-1">Parts</span>
         </div>

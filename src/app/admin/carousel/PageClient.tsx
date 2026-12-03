@@ -215,31 +215,31 @@ export default function CarouselAdminPage() {
     );
 
     return (
-        <div className="min-h-screen bg-background pb-32 animate-in fade-in duration-700">
-            <header className="sticky top-0 z-30 bg-background/80 backdrop-blur-xl border-b p-4 md:p-6">
-                <div className="max-w-7xl mx-auto flex items-center justify-between">
-                    <div className="flex items-center gap-6">
-                        <Button variant="ghost" size="icon" className="rounded-full h-12 w-12 hover:bg-muted" onClick={() => router.push('/')}>
-                            <ArrowLeft className="h-6 w-6" />
+        <div className="min-h-screen w-full min-w-0 bg-background pb-32 animate-in fade-in duration-700">
+            <header className="sticky top-0 z-30 bg-background/80 backdrop-blur-xl border-b p-3 sm:p-4 md:p-6">
+                <div className="w-full min-w-0 max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex items-center gap-3 sm:gap-6 min-w-0">
+                        <Button variant="ghost" size="icon" className="rounded-full h-10 w-10 sm:h-12 sm:w-12 shrink-0 hover:bg-muted" onClick={() => router.push('/')}>
+                            <ArrowLeft className="h-5 w-5 sm:h-6 sm:w-6" />
                         </Button>
-                        <div className="space-y-1">
-                            <h1 className="text-2xl md:text-3xl font-headline font-bold tracking-tight">Carousel Studio</h1>
+                        <div className="space-y-0.5 sm:space-y-1 min-w-0">
+                            <h1 className="text-lg sm:text-2xl md:text-3xl font-headline font-bold tracking-tight truncate">Carousel Studio</h1>
                             <p className="text-[9px] font-black uppercase tracking-[0.2em] text-muted-foreground/60">Featured Content Hub</p>
                         </div>
                     </div>
-                    <Button onClick={() => setSelectedSlide({ order: slides.length, isActive: true, ctaText: 'Read Now' })} className="rounded-full gap-2 px-8 h-12 font-bold shadow-xl shadow-primary/20 transition-all hover:scale-105 active:scale-95">
-                        <Plus className="h-5 w-5" /> New Slide
+                    <Button onClick={() => setSelectedSlide({ order: slides.length, isActive: true, ctaText: 'Read Now' })} className="rounded-full gap-1.5 sm:gap-2 px-4 sm:px-8 h-10 sm:h-12 text-xs sm:text-sm font-bold shadow-xl shadow-primary/20 shrink-0 transition-all hover:scale-105 active:scale-95">
+                        <Plus className="h-4 w-4 sm:h-5 sm:w-5" /> New Slide
                     </Button>
                 </div>
             </header>
 
-            <main className="max-w-7xl mx-auto p-4 md:p-10 grid lg:grid-cols-12 gap-10">
+            <main className="w-full min-w-0 max-w-7xl mx-auto p-3.5 sm:p-4 md:p-10 grid grid-cols-1 lg:grid-cols-12 gap-6 sm:gap-10">
                 {/* Slide Registry */}
-                <div className="lg:col-span-4 space-y-6">
+                <div className="lg:col-span-4 space-y-6 min-w-0">
                     <div className="flex items-center justify-between px-2">
                         <h2 className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">Registry ({slides.length})</h2>
                     </div>
-                    <ScrollArea className="h-[calc(100vh-250px)] pr-4 -mr-4">
+                    <ScrollArea className="h-[360px] lg:h-[calc(100vh-250px)] pr-2 sm:pr-4 min-w-0">
                         <div className="space-y-4">
                             {slides.map((slide, index) => (
                                 <div key={slide.id} className="group relative">

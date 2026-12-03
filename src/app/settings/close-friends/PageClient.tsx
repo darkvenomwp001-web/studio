@@ -93,15 +93,15 @@ export default function CloseFriendsPage() {
   );
 
   return (
-    <div className="max-w-2xl mx-auto space-y-8 py-8">
+    <div className="w-full min-w-0 max-w-2xl mx-auto space-y-6 sm:space-y-8 py-6 sm:py-8 px-3.5 sm:px-6 pb-28">
       <header>
-        <Button variant="ghost" onClick={() => router.push('/settings')} className="mb-2">
+        <Button variant="ghost" onClick={() => router.push('/settings')} className="mb-2 -ml-2">
             <ArrowLeft className="mr-2 h-4 w-4" /> Back to Settings
         </Button>
-        <h1 className="text-3xl font-headline font-bold text-primary flex items-center gap-3">
-            <Users className="h-8 w-8" /> Close Friends
+        <h1 className="text-2xl sm:text-3xl font-headline font-bold text-primary flex items-center gap-2.5 sm:gap-3">
+            <Users className="h-7 w-7 sm:h-8 sm:w-8 shrink-0" /> Close Friends
         </h1>
-        <p className="text-muted-foreground">Manage your list for sharing private statuses.</p>
+        <p className="text-sm text-muted-foreground">Manage your list for sharing private statuses.</p>
       </header>
 
        <Card>
@@ -112,25 +112,26 @@ export default function CloseFriendsPage() {
         <CardContent>
             {closeFriends.length > 0 ? (
                 <ScrollArea className="h-60">
-                     <div className="space-y-2 pr-4">
+                     <div className="space-y-2 pr-2 sm:pr-4">
                         {closeFriends.map(friend => (
-                            <div key={friend.id} className="flex items-center justify-between p-2 border rounded-lg bg-green-500/10 border-green-500/20">
-                                <div className="flex items-center gap-3">
-                                    <Avatar>
+                            <div key={friend.id} className="flex items-center justify-between gap-2 p-2 border rounded-lg bg-green-500/10 border-green-500/20 min-w-0">
+                                <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
+                                    <Avatar className="shrink-0">
                                         <AvatarImage src={friend.avatarUrl} alt={friend.displayName} />
                                         <AvatarFallback>{friend.username.substring(0,1).toUpperCase()}</AvatarFallback>
                                     </Avatar>
-                                    <div>
-                                        <p className="font-semibold">{friend.displayName}</p>
-                                        <p className="text-xs text-muted-foreground">@{friend.username}</p>
+                                    <div className="min-w-0">
+                                        <p className="font-semibold truncate">{friend.displayName}</p>
+                                        <p className="text-xs text-muted-foreground truncate">@{friend.username}</p>
                                     </div>
                                 </div>
                                 <Button 
                                     variant="secondary"
                                     size="sm"
+                                    className="shrink-0"
                                     onClick={() => handleToggleCloseFriend(friend.id)}
                                 >
-                                    <Trash2 className="mr-2 h-4 w-4" />
+                                    <Trash2 className="mr-1.5 h-4 w-4" />
                                     Remove
                                 </Button>
                             </div>

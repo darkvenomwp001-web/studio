@@ -1,8 +1,8 @@
 'use client';
 
-import { useState, useEffect, createContext, useContext, ReactNode, useCallback, useMemo, Suspense } from 'react';
+import { useState, useEffect, useRef, createContext, useContext, ReactNode, useCallback, useMemo, Suspense } from 'react';
 import { useRouter, usePathname, useSearchParams } from 'next/navigation';
-import type { User as AppUserType, NotificationType, Story, ReadingListItem, Achievement, UserSummary } from '@/types';
+import type { User as AppUserType, NotificationType, Story, ReadingListItem, Achievement, UserSummary, Conversation } from '@/types';
 import { auth, db, rtdb } from '@/lib/firebase';
 import { getMessagingInstance } from '@/lib/firebase';
 import { getToken } from 'firebase/messaging';
@@ -37,6 +37,7 @@ import {
   onSnapshot,
   writeBatch,
   getDocs,
+  deleteDoc,
   arrayUnion,
   arrayRemove,
   increment,
@@ -80,6 +81,8 @@ interface AuthContextType {
   addNotification: (notificationData: Omit<NotificationType, 'id' | 'timestamp' | 'isRead'>) => Promise<void>;
   markNotificationAsRead: (notificationId: string) => Promise<void>;
   markAllNotificationsAsRead: () => Promise<void>;
+  deleteNotification: (notificationId: string) => Promise<void>;
+  clearReadNotifications: () => Promise<void>;
   enablePushNotifications: () => Promise<void>;
   sendVerificationEmail: () => Promise<void>;
   reloadUser: () => Promise<void>;
@@ -252,10 +255,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  const userBlockedIdsRef = useRef<string[]>([]);
+
+  useEffect(() => {
+    userBlockedIdsRef.current = user?.blockedUserIds || [];
+  }, [user?.blockedUserIds]);
+
   useEffect(() => {
     if (!user || user.isAnonymous) return;
     if (typeof navigator !== 'undefined' && !navigator.onLine) return;
     const userStatusRef = ref(rtdb, `/status/${user.id}`);
+    const hideOnline = user.privacySettings?.onlineStatus === 'none';
+    if (hideOnline) {
+      set(userStatusRef, { state: 'offline', last_changed: rtdbTimestamp(), active_path: null }).catch(() => {});
+      return;
+    }
     const connectedRef = ref(rtdb, '.info/connected');
     const unsub = onValue(connectedRef, (snap) => {
       if (snap.val() === false) return;
@@ -308,6 +322,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
               followingCount: firestoreUserData.followingCount || firestoreUserData.followingIds?.length || 0,
               followingIds: firestoreUserData.followingIds || [],
               closeFriendIds: firestoreUserData.closeFriendIds || [],
+              blockedUserIds: firestoreUserData.blockedUserIds || [],
               fcmTokens: firestoreUserData.fcmTokens || [],
               readingList: Array.from(
                 new Map(
@@ -383,20 +398,48 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         });
         
         const notifsQuery = query(collection(db, 'notifications'), where('userId', '==', firebaseUser.uid), orderBy('timestamp', 'desc'), limit(100));
+        let initialNotifsLoaded = false;
         unsubscribeNotifs = onSnapshot(notifsQuery, (snapshot) => {
-            const fetchedNotifs = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as NotificationType));
-            if (fetchedNotifs.length > 0) {
-              const latest = fetchedNotifs[0];
-              const cacheKey = `island_seen_${latest.id}`;
-              if (!latest.isRead && !sessionStorage.getItem(cacheKey)) {
-                showIsland({
-                  title: latest.actor.displayName || latest.actor.username,
-                  description: latest.message,
-                  type: 'notification',
-                  image: latest.actor.avatarUrl
-                });
-                sessionStorage.setItem(cacheKey, 'true');
+            const fetchedNotifs = snapshot.docs.map(docSnap => ({ id: docSnap.id, ...docSnap.data() } as NotificationType));
+            if (!initialNotifsLoaded) {
+              initialNotifsLoaded = true;
+              if (fetchedNotifs.length > 0) {
+                const latest = fetchedNotifs[0];
+                const cacheKey = `island_seen_${latest.id}`;
+                if (!latest.isRead && !sessionStorage.getItem(cacheKey)) {
+                  showIsland({
+                    title: latest.actor?.displayName || latest.actor?.username || 'Alert',
+                    description: latest.message,
+                    type: 'notification',
+                    image: latest.actor?.avatarUrl
+                  });
+                  sessionStorage.setItem(cacheKey, 'true');
+                }
               }
+            } else {
+              snapshot.docChanges().forEach((change) => {
+                if (change.type === 'added') {
+                  const notif = { id: change.doc.id, ...change.doc.data() } as NotificationType;
+                  const cacheKey = `island_seen_${notif.id}`;
+                  if (!notif.isRead && !sessionStorage.getItem(cacheKey)) {
+                    showIsland({
+                      title: notif.actor?.displayName || notif.actor?.username || 'New Alert',
+                      description: notif.message,
+                      type: 'notification',
+                      image: notif.actor?.avatarUrl
+                    });
+                    sessionStorage.setItem(cacheKey, 'true');
+                    if (typeof window !== 'undefined' && typeof document !== 'undefined' && document.hidden && 'Notification' in window && Notification.permission === 'granted') {
+                      try {
+                        new Notification(notif.actor?.displayName || `@${notif.actor?.username || 'DVHIDEOUT'}`, {
+                          body: notif.message,
+                          icon: notif.actor?.avatarUrl || '/icon-192x192.png'
+                        });
+                      } catch {}
+                    }
+                  }
+                }
+              });
             }
             setNotifications(fetchedNotifs);
         }, async (error) => {
@@ -412,12 +455,73 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         }, () => {});
 
         const convsQuery = query(collection(db, 'conversations'), where('participantIds', 'array-contains', firebaseUser.uid));
+        let initialConvsLoaded = false;
+        const lastSeenMessageIds = new Map<string, string>();
+
         unsubscribeConvs = onSnapshot(convsQuery, (snapshot) => {
-          const count = snapshot.docs.filter(d => {
-            const data = d.data();
-            return data.lastMessage?.senderId !== firebaseUser.uid && data.lastMessage?.isRead === false;
+          const blocked = userBlockedIdsRef.current;
+          const unread = snapshot.docs.filter(d => {
+            const data = d.data() as Conversation;
+            const isMuted = data.mutedBy?.includes(firebaseUser.uid);
+            const isIgnored = data.ignoredBy?.includes(firebaseUser.uid);
+            const isArchived = data.archivedBy?.includes(firebaseUser.uid);
+            const senderId = data.lastMessage?.senderId;
+            return (
+              !isMuted &&
+              !isIgnored &&
+              !isArchived &&
+              senderId &&
+              senderId !== firebaseUser.uid &&
+              !blocked.includes(senderId) &&
+              data.lastMessage?.isRead === false
+            );
           }).length;
-          setUnreadConversationsCount(count);
+          setUnreadConversationsCount(unread);
+
+          if (!initialConvsLoaded) {
+            initialConvsLoaded = true;
+            snapshot.docs.forEach(d => {
+              const data = d.data() as Conversation;
+              if (data.lastMessage?.id) {
+                lastSeenMessageIds.set(d.id, data.lastMessage.id);
+              }
+            });
+          } else {
+            snapshot.docChanges().forEach((change) => {
+              if (change.type === 'added' || change.type === 'modified') {
+                const data = change.doc.data() as Conversation;
+                const msgId = data.lastMessage?.id;
+                const senderId = data.lastMessage?.senderId;
+                const prevMsgId = lastSeenMessageIds.get(change.doc.id);
+                if (msgId && msgId !== prevMsgId) {
+                  lastSeenMessageIds.set(change.doc.id, msgId);
+                  const isMuted = data.mutedBy?.includes(firebaseUser.uid);
+                  const isIgnored = data.ignoredBy?.includes(firebaseUser.uid);
+                  const isArchived = data.archivedBy?.includes(firebaseUser.uid);
+                  const isBlocked = senderId ? blocked.includes(senderId) : false;
+                  const onInboxScreen = typeof window !== 'undefined' && window.location.pathname.startsWith('/notifications');
+                  if (senderId && senderId !== firebaseUser.uid && data.lastMessage?.isRead === false && !isMuted && !isIgnored && !isArchived && !isBlocked && !onInboxScreen) {
+                    const senderInfo = data.participantInfo?.[senderId];
+                    const senderTitle = data.nicknames?.[senderId] || senderInfo?.displayName || `@${senderInfo?.username || 'message'}`;
+                    showIsland({
+                      title: senderTitle,
+                      description: data.lastMessage.content || 'Sent an attachment',
+                      type: 'notification',
+                      image: senderInfo?.avatarUrl,
+                    });
+                    if (typeof window !== 'undefined' && typeof document !== 'undefined' && document.hidden && 'Notification' in window && Notification.permission === 'granted') {
+                      try {
+                        new Notification(senderTitle, {
+                          body: data.lastMessage.content || 'Sent an attachment',
+                          icon: senderInfo?.avatarUrl || '/icon-192x192.png'
+                        });
+                      } catch {}
+                    }
+                  }
+                }
+              }
+            });
+          }
         }, () => {});
 
         if (typeof navigator === 'undefined' || navigator.onLine) {
@@ -472,25 +576,49 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const batch = writeBatch(db);
     const unreadQuery = query(collection(db, 'notifications'), where('userId', '==', user.id), where('isRead', '==', false));
     const snapshot = await getDocs(unreadQuery);
-    snapshot.forEach(doc => batch.update(doc.ref, { isRead: true }));
-    batch.commit().catch(async (error) => {
+    snapshot.forEach(docSnap => batch.update(docSnap.ref, { isRead: true }));
+    batch.commit().catch(async () => {
         errorEmitter.emit('permission-error', new FirestorePermissionError({ path: 'notifications', operation: 'update' }));
+    });
+  }, [user]);
+
+  const deleteNotification = useCallback(async (notificationId: string) => {
+    deleteDoc(doc(db, 'notifications', notificationId)).catch(async () => {
+        errorEmitter.emit('permission-error', new FirestorePermissionError({ path: `notifications/${notificationId}`, operation: 'delete' }));
+    });
+  }, []);
+
+  const clearReadNotifications = useCallback(async () => {
+    if (!user) return;
+    const batch = writeBatch(db);
+    const readQuery = query(collection(db, 'notifications'), where('userId', '==', user.id), where('isRead', '==', true));
+    const snapshot = await getDocs(readQuery);
+    if (snapshot.empty) return;
+    snapshot.forEach(docSnap => batch.delete(docSnap.ref));
+    batch.commit().catch(async () => {
+        errorEmitter.emit('permission-error', new FirestorePermissionError({ path: 'notifications', operation: 'delete' }));
     });
   }, [user]);
 
   const enablePushNotifications = useCallback(async () => {
     if (typeof window === 'undefined' || !('Notification' in window)) return;
-    const permission = await Notification.requestPermission();
-    setNotificationPermission(permission);
-    if (permission === 'granted' && user) {
+    try {
+      const permission = await Notification.requestPermission();
+      setNotificationPermission(permission);
+      if (permission === 'granted' && user) {
+        const vapidKey = process.env.NEXT_PUBLIC_FIREBASE_VAPID_KEY;
+        if (!vapidKey) return;
         const messaging = await getMessagingInstance();
         if (messaging) {
-            const token = await getToken(messaging, { vapidKey: process.env.NEXT_PUBLIC_FIREBASE_VAPID_KEY });
-            if (token) {
-                setFcmToken(token);
-                updateDoc(doc(db, 'users', user.id), { fcmTokens: arrayUnion(token) });
-            }
+          const token = await getToken(messaging, { vapidKey }).catch(() => null);
+          if (token && db) {
+            setFcmToken(token);
+            updateDoc(doc(db, 'users', user.id), { fcmTokens: arrayUnion(token) }).catch(() => {});
+          }
         }
+      }
+    } catch {
+      // Browser notification permission request declined or unavailable
     }
   }, [user]);
 
@@ -764,6 +892,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     addNotification,
     markNotificationAsRead,
     markAllNotificationsAsRead,
+    deleteNotification,
+    clearReadNotifications,
     enablePushNotifications,
     sendVerificationEmail,
     reloadUser,
@@ -787,7 +917,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }), [
     user, loading, authLoading, notifications, unreadLettersCount, unreadConversationsCount, requiresPasswordSetup, 
     notificationPermission, fcmToken, savedAccounts, addNotification, markNotificationAsRead, 
-    markAllNotificationsAsRead, enablePushNotifications, sendVerificationEmail, 
+    markAllNotificationsAsRead, deleteNotification, clearReadNotifications, enablePushNotifications, sendVerificationEmail, 
     reloadUser, signInWithGoogle, signUpWithEmailPassword, 
     signInWithEmailAndPassword, signOutFirebase, updateUserProfile, 
     updateUserEmailFirebase, updateUserPasswordFirebase, sendPasswordResetFirebase, 

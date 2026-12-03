@@ -39,15 +39,15 @@ export default function NotificationsSettingsPage() {
   };
 
   return (
-    <div className="max-w-2xl mx-auto space-y-8 py-8">
+    <div className="w-full min-w-0 max-w-2xl mx-auto space-y-6 sm:space-y-8 py-6 sm:py-8 px-3.5 sm:px-6 pb-28">
       <header>
-        <Button variant="ghost" onClick={() => router.push('/settings')} className="mb-2">
+        <Button variant="ghost" onClick={() => router.push('/settings')} className="mb-2 -ml-2">
             <ArrowLeft className="mr-2 h-4 w-4" /> Back to Settings
         </Button>
-        <h1 className="text-3xl font-headline font-bold text-primary flex items-center gap-3">
-            <Bell className="h-8 w-8" /> Notification Settings
+        <h1 className="text-2xl sm:text-3xl font-headline font-bold text-primary flex items-center gap-2.5 sm:gap-3">
+            <Bell className="h-7 w-7 sm:h-8 sm:w-8 shrink-0" /> Notification Settings
         </h1>
-        <p className="text-muted-foreground">Choose what you want to be notified about.</p>
+        <p className="text-sm text-muted-foreground">Choose what you want to be notified about.</p>
       </header>
 
       <Card>
@@ -85,9 +85,9 @@ export default function NotificationsSettingsPage() {
             <CardContent className="space-y-4">
                 <div>
                     <Label htmlFor="fcm-token">Your Current FCM Token</Label>
-                    <div className="flex gap-2">
-                        <Input id="fcm-token" value={fcmToken} readOnly />
-                        <Button variant="outline" onClick={copyToClipboard}>Copy</Button>
+                    <div className="flex gap-2 min-w-0">
+                        <Input id="fcm-token" value={fcmToken} readOnly className="min-w-0 flex-1" />
+                        <Button variant="outline" onClick={copyToClipboard} className="shrink-0">Copy</Button>
                     </div>
                 </div>
                 <div className="prose prose-sm dark:prose-invert text-muted-foreground">

@@ -10,62 +10,108 @@ import {
   ToastViewport,
 } from "@/components/ui/toast"
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar"
-import { Sparkles, Bell, CheckCircle, Info, AlertCircle } from "lucide-react"
+import { cn } from "@/lib/utils"
+import { Sparkles, Bell, CheckCircle2, AlertCircle } from "lucide-react"
 
 export function Toaster() {
   const { toasts } = useToast()
 
   return (
-    <ToastProvider>
-      {toasts.map(function ({ id, title, description, action, ...props }) {
-        // Support for Dynamic Island style payloads (image/icon)
-        // @ts-ignore
-        const image = props.image;
-        // @ts-ignore
-        const icon = props.icon;
-        // @ts-ignore
-        const type = props.type;
+    <ToastProvider duration={3800} swipeDirection="up">
+      {toasts.map(function ({
+        id,
+        title,
+        description,
+        action,
+        image,
+        icon,
+        islandType,
+        ...props
+      }) {
+        const isError = props.variant === "destructive" || islandType === "error"
+        const isSuccess = islandType === "success"
+        const isNotification = islandType === "notification"
+
+        const orbToneClass = isError
+          ? "bg-red-500/15 text-red-600 dark:text-red-400 border-red-400/35"
+          : isSuccess
+            ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-400/35"
+            : isNotification
+              ? "bg-sky-500/15 text-sky-600 dark:text-sky-400 border-sky-400/35"
+              : "bg-primary/15 text-primary border-primary/25 dark:bg-primary/20 dark:border-primary/35"
+
+        const railToneClass = isError
+          ? "bg-red-500/60 dark:bg-red-400/60"
+          : isSuccess
+            ? "bg-emerald-500/60 dark:bg-emerald-400/60"
+            : isNotification
+              ? "bg-sky-500/60 dark:bg-sky-400/60"
+              : "bg-primary/50 dark:bg-primary/60"
 
         const renderVisualNode = () => {
           if (image) {
             return (
-              <Avatar className="h-9 w-9 border border-white/20 flex-shrink-0">
-                <AvatarImage src={image} />
-                <AvatarFallback className="bg-primary/20 text-[10px] font-bold">DV</AvatarFallback>
-              </Avatar>
-            );
+              <div className="relative h-9 w-9 shrink-0 rounded-full p-[1.5px] bg-gradient-to-b from-white/80 to-white/20 dark:from-white/30 dark:to-white/5 shadow-sm">
+                <Avatar className="h-full w-full bg-white/40 dark:bg-white/10 backdrop-blur-md">
+                  <AvatarImage src={image} className="object-cover" />
+                  <AvatarFallback className="bg-white/40 dark:bg-white/10 backdrop-blur-md text-slate-700 dark:text-white/80">
+                    <Sparkles className="h-4 w-4" />
+                  </AvatarFallback>
+                </Avatar>
+              </div>
+            )
           }
 
           const IconNode = () => {
-            if (icon) return icon;
-            if (props.variant === 'destructive') return <AlertCircle className="h-4 w-4" />;
-            if (type === 'success') return <CheckCircle className="h-4 w-4" />;
-            if (type === 'notification') return <Bell className="h-4 w-4" />;
-            return <Sparkles className="h-4 w-4" />;
-          };
+            if (icon) return <>{icon}</>
+            if (isError) return <AlertCircle className="h-4 w-4" />
+            if (isSuccess) return <CheckCircle2 className="h-4 w-4" />
+            if (isNotification) return <Bell className="h-4 w-4" />
+            return <Sparkles className="h-4 w-4" />
+          }
 
           return (
-            <div className="h-9 w-9 rounded-full bg-white/10 flex items-center justify-center text-white/80 border border-white/10 flex-shrink-0">
-              <IconNode />
+            <div
+              className={cn(
+                "relative h-9 w-9 rounded-full border backdrop-blur-md flex items-center justify-center shrink-0 overflow-hidden",
+                "shadow-[inset_0_1px_1px_rgba(255,255,255,0.65),0_4px_10px_rgba(0,0,0,0.06)]",
+                "after:pointer-events-none after:absolute after:inset-0 after:bg-gradient-to-br after:from-white/55 after:to-transparent dark:after:from-white/20",
+                orbToneClass
+              )}
+            >
+              <span className="relative z-10 flex items-center justify-center">
+                <IconNode />
+              </span>
             </div>
-          );
-        };
+          )
+        }
 
         return (
           <Toast key={id} {...props}>
-            <div className="flex items-center gap-3 min-w-0">
+            <div className="relative z-10 flex items-center gap-3 min-w-0 flex-1">
               {renderVisualNode()}
-              <div className="flex flex-col min-w-0">
-                {title && <ToastTitle>{title}</ToastTitle>}
+              <div className="flex flex-col min-w-0 flex-1 py-0.5 pr-1">
+                {title && <ToastTitle className="truncate">{title}</ToastTitle>}
                 {description && (
-                  <ToastDescription className="truncate max-w-[200px] mt-0.5">
+                  <ToastDescription className="line-clamp-2 mt-0.5">
                     {description}
                   </ToastDescription>
                 )}
               </div>
             </div>
-            {action}
-            <ToastClose />
+
+            <div className="relative z-10 flex items-center gap-1.5 shrink-0">
+              {action}
+              <ToastClose />
+            </div>
+
+            <span
+              aria-hidden="true"
+              className={cn(
+                "pointer-events-none absolute inset-x-5 bottom-0 h-[2px] origin-left rounded-full opacity-70 motion-safe:animate-capsule-shrink",
+                railToneClass
+              )}
+            />
           </Toast>
         )
       })}

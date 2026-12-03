@@ -26,6 +26,7 @@ import { Badge } from '@/components/ui/badge';
 import Link from 'next/link';
 import { useToast } from '@/hooks/use-toast';
 import { toggleCloseFriend } from '@/app/actions/userActions';
+import BottomNavigationBar from '@/components/layout/BottomNavigationBar';
 
 function ConnectionCard({ 
     targetUser, 
@@ -44,10 +45,10 @@ function ConnectionCard({
     const displayName = targetUser.displayName || targetUser.username;
 
     return (
-        <div className="flex items-center justify-between p-4 rounded-3xl bg-card/40 border border-border/40 hover:bg-muted/30 transition-all group shadow-sm">
-            <div className="flex items-center gap-4 min-w-0">
+        <div className="flex items-center justify-between gap-2 p-3 sm:p-4 rounded-2xl sm:rounded-3xl bg-card/40 border border-border/40 hover:bg-muted/30 transition-all group shadow-sm">
+            <div className="flex items-center gap-3 sm:gap-4 min-w-0">
                 <Link href={`/profile/${targetUser.id}`} className="relative shrink-0">
-                    <Avatar className="h-12 w-12 md:h-14 md:w-14 border-2 border-background shadow-md group-hover:scale-105 transition-transform duration-300">
+                    <Avatar className="h-11 w-11 sm:h-12 sm:w-12 md:h-14 md:w-14 border-2 border-background shadow-md group-hover:scale-105 transition-transform duration-300">
                         <AvatarImage src={targetUser.avatarUrl} alt={targetUser.username} />
                         <AvatarFallback className="bg-primary/10 text-primary font-bold">{targetUser.username.substring(0, 1).toUpperCase()}</AvatarFallback>
                     </Avatar>
@@ -61,14 +62,14 @@ function ConnectionCard({
                     <Link href={`/profile/${targetUser.id}`} className="font-bold text-sm md:text-base hover:underline truncate block">
                         {displayName}
                     </Link>
-                    <div className="flex items-center gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
                         <p className="text-[10px] md:text-xs text-muted-foreground font-medium truncate">@{targetUser.username}</p>
-                        {isMoot && <Badge variant="outline" className="h-4 text-[8px] uppercase tracking-widest bg-primary/5 text-primary border-primary/20 font-black">Moot</Badge>}
+                        {isMoot && <Badge variant="outline" className="h-4 text-[8px] uppercase tracking-widest bg-primary/5 text-primary border-primary/20 font-black shrink-0">Moot</Badge>}
                     </div>
                 </div>
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-1 sm:gap-2 shrink-0">
                 {isOwnProfile && onToggleCloseFriend && (
                     <Button 
                         variant="ghost" 
@@ -202,14 +203,14 @@ function ConnectionsContent() {
     if (!profileUser) return null;
 
     return (
-        <div className="max-w-3xl mx-auto py-10 px-4 space-y-10 animate-in fade-in duration-700">
-            <header className="flex flex-col gap-6">
-                <div className="flex items-center gap-4">
-                    <Button variant="ghost" size="icon" className="rounded-full bg-muted/50 h-11 w-11 shadow-sm" onClick={() => router.back()}>
+        <div className="w-full min-w-0 max-w-3xl mx-auto py-6 sm:py-10 px-3.5 sm:px-6 pb-28 space-y-6 sm:space-y-10 animate-in fade-in duration-700">
+            <header className="flex flex-col gap-5 sm:gap-6">
+                <div className="flex items-center gap-3 sm:gap-4 min-w-0">
+                    <Button variant="ghost" size="icon" className="rounded-full bg-muted/50 h-11 w-11 shadow-sm shrink-0" onClick={() => router.back()}>
                         <ArrowLeft className="h-5 w-5" />
                     </Button>
                     <div className="min-w-0">
-                        <h1 className="text-3xl font-headline font-bold truncate tracking-tight">
+                        <h1 className="text-2xl sm:text-3xl font-headline font-bold truncate tracking-tight">
                             {profileUser.displayName || profileUser.username}
                         </h1>
                         <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-muted-foreground/60">Creative Signal Hub</p>
@@ -311,6 +312,7 @@ export default function UserConnectionsPage() {
   return (
     <Suspense fallback={<div className="flex justify-center items-center h-screen bg-background"><Loader2 className="animate-spin text-primary" /></div>}>
       <ConnectionsContent />
+      <BottomNavigationBar />
     </Suspense>
   );
 }

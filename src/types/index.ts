@@ -60,6 +60,11 @@ export interface User {
     parchmentMode: boolean;
     cornerStyle: 'minimal' | 'rounded' | 'organic';
     ambientSound: 'none' | 'lofi' | 'rain';
+    autoNightMode?: boolean;
+    vignetteMode?: boolean;
+    highContrast?: boolean;
+    quickAudioBar?: boolean;
+    immersiveFocus?: boolean;
   };
   readerSettings?: {
     swipeToNavigate: boolean;
@@ -199,32 +204,77 @@ export interface Conversation {
     };
     isGroup: boolean;
     themeColor?: string;
+    quickEmoji?: string;
     nicknames?: Record<string, string>;
     mutedBy?: string[];
     archivedBy?: string[];
     ignoredBy?: string[];
     pinnedBy?: string[];
+    vanishMode?: {
+        enabled: boolean;
+        durationSeconds: number;
+        toggledBy: string;
+        toggledAt?: any;
+    };
+}
+
+export interface MessagePollOption {
+    id: string;
+    text: string;
+    voterIds: string[];
+}
+
+export interface MessagePoll {
+    question: string;
+    options: MessagePollOption[];
+    allowMultiple?: boolean;
 }
 
 export interface Message {
-    id:string;
+    id: string;
     senderId: string;
     content: string;
     timestamp: any;
-    type: 'text' | 'image' | 'video' | 'audio' | 'file' | 'music';
-    mediaUrl?: string;
+    updatedAt?: any;
+    type: 'text' | 'image' | 'video' | 'audio' | 'file' | 'music' | 'poll';
+    mediaUrl?: string | null;
     isDisappearing?: boolean;
+    disappearDuration?: number;
     expiresAt?: any;
     replyTo?: {
         id: string;
         content: string;
         username: string;
+    } | null;
+    statusContext?: {
+        id: string;
+        thumbnail?: string;
+        note?: string;
     };
+    poll?: MessagePoll | null;
+    revealMode?: 'none' | 'tap_reveal' | 'view_once';
+    revealedBy?: string[];
+    viewedBy?: string[];
     reactions?: Record<string, string>;
+    readBy?: string[];
     isEdited?: boolean;
     deletedFor?: string[]; // Array of UIDs who deleted for themselves
     isPinned?: boolean;
     isUnsent?: boolean;
+}
+
+export interface ScheduledMessage {
+    id: string;
+    conversationId: string;
+    senderId: string;
+    content: string;
+    type: Message['type'];
+    mediaUrl?: string | null;
+    scheduledFor: any;
+    createdAt: any;
+    status: 'pending' | 'sent' | 'cancelled';
+    replyTo?: Message['replyTo'];
+    revealMode?: 'none' | 'tap_reveal' | 'view_once';
 }
 
 export type ReactionType = 'like' | 'love' | 'haha' | 'wow' | 'sad' | 'angry' | 'happy';
@@ -253,6 +303,9 @@ export interface ThreadPost {
     isPinned?: boolean;
     isHidden?: boolean;
     type: 'original' | 'repost' | 'studio_journal' | 'identity_visual';
+    songUrl?: string | null;
+    originalPost?: ThreadPost;
+    updatedAt?: any;
 }
 
 export interface Broadcast {

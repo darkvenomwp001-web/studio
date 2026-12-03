@@ -134,9 +134,9 @@ export default function StatusFeature() {
   };
 
   return (
-    <div className='py-4 -mx-4 px-4 overflow-hidden border-b border-border/40 bg-card/20 w-full max-w-full'>
-      <ScrollArea className="w-full whitespace-nowrap scrollbar-none">
-        <div className="flex items-start space-x-3 md:space-x-4 pb-2 px-1">
+    <div className='py-3 sm:py-4 overflow-hidden border-b border-border/40 bg-card/20 w-full min-w-0 max-w-full'>
+      <ScrollArea className="w-full min-w-0 whitespace-nowrap scrollbar-none">
+        <div className="flex w-max items-start space-x-3 md:space-x-4 pb-2 px-1">
             {isLoading ? (
                 [...Array(6)].map((_, i) => <div key={i} className="w-14 h-14 md:w-16 md:h-16 rounded-full bg-muted animate-pulse flex-shrink-0" />)
             ) : (

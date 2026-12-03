@@ -91,15 +91,15 @@ export default function AccountSettingsPage() {
   const anySubmitting = isEmailUpdating || isPasswordUpdating || specificAuthLoading;
 
   return (
-    <div className="max-w-2xl mx-auto space-y-8 py-8">
+    <div className="w-full min-w-0 max-w-2xl mx-auto space-y-6 sm:space-y-8 py-6 sm:py-8 px-3.5 sm:px-6 pb-28">
         <header>
-            <Button variant="ghost" onClick={() => router.push('/settings')} className="mb-2">
+            <Button variant="ghost" onClick={() => router.push('/settings')} className="mb-2 -ml-2">
                 <ArrowLeft className="mr-2 h-4 w-4" /> Back to Settings
             </Button>
-            <h1 className="text-3xl font-headline font-bold text-primary flex items-center gap-3">
-                <ShieldAlert className="h-8 w-8" /> Account Details
+            <h1 className="text-2xl sm:text-3xl font-headline font-bold text-primary flex items-center gap-2.5 sm:gap-3">
+                <ShieldAlert className="h-7 w-7 sm:h-8 sm:w-8 shrink-0" /> Account Details
             </h1>
-            <p className="text-muted-foreground">Manage your private account credentials.</p>
+            <p className="text-sm text-muted-foreground">Manage your private account credentials.</p>
         </header>
 
         <div className="space-y-6">

@@ -48,16 +48,16 @@ export default function VersionHistoryPage() {
   const editLink = `/write/edit?storyId=${storyId}&chapterId=${chapterId}`;
 
   return (
-    <div className="max-w-4xl mx-auto space-y-8 py-8 px-4">
+    <div className="w-full min-w-0 max-w-4xl mx-auto space-y-6 sm:space-y-8 py-6 sm:py-8 px-3.5 sm:px-6 pb-28">
       <header className="flex items-center justify-between">
-        <div>
-          <Button variant="ghost" onClick={() => router.back()} className="mb-2">
+        <div className="min-w-0">
+          <Button variant="ghost" onClick={() => router.back()} className="mb-2 -ml-2">
             <ArrowLeft className="mr-2 h-4 w-4" /> Back to Editor
           </Button>
-          <h1 className="text-3xl font-headline font-bold text-primary">
+          <h1 className="text-2xl sm:text-3xl font-headline font-bold text-primary">
             Version History
           </h1>
-          {selectedVersion && <p className="text-muted-foreground">Chapter: {selectedVersion.chapterTitle}</p>}
+          {selectedVersion && <p className="text-muted-foreground truncate">Chapter: {selectedVersion.chapterTitle}</p>}
         </div>
       </header>
 
@@ -71,8 +71,8 @@ export default function VersionHistoryPage() {
           </CardContent>
         </Card>
       ) : (
-        <div className="grid md:grid-cols-3 gap-6">
-          <Card className="md:col-span-1 h-fit sticky top-24">
+        <div className="grid md:grid-cols-3 gap-5 sm:gap-6">
+          <Card className="md:col-span-1 h-fit md:sticky md:top-24 min-w-0">
             <CardHeader>
               <CardTitle>Versions</CardTitle>
               <CardDescription>Select a version to view.</CardDescription>

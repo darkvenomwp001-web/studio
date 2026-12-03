@@ -775,13 +775,13 @@ export default function ChapterReaderClient({ storyId, chapterId }: { storyId: s
   return (
     <TooltipProvider delayDuration={300}>
     <div className={cn(
-        "relative min-h-screen bg-background text-foreground transition-colors duration-700 transform-gpu overflow-x-hidden",
+        "relative min-h-screen w-full min-w-0 bg-background text-foreground transition-colors duration-700 transform-gpu overflow-x-clip",
         isNightPortalActive && "dark night-portal"
     )} onTouchStart={handleTouchStart} onTouchEnd={handleTouchEnd}>
       
       {/* Floating Pill Header */}
       <header className={cn(
-        'fixed top-4 left-1/2 -translate-x-1/2 z-40 w-[95%] max-w-xl md:max-w-2xl bg-card/70 backdrop-blur-3xl border border-white/10 p-2.5 flex items-center justify-between transition-all duration-700 transform-gpu rounded-full shadow-2xl',
+        'fixed top-3 sm:top-4 left-1/2 -translate-x-1/2 z-40 w-[calc(100vw-1rem)] sm:w-[95%] max-w-xl md:max-w-2xl bg-card/70 backdrop-blur-3xl border border-white/10 p-2 sm:p-2.5 flex items-center justify-between transition-all duration-700 transform-gpu rounded-full shadow-2xl',
         controlsVisible && !isInteractionLocked ? 'translate-y-0 opacity-100' : '-translate-y-24 opacity-0 scale-95'
       )}>
         <div className="flex items-center ml-1 gap-1">
@@ -951,25 +951,25 @@ export default function ChapterReaderClient({ storyId, chapterId }: { storyId: s
           </SheetContent>
       </Sheet>
 
-      <main className="pt-28 pb-0 min-h-screen">
+      <main className="pt-24 sm:pt-28 pb-0 min-h-screen w-full min-w-0">
         <AlertDialog open={isDisclaimerOpen} onOpenChange={setIsDisclaimerOpen}>
-            <AlertDialogContent className="max-w-xl rounded-[3rem] border-none shadow-3xl p-0 overflow-hidden bg-background/95 backdrop-blur-3xl">
-                <AlertDialogHeader className="p-10 bg-muted/30 border-b">
-                    <div className="flex items-center gap-4">
-                        <div className="p-4 bg-primary/10 rounded-2xl"><ShieldCheck className="h-8 w-8 text-primary" /></div>
-                        <div>
-                            <AlertDialogTitle className="font-headline text-3xl font-bold">Disclaimer</AlertDialogTitle>
+            <AlertDialogContent className="max-w-xl rounded-3xl sm:rounded-[3rem] border-none shadow-3xl p-0 overflow-hidden bg-background/95 backdrop-blur-3xl">
+                <AlertDialogHeader className="p-6 sm:p-10 bg-muted/30 border-b">
+                    <div className="flex items-center gap-3 sm:gap-4">
+                        <div className="p-3 sm:p-4 bg-primary/10 rounded-2xl shrink-0"><ShieldCheck className="h-7 w-7 sm:h-8 sm:w-8 text-primary" /></div>
+                        <div className="min-w-0">
+                            <AlertDialogTitle className="font-headline text-2xl sm:text-3xl font-bold">Disclaimer</AlertDialogTitle>
                             <AlertDialogDescription className="text-[10px] font-black uppercase tracking-widest text-muted-foreground/60">Important Information</AlertDialogDescription>
                         </div>
                     </div>
                 </AlertDialogHeader>
-                <div className="p-10"><ScrollArea className="h-[40vh] pr-4 -mr-4"><p className="whitespace-pre-line text-lg text-foreground/80 leading-relaxed italic font-medium">{story.disclaimer}</p></ScrollArea></div>
-                <AlertDialogFooter className="p-8 bg-muted/20 border-t"><Button onClick={handleAcceptDisclaimer} className="rounded-full px-12 h-14 bg-primary hover:bg-primary/90 text-white font-black uppercase text-xs tracking-widest shadow-2xl">I Accept</Button></AlertDialogFooter>
+                <div className="p-5 sm:p-10"><ScrollArea className="h-[40vh] pr-2 sm:pr-4"><p className="whitespace-pre-line text-base sm:text-lg text-foreground/80 leading-relaxed italic font-medium">{story.disclaimer}</p></ScrollArea></div>
+                <AlertDialogFooter className="p-5 sm:p-8 bg-muted/20 border-t"><Button onClick={handleAcceptDisclaimer} className="rounded-full px-8 sm:px-12 h-12 sm:h-14 bg-primary hover:bg-primary/90 text-white font-black uppercase text-xs tracking-widest shadow-2xl w-full sm:w-auto">I Accept</Button></AlertDialogFooter>
             </AlertDialogContent>
         </AlertDialog>
 
         {isAccessGranted ? (
-            <div className="relative" onClick={handleManuscriptClick}>
+            <div className="relative w-full min-w-0" onClick={handleManuscriptClick}>
                 {editor && !isOffline && (
                     <BubbleMenu editor={editor} shouldShow={({ editor }) => editor ? !editor.state.selection.empty : false} className="flex items-center gap-1.5 p-1.5 bg-card/95 backdrop-blur-3xl border border-white/20 rounded-full shadow-3xl transform-gpu animate-in zoom-in-95 duration-200">
                         <Button variant="ghost" size="icon" onClick={() => handleAnnotationAction('highlight')} className="h-10 w-10 rounded-full text-muted-foreground hover:text-primary transition-all"><Highlighter className="h-5 w-5" /></Button>
@@ -978,27 +978,27 @@ export default function ChapterReaderClient({ storyId, chapterId }: { storyId: s
                     </BubbleMenu>
                 )}
                 <article className={articleClasses}>
-                    <div className="text-center mb-20 space-y-4 px-6 animate-in slide-in-from-top-6 duration-1000">
+                    <div className="text-center mb-12 sm:mb-20 space-y-4 px-4 sm:px-6 animate-in slide-in-from-top-6 duration-1000">
                         <Badge variant="outline" className="rounded-full px-5 py-1.5 font-black text-[10px] uppercase tracking-[0.4em] bg-primary/5 text-primary border-primary/20 shadow-sm">Part {currentChapter?.order}</Badge>
-                        <h2 className="font-headline text-5xl md:text-8xl font-bold tracking-tighter leading-none text-foreground">{currentChapter?.title}</h2>
-                        <div className="flex items-center justify-center gap-8 mt-6 text-[10px] md:text-xs font-black uppercase tracking-widest text-muted-foreground/40">
-                            <div className="flex items-center gap-2.5"><Eye className="h-4 w-4 text-primary/30" /><span>{formatCompactNumber(currentChapter?.views || 0)} Reads</span></div>
-                            <div className="flex items-center gap-2.5"><ThumbsUp className="h-4 w-4 text-primary/30" /><span>{formatCompactNumber(currentChapter?.votes || 0)} Votes</span></div>
-                            <div className="flex items-center gap-2.5"><Timer className="h-4 w-4 text-primary/30" /><span>{totalMinutes} MIN READ</span></div>
+                        <h2 className="font-headline text-3xl sm:text-5xl md:text-8xl font-bold tracking-tighter leading-none text-foreground [overflow-wrap:anywhere]">{currentChapter?.title}</h2>
+                        <div className="flex flex-wrap items-center justify-center gap-4 sm:gap-8 mt-6 text-[10px] md:text-xs font-black uppercase tracking-widest text-muted-foreground/40">
+                            <div className="flex items-center gap-2"><Eye className="h-4 w-4 text-primary/30" /><span>{formatCompactNumber(currentChapter?.views || 0)} Reads</span></div>
+                            <div className="flex items-center gap-2"><ThumbsUp className="h-4 w-4 text-primary/30" /><span>{formatCompactNumber(currentChapter?.votes || 0)} Votes</span></div>
+                            <div className="flex items-center gap-2"><Timer className="h-4 w-4 text-primary/30" /><span>{totalMinutes} MIN READ</span></div>
                         </div>
                     </div>
-                    <div className="relative">
+                    <div className="relative w-full min-w-0">
                         <EditorContent editor={editor} />
                     </div>
                 </article>
             </div>
         ) : (
-            <div className="flex flex-col items-center justify-center min-h-[70vh] p-8 text-center animate-in fade-in zoom-in-95 duration-700"><Lock className="h-20 w-20 text-yellow-500/30 mb-6" /><h2 className="text-3xl font-headline font-bold mb-2">Access Restricted</h2><p className="text-muted-foreground max-xs mb-10">This story entry is currently locked or scheduled for later release.</p><Button variant="outline" className="rounded-full px-12 h-14 font-black uppercase tracking-widest text-xs border-border/40" onClick={() => router.push(isOffline ? '/library' : `/stories/${activeStoryId}`)}>{isOffline ? 'Back to Library' : 'Back to Overview'}</Button></div>
+            <div className="flex flex-col items-center justify-center min-h-[70vh] p-6 sm:p-8 text-center animate-in fade-in zoom-in-95 duration-700"><Lock className="h-16 w-16 sm:h-20 sm:w-20 text-yellow-500/30 mb-6" /><h2 className="text-2xl sm:text-3xl font-headline font-bold mb-2">Access Restricted</h2><p className="text-muted-foreground max-w-xs mb-10">This story entry is currently locked or scheduled for later release.</p><Button variant="outline" className="rounded-full px-10 sm:px-12 h-12 sm:h-14 font-black uppercase tracking-widest text-xs border-border/40" onClick={() => router.push(isOffline ? '/library' : `/stories/${activeStoryId}`)}>{isOffline ? 'Back to Library' : 'Back to Overview'}</Button></div>
         )}
       </main>
 
       <footer className={cn(
-        'fixed bottom-6 left-1/2 -translate-x-1/2 z-40 w-[95%] max-w-xl md:max-w-3xl px-4 transition-all duration-700 transform-gpu',
+        'fixed bottom-4 sm:bottom-6 left-1/2 -translate-x-1/2 z-40 w-[calc(100vw-1rem)] sm:w-[95%] max-w-xl md:max-w-3xl px-1 sm:px-4 transition-all duration-700 transform-gpu',
         controlsVisible && !isInteractionLocked ? 'translate-y-0 opacity-100' : 'translate-y-24 opacity-0 scale-95'
       )}>
         <div className="bg-card/70 backdrop-blur-3xl border border-white/10 shadow-[0_25px_60px_rgba(0,0,0,0.5)] rounded-[2.5rem] p-2 flex items-center justify-between">

@@ -117,12 +117,12 @@ export default function PrivacyPolicyPage() {
   ];
 
   return (
-    <div className="max-w-4xl mx-auto space-y-10 py-10 px-4 pb-32 animate-in fade-in duration-700">
+    <div className="w-full min-w-0 max-w-4xl mx-auto space-y-8 sm:space-y-10 py-6 sm:py-10 px-3.5 sm:px-6 pb-28 animate-in fade-in duration-700">
       <header className="space-y-1">
         <Button variant="ghost" onClick={() => router.push('/settings')} className="mb-2 -ml-2 text-muted-foreground hover:text-foreground">
             <ArrowLeft className="mr-2 h-4 w-4" /> Back to Settings
         </Button>
-        <h1 className="text-3xl md:text-5xl font-headline font-bold text-foreground">Privacy Node</h1>
+        <h1 className="text-2xl sm:text-3xl md:text-5xl font-headline font-bold text-foreground">Privacy Node</h1>
         <p className="text-muted-foreground text-sm font-medium">How we protect and manage your information.</p>
       </header>
       
@@ -145,7 +145,7 @@ export default function PrivacyPolicyPage() {
                     return (
                       <AccordionItem key={idx} value={`${section.id}-${idx}`} className="border-border/20 px-1">
                         <AccordionTrigger className="hover:no-underline py-4 text-left group">
-                          <span className="font-bold text-emerald-600 shrink-0 transition-transform group-data-[state=open]:scale-105">{title}</span>
+                          <span className="font-bold text-emerald-600 min-w-0 pr-2 transition-transform group-data-[state=open]:scale-[1.02]">{title}</span>
                         </AccordionTrigger>
                         <AccordionContent className="text-muted-foreground leading-relaxed pb-6 px-1 animate-in fade-in slide-in-from-top-1 duration-300 text-sm md:text-base">
                           {content}

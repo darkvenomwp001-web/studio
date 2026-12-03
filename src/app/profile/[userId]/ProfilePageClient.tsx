@@ -81,6 +81,7 @@ import { ScrollArea } from '@/components/ui/scroll-area';
 import { Carousel, CarouselContent, CarouselItem, CarouselPrevious, CarouselNext, type CarouselApi } from '@/components/ui/carousel';
 import { errorEmitter } from '@/firebase/error-emitter';
 import { FirestorePermissionError, type SecurityRuleContext } from '@/firebase/errors';
+import BottomNavigationBar from '@/components/layout/BottomNavigationBar';
 
 const OWNER_HANDLES = ['arnv'];
 
@@ -957,19 +958,25 @@ export default function ProfilePageClient({ userId }: { userId: string }) {
 
   if (authLoading || isLoadingData) {
     return (
-      <div className="flex justify-center items-center min-h-[calc(100vh-12rem)]">
-        <Loader2 className="h-12 w-12 animate-spin text-primary" />
-      </div>
+      <>
+        <div className="flex justify-center items-center min-h-[calc(100vh-12rem)] pb-28">
+          <Loader2 className="h-12 w-12 animate-spin text-primary" />
+        </div>
+        <BottomNavigationBar />
+      </>
     );
   }
 
   if (!profileUser) {
     return (
-        <div className="text-center py-20">
+      <>
+        <div className="text-center py-20 pb-28">
             <ShieldAlert className="mx-auto h-16 w-16 text-destructive mb-4" />
             <h2 className="text-xl font-headline font-bold text-destructive">User Not Found</h2>
             <Button onClick={() => router.push('/')} variant="outline" className="mt-8">Go Home</Button>
         </div>
+        <BottomNavigationBar />
+      </>
     );
   }
 
@@ -984,7 +991,8 @@ export default function ProfilePageClient({ userId }: { userId: string }) {
   const canSeeFullProfile = isOwnProfile || isMoot || profileUser.profilePrivacy === 'public' || !profileUser.profilePrivacy;
 
   return (
-    <div className="pb-20 animate-in fade-in duration-500">
+    <>
+    <div className="pb-28 animate-in fade-in duration-500">
       <div className="relative w-full aspect-[21/9] md:aspect-[4/1] bg-muted overflow-hidden">
         {profileUser.coverImageUrl ? (
             <NextImage 
@@ -999,18 +1007,18 @@ export default function ProfilePageClient({ userId }: { userId: string }) {
         )}
       </div>
 
-      <div className="container mx-auto px-4 -mt-14 sm:-mt-20 md:-mt-24 relative z-10">
-          <div className="flex flex-row items-end gap-3 sm:gap-6 md:gap-8">
+      <div className="w-full min-w-0 max-w-7xl mx-auto px-3 sm:px-6 -mt-10 sm:-mt-20 md:-mt-24 relative z-10">
+          <div className="flex flex-row items-end gap-3 sm:gap-6 md:gap-8 min-w-0">
               <div className="relative group flex-shrink-0">
-                  <Avatar className="h-28 w-28 sm:h-36 sm:w-36 md:h-48 md:w-48 border-[3px] sm:border-[4px] md:border-[6px] border-background shadow-2xl">
+                  <Avatar className="h-20 w-20 sm:h-36 sm:w-36 md:h-48 md:w-48 border-[3px] sm:border-[4px] md:border-[6px] border-background shadow-2xl">
                       <AvatarImage src={profileUser.avatarUrl} />
-                      <AvatarFallback className="text-2xl sm:text-3xl md:text-4xl bg-muted text-primary">{displayName.substring(0, 1).toUpperCase()}</AvatarFallback>
+                      <AvatarFallback className="text-xl sm:text-3xl md:text-4xl bg-muted text-primary">{displayName.substring(0, 1).toUpperCase()}</AvatarFallback>
                   </Avatar>
               </div>
               
               <div className="flex-1 min-w-0 pb-1 sm:pb-2 relative">
                   {isOwnProfile && (
-                      <div className="absolute top-1 sm:top-2 right-0 z-20">
+                      <div className="absolute top-0 sm:top-2 right-0 z-20">
                         <Link href="/settings">
                             <Button variant="outline" size="sm" className="rounded-full shadow-lg gap-2 border-border/60 bg-background/70 h-9 sm:h-10 px-3 sm:px-4">
                                 <Settings className="h-4 w-4" />
@@ -1019,24 +1027,24 @@ export default function ProfilePageClient({ userId }: { userId: string }) {
                         </Link>
                       </div>
                   )}
-                  <div className="space-y-0.5 sm:space-y-1 mb-1 sm:mb-2 pr-10 sm:pr-0">
-                      <h1 className="text-2xl sm:text-3xl md:text-5xl font-headline font-bold flex items-center gap-1.5 sm:gap-2 tracking-tight">
+                  <div className="space-y-0.5 sm:space-y-1 mb-1 sm:mb-2 pr-11 sm:pr-0 min-w-0">
+                      <h1 className="text-xl sm:text-3xl md:text-5xl font-headline font-bold flex items-center gap-1.5 sm:gap-2 tracking-tight min-w-0">
                         <span className="truncate">{displayName}</span>
                         {profileUser.isVerified && <VerifiedBadge className="h-5 w-5 md:h-6 md:w-6 shrink-0" />}
                       </h1>
                       <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap">
-                        <p className="text-muted-foreground text-xs sm:text-sm font-medium">@{profileUser.username}</p>
+                        <p className="text-muted-foreground text-xs sm:text-sm font-medium truncate">@{profileUser.username}</p>
                       </div>
                   </div>
 
                   <div className="flex flex-wrap items-center gap-4 sm:gap-6 text-xs sm:text-sm font-semibold mb-2 sm:mb-3">
                       <Link href={`/profile/${userId}/connections?tab=followers`} className="hover:text-primary transition-colors flex items-center gap-1.5">
                         <span className="font-bold">{liveFollowersCount ?? '...'}</span> 
-                        <span className="text-muted-foreground font-medium uppercase text-[8px] sm:text-[10px] tracking-widest">Followers</span>
+                        <span className="text-muted-foreground font-medium uppercase text-[9px] sm:text-[10px] tracking-widest">Followers</span>
                       </Link>
                       <Link href={`/profile/${userId}/connections?tab=following`} className="hover:text-primary transition-colors flex items-center gap-1.5">
                         <span className="font-bold">{profileUser.followingCount || 0}</span>
-                        <span className="text-muted-foreground font-medium uppercase text-[8px] sm:text-[10px] tracking-widest">Following</span>
+                        <span className="text-muted-foreground font-medium uppercase text-[9px] sm:text-[10px] tracking-widest">Following</span>
                       </Link>
                   </div>
 
@@ -1059,7 +1067,7 @@ export default function ProfilePageClient({ userId }: { userId: string }) {
           </div>
       </div>
 
-      <main className="container mx-auto px-4 mt-10 md:mt-12 space-y-10">
+      <main className="w-full min-w-0 max-w-7xl mx-auto px-3 sm:px-6 mt-8 sm:mt-10 md:mt-12 space-y-8 sm:space-y-10">
         {!canSeeFullProfile ? (
             <div className="text-center py-32 bg-card/20 rounded-[3rem] border-2 border-dashed border-border/40 max-w-2xl mx-auto flex flex-col items-center animate-in zoom-in-95 duration-700">
                 <div className="p-8 bg-muted/40 rounded-full mb-6">
@@ -1114,23 +1122,23 @@ export default function ProfilePageClient({ userId }: { userId: string }) {
               </TabsContent>
 
               <TabsContent value="feed" className="mt-8">
-                 <Tabs defaultValue="about" className="w-full">
-                    <div className="flex justify-center mb-8">
-                        <TabsList className="bg-muted/50 p-1 rounded-full border border-border/40 shadow-sm backdrop-blur-md">
-                            <TabsTrigger value="about" className="rounded-full font-bold gap-2 px-6 data-[state=active]:bg-background data-[state=active]:shadow-md">
-                                <PenTool className="h-4 w-4" /> About the Author
+                 <Tabs defaultValue="about" className="w-full min-w-0">
+                    <div className="flex justify-center mb-6 sm:mb-8">
+                        <TabsList className="bg-muted/50 p-1 rounded-full border border-border/40 shadow-sm backdrop-blur-md max-w-full overflow-x-auto scrollbar-none">
+                            <TabsTrigger value="about" className="rounded-full font-bold gap-1.5 sm:gap-2 px-4 sm:px-6 text-xs sm:text-sm whitespace-nowrap data-[state=active]:bg-background data-[state=active]:shadow-md">
+                                <PenTool className="h-3.5 w-3.5 sm:h-4 sm:w-4" /> About the Author
                             </TabsTrigger>
-                            <TabsTrigger value="archive" className="rounded-full font-bold gap-2 px-6 data-[state=active]:bg-background data-[state=active]:shadow-md">
-                                <LayoutGrid className="h-4 w-4" /> Photos
+                            <TabsTrigger value="archive" className="rounded-full font-bold gap-1.5 sm:gap-2 px-4 sm:px-6 text-xs sm:text-sm whitespace-nowrap data-[state=active]:bg-background data-[state=active]:shadow-md">
+                                <LayoutGrid className="h-3.5 w-3.5 sm:h-4 sm:w-4" /> Photos
                             </TabsTrigger>
                         </TabsList>
                     </div>
 
-                    <TabsContent value="about" className="space-y-10 animate-in fade-in duration-500">
-                        <Card className="rounded-[2.5rem] border-none bg-card/40 backdrop-blur-xl shadow-2xl overflow-hidden min-h-[400px]">
-                            <CardHeader className="p-8 border-b border-border/10 flex flex-row items-center justify-between">
+                    <TabsContent value="about" className="space-y-8 sm:space-y-10 animate-in fade-in duration-500">
+                        <Card className="rounded-3xl sm:rounded-[2.5rem] border-none bg-card/40 backdrop-blur-xl shadow-2xl overflow-hidden min-h-[320px] sm:min-h-[400px]">
+                            <CardHeader className="p-5 sm:p-8 border-b border-border/10 flex flex-row items-center justify-between">
                                 <div>
-                                    <CardTitle className="text-2xl font-headline font-bold text-foreground">About Me</CardTitle>
+                                    <CardTitle className="text-xl sm:text-2xl font-headline font-bold text-foreground">About Me</CardTitle>
                                 </div>
                                 {isOwnProfile && (
                                     <div className="flex gap-2">
@@ -1151,7 +1159,7 @@ export default function ProfilePageClient({ userId }: { userId: string }) {
                                     </div>
                                 )}
                             </CardHeader>
-                            <CardContent className="p-8 space-y-8">
+                            <CardContent className="p-5 sm:p-8 space-y-6 sm:space-y-8">
                                 {isEditingBio ? (
                                     <div className="space-y-6">
                                         <Textarea 
@@ -1201,5 +1209,7 @@ export default function ProfilePageClient({ userId }: { userId: string }) {
         )}
       </main>
     </div>
+    <BottomNavigationBar />
+    </>
   );
 }

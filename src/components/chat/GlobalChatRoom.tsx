@@ -4,7 +4,7 @@
 import { useState, useEffect, useRef, FormEvent } from 'react';
 import { useAuth } from '@/hooks/useAuth';
 import { db } from '@/lib/firebase';
-import { collection, query, orderBy, onSnapshot, limit } from 'firebase/firestore';
+import { collection, query, orderBy, onSnapshot, limit, addDoc, serverTimestamp } from 'firebase/firestore';
 import { Card, CardContent, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
@@ -12,8 +12,14 @@ import { Input } from '@/components/ui/input';
 import { Loader2, Send } from 'lucide-react';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { useToast } from '@/hooks/use-toast';
-import { sendGlobalChatMessage } from '@/app/actions/threadActions';
-import type { GlobalChatMessage, UserSummary } from '@/types';
+import type { UserSummary } from '@/types';
+
+interface GlobalChatMessage {
+  id: string;
+  author: UserSummary;
+  content: string;
+  timestamp: any;
+}
 import Link from 'next/link';
 import { formatDistanceToNow } from 'date-fns';
 import { cn } from '@/lib/utils';
@@ -55,6 +61,10 @@ export default function GlobalChatRoom() {
   const { toast } = useToast();
 
   useEffect(() => {
+    if (!db) {
+      setIsLoading(false);
+      return;
+    }
     const q = query(
       collection(db, 'globalChatMessages'),
       orderBy('timestamp', 'desc'),
@@ -104,14 +114,23 @@ export default function GlobalChatRoom() {
       avatarUrl: user.avatarUrl,
     };
 
-    const result = await sendGlobalChatMessage(authorSummary, newMessage);
-
-    if (result.success) {
+    try {
+      if (!db) throw new Error('Database not ready');
+      await addDoc(collection(db, 'globalChatMessages'), {
+        author: authorSummary,
+        content: newMessage.trim(),
+        timestamp: serverTimestamp(),
+      });
       setNewMessage('');
-    } else {
-      toast({ title: 'Error Sending Message', description: result.error, variant: 'destructive' });
+    } catch (err: any) {
+      toast({
+        title: 'Error Sending Message',
+        description: err?.message || 'Could not send chat message.',
+        variant: 'destructive',
+      });
+    } finally {
+      setIsSending(false);
     }
-    setIsSending(false);
   };
 
   return (

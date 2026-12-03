@@ -77,26 +77,26 @@ export default function SafetySettingsPage() {
     }
 
     return (
-        <div className="max-w-3xl mx-auto space-y-10 py-10 px-4 pb-32 animate-in fade-in duration-700">
+        <div className="w-full min-w-0 max-w-3xl mx-auto space-y-8 sm:space-y-10 py-6 sm:py-10 px-3.5 sm:px-6 pb-28 animate-in fade-in duration-700">
             <header className="space-y-1">
                 <Button variant="ghost" onClick={() => router.push('/settings')} className="mb-2 -ml-2 text-muted-foreground hover:text-foreground">
                     <ArrowLeft className="mr-2 h-4 w-4" /> Back to Settings
                 </Button>
-                <h1 className="text-3xl md:text-5xl font-headline font-bold text-foreground flex items-center gap-4">
-                    <Shield className="h-10 w-10 text-red-500" /> Safety Settings
+                <h1 className="text-2xl sm:text-3xl md:text-5xl font-headline font-bold text-foreground flex items-center gap-3 sm:gap-4">
+                    <Shield className="h-8 w-8 sm:h-10 sm:w-10 text-red-500 shrink-0" /> Safety Settings
                 </h1>
                 <p className="text-muted-foreground text-sm font-medium">Protect your space and control who can interact with you.</p>
             </header>
 
             <div className="grid gap-6">
-                <Card className="rounded-[2.5rem] border-border/40 shadow-xl bg-card/40 backdrop-blur-sm overflow-hidden">
-                    <CardHeader className="bg-red-500/5 border-b border-red-500/10 p-8">
-                        <CardTitle className="text-xl flex items-center gap-3">
-                            <UserX className="h-6 w-6 text-red-500" /> Blocked Accounts
+                <Card className="rounded-3xl sm:rounded-[2.5rem] border-border/40 shadow-xl bg-card/40 backdrop-blur-sm overflow-hidden">
+                    <CardHeader className="bg-red-500/5 border-b border-red-500/10 p-5 sm:p-8">
+                        <CardTitle className="text-lg sm:text-xl flex items-center gap-3">
+                            <UserX className="h-6 w-6 text-red-500 shrink-0" /> Blocked Accounts
                         </CardTitle>
                         <CardDescription className="text-sm">Blocked users cannot message you or see your detailed profile.</CardDescription>
                     </CardHeader>
-                    <CardContent className="p-8 space-y-6">
+                    <CardContent className="p-4 sm:p-8 space-y-6">
                         {isLoadingBlocked ? (
                             <div className="flex justify-center py-10"><Loader2 className="h-6 w-6 animate-spin" /></div>
                         ) : blockedUsers.length > 0 ? (

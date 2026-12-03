@@ -76,10 +76,10 @@ export default function AiAssistantPage() {
   }
 
   return (
-    <div className="max-w-3xl mx-auto space-y-8">
+    <div className="w-full min-w-0 max-w-3xl mx-auto py-6 sm:py-8 px-3.5 sm:px-6 pb-28 space-y-6 sm:space-y-8">
       <header className="text-center">
-        <h1 className="text-4xl font-headline font-bold text-primary mb-2">AI Writing Assistant</h1>
-        <p className="text-muted-foreground">Enhance your writing with AI-powered suggestions and plagiarism checks.</p>
+        <h1 className="text-2xl sm:text-4xl font-headline font-bold text-primary mb-2">AI Writing Assistant</h1>
+        <p className="text-sm sm:text-base text-muted-foreground">Enhance your writing with AI-powered suggestions and plagiarism checks.</p>
       </header>
 
       <Card className="shadow-lg">

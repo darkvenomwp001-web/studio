@@ -145,28 +145,56 @@ export default function ChapterEditorClient({ storyId, chapterId }: { storyId: s
   };
 
   const handlePublish = async () => {
-    if (!storyId || !chapterId || !storyDetails) return;
+    if (!storyId || !chapterId || !storyDetails || !user) return;
     setIsPublishing(true);
-    const storyRef = doc(db, 'stories', storyId);
-    const updatedChapters = storyDetails.chapters.map((c: any) => {
-      if (c.id === chapterId) return { ...c, content: editor?.getHTML(), status: 'Published' };
-      return c;
-    });
-    
-    await updateDoc(storyRef, { chapters: updatedChapters, lastUpdated: serverTimestamp() });
-    
-    await addDoc(collection(db, 'notifications'), {
-      userId: storyDetails.author.id,
-      actor: { id: user?.id || 'anon', username: user?.username || 'Guest', avatarUrl: user?.avatarUrl || '' },
-      type: 'story_update',
-      message: `${storyDetails.title}: ${title} is now published!`,
-      timestamp: serverTimestamp(),
-      isRead: false,
-      link: `/stories/${storyId}/read/${chapterId}`
-    });
+    try {
+      const existingChapter = storyDetails.chapters?.find((c: any) => c.id === chapterId);
+      const wasAlreadyPublished = existingChapter?.status === 'Published';
+      const updatedChapters = (storyDetails.chapters || []).map((c: any) => {
+        if (c.id === chapterId) {
+          return {
+            ...c,
+            title: title || c.title,
+            content: editor?.getHTML() ?? c.content,
+            status: 'Published',
+            wordCount,
+          };
+        }
+        return c;
+      });
 
-    setIsPublishing(false);
-    setShowSuccess(true);
+      const storyRef = doc(db, 'stories', storyId);
+      const nextStoryStatus = storyDetails.status === 'Draft' ? 'Ongoing' : storyDetails.status;
+      await updateDoc(storyRef, {
+        chapters: updatedChapters,
+        status: nextStoryStatus,
+        lastUpdated: serverTimestamp(),
+      });
+
+      const { notifyFollowersOnPublish } = await import('@/lib/notifyFollowers');
+      if (storyDetails.visibility !== 'Private' && !wasAlreadyPublished) {
+        await notifyFollowersOnPublish({
+          author: {
+            id: storyDetails.author?.id || user.id,
+            username: storyDetails.author?.username || user.username,
+            displayName: storyDetails.author?.displayName || user.displayName,
+            avatarUrl: storyDetails.author?.avatarUrl || user.avatarUrl,
+          },
+          storyId,
+          storyTitle: storyDetails.title || 'Untitled',
+          chapterId,
+          chapterTitle: title || existingChapter?.title || 'New Chapter',
+          kind: storyDetails.status === 'Draft' ? 'book_published' : 'new_chapter',
+        });
+      }
+
+      setShowSuccess(true);
+    } catch (error) {
+      console.error('Publish chapter error:', error);
+      toast({ title: 'Failed to publish chapter', variant: 'destructive' });
+    } finally {
+      setIsPublishing(false);
+    }
   };
 
   const handleAddTag = () => {
@@ -218,20 +246,20 @@ export default function ChapterEditorClient({ storyId, chapterId }: { storyId: s
   };
 
   return (
-    <div className="min-h-screen bg-background pb-32">
+    <div className="min-h-screen w-full min-w-0 bg-background pb-32">
       {/* Top Functional Header */}
-      <header className="sticky top-0 z-50 bg-background/80 backdrop-blur-xl border-b border-border/40 h-14 flex items-center px-4 justify-between">
-        <div className="flex items-center gap-4">
-          <Button variant="ghost" size="icon" onClick={() => router.back()} className="rounded-full">
+      <header className="sticky top-0 z-50 w-full bg-background/80 backdrop-blur-xl border-b border-border/40 min-h-14 flex flex-wrap sm:flex-nowrap items-center px-2.5 sm:px-4 py-1.5 gap-2 justify-between">
+        <div className="flex items-center gap-2 sm:gap-4 min-w-0">
+          <Button variant="ghost" size="icon" onClick={() => router.back()} className="rounded-full h-10 w-10 shrink-0">
             <ArrowLeft className="h-5 w-5" />
           </Button>
-          <div className="flex items-center gap-1.5 text-muted-foreground bg-muted/40 px-3 py-1 rounded-full border border-border/20">
+          <div className="flex items-center gap-1.5 text-muted-foreground bg-muted/40 px-2.5 sm:px-3 py-1 rounded-full border border-border/20 shrink-0">
             <Hash className="h-3.5 w-3.5" />
             <span className="text-[10px] font-black uppercase tracking-widest">{wordCount} Words</span>
           </div>
         </div>
 
-        <div className="flex items-center gap-1 bg-muted/30 p-1 rounded-full border border-border/20">
+        <div className="flex items-center gap-1 bg-muted/30 p-1 rounded-full border border-border/20 shrink-0">
           <Button variant="ghost" size="icon" className="h-9 w-9 rounded-full hover:bg-primary/10" onClick={clearFormatting} title="Clear Formatting">
             <Eraser className="h-4 w-4" />
           </Button>
@@ -240,21 +268,21 @@ export default function ChapterEditorClient({ storyId, chapterId }: { storyId: s
           </Button>
         </div>
 
-        <Button variant="outline" size="sm" className="rounded-full gap-2 border-border/60 font-bold text-[10px] uppercase tracking-widest" onClick={openPreview}>
+        <Button variant="outline" size="sm" className="rounded-full gap-1.5 sm:gap-2 border-border/60 font-bold text-[10px] uppercase tracking-widest h-9 px-3 shrink-0" onClick={openPreview}>
           <Eye className="h-3.5 w-3.5" />
           Preview
         </Button>
       </header>
 
       {/* Hero Title Section with Background Photo */}
-      <section className="relative w-full min-h-[300px] flex flex-col items-center justify-center overflow-hidden border-b border-border/20 mb-8">
+      <section className="relative w-full min-h-[260px] sm:min-h-[300px] flex flex-col items-center justify-center overflow-hidden border-b border-border/20 mb-8">
         {headerImage ? (
           <Image src={headerImage} alt="Chapter Background" fill className="object-cover opacity-40 blur-[2px]" />
         ) : (
           <div className="absolute inset-0 bg-gradient-to-br from-primary/5 via-background to-accent/5" />
         )}
         
-        <div className="relative z-10 w-full max-w-4xl px-4 flex flex-col items-center text-center py-10">
+        <div className="relative z-10 w-full min-w-0 max-w-4xl px-3.5 sm:px-4 flex flex-col items-center text-center py-8 sm:py-10">
           <label className="mb-6 cursor-pointer group">
             <div className="w-14 h-14 rounded-full bg-background/50 backdrop-blur-md border border-white/20 flex items-center justify-center group-hover:scale-110 transition-all shadow-xl">
               <Camera className="h-6 w-6 text-primary" />
@@ -290,14 +318,14 @@ export default function ChapterEditorClient({ storyId, chapterId }: { storyId: s
         </div>
       </section>
 
-      <main className="max-w-4xl mx-auto px-4">
+      <main className="w-full min-w-0 max-w-4xl mx-auto px-3.5 sm:px-6">
         <div style={{ fontFamily: customFont, fontSize: `${fontSize}px` }}>
           <EditorContent editor={editor} />
         </div>
       </main>
 
       {/* Dynamic Floating Bottom Toolbar */}
-      <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 flex items-center gap-2 p-2 bg-card/90 backdrop-blur-2xl border border-border/40 rounded-full shadow-2xl transition-all duration-300 transform-gpu">
+      <div className="fixed bottom-4 sm:bottom-6 left-1/2 -translate-x-1/2 z-50 max-w-[calc(100vw-1rem)] overflow-x-auto scrollbar-none flex items-center gap-1.5 sm:gap-2 p-1.5 sm:p-2 bg-card/90 backdrop-blur-2xl border border-border/40 rounded-full shadow-2xl transition-all duration-300 transform-gpu">
         
         {/* Formatting Group */}
         <div className="flex items-center gap-0.5 bg-muted/40 rounded-full p-1 border border-border/20">

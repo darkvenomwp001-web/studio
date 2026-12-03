@@ -55,15 +55,15 @@ export default function MessagingSettingsPage() {
   }
 
   return (
-    <div className="max-w-2xl mx-auto space-y-8 py-8 px-4">
+    <div className="w-full min-w-0 max-w-2xl mx-auto space-y-6 sm:space-y-8 py-6 sm:py-8 px-3.5 sm:px-6 pb-28">
       <header>
         <Button variant="ghost" onClick={() => router.push('/settings')} className="mb-2 -ml-2 text-muted-foreground hover:text-foreground">
             <ArrowLeft className="mr-2 h-4 w-4" /> Back to Settings
         </Button>
-        <h1 className="text-3xl font-headline font-bold text-foreground flex items-center gap-3">
-            <MessageCircle className="h-8 w-8 text-primary" /> Messaging Settings
+        <h1 className="text-2xl sm:text-3xl font-headline font-bold text-foreground flex items-center gap-2.5 sm:gap-3">
+            <MessageCircle className="h-7 w-7 sm:h-8 sm:w-8 text-primary shrink-0" /> Messaging Settings
         </h1>
-        <p className="text-muted-foreground">Control who can send you direct messages.</p>
+        <p className="text-muted-foreground text-sm">Control who can send you direct messages.</p>
       </header>
       
       <Card className="shadow-lg border-border/50 bg-card/50 backdrop-blur-sm">

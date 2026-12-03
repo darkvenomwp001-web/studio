@@ -121,7 +121,7 @@ export default function LettersPage() {
   return (
     <>
       <Header />
-      <main className="container mx-auto max-w-5xl pt-6 pb-24 md:pb-12 px-4 md:px-6">
+      <main className="w-full min-w-0 max-w-5xl mx-auto pt-5 sm:pt-6 pb-28 md:pb-12 px-3 sm:px-6">
         {!user ? (
           <div className="flex flex-col items-center justify-center min-h-[60vh] text-center p-4">
             <Mailbox className="h-20 w-20 text-muted-foreground/30 mb-6" />
@@ -134,18 +134,18 @@ export default function LettersPage() {
             </Link>
           </div>
         ) : (
-          <div className="space-y-8 animate-in fade-in duration-500">
-            <header className="flex flex-col md:flex-row md:items-center justify-between gap-6 sticky top-16 z-20 bg-background/80 backdrop-blur-md py-6 border-b border-border/40">
-              <div className="space-y-1">
-                  <h1 className="text-3xl font-headline font-bold tracking-tight">Mailbox</h1>
+          <div className="space-y-6 sm:space-y-8 animate-in fade-in duration-500 min-w-0">
+            <header className="flex flex-col md:flex-row md:items-center justify-between gap-4 sm:gap-6 sticky top-14 md:top-16 z-20 bg-background/85 backdrop-blur-md py-4 sm:py-6 border-b border-border/40">
+              <div className="space-y-0.5 sm:space-y-1 min-w-0">
+                  <h1 className="text-2xl sm:text-3xl font-headline font-bold tracking-tight">Mailbox</h1>
                   <p className="text-xs font-bold uppercase tracking-widest text-muted-foreground/60">Community Correspondence</p>
               </div>
-              <div className="flex flex-col sm:flex-row items-center gap-3 w-full md:w-auto">
-                  <div className="relative flex-1 md:w-72 w-full">
+              <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 w-full md:w-auto min-w-0">
+                  <div className="relative flex-1 min-w-0 md:w-72 w-full">
                       <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
                       <Input 
                           placeholder="Search titles, readers, or content..." 
-                          className="pl-10 bg-muted/50 border-none h-11 rounded-2xl focus-visible:ring-primary/30"
+                          className="pl-10 bg-muted/50 border-none h-11 rounded-2xl focus-visible:ring-primary/30 w-full"
                           value={searchTerm}
                           onChange={(e) => setSearchTerm(e.target.value)}
                       />
@@ -154,18 +154,18 @@ export default function LettersPage() {
               </div>
             </header>
 
-            <Tabs defaultValue="received" className="w-full">
-              <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-8">
-                  <TabsList className="bg-muted/50 p-1 rounded-full border border-border/40">
-                      <TabsTrigger value="received" className="rounded-full data-[state=active]:bg-background data-[state=active]:shadow-sm font-bold gap-2 px-6">
+            <Tabs defaultValue="received" className="w-full min-w-0">
+              <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 mb-6 sm:mb-8">
+                  <TabsList className="bg-muted/50 p-1 rounded-full border border-border/40 max-w-full overflow-x-auto scrollbar-none">
+                      <TabsTrigger value="received" className="rounded-full data-[state=active]:bg-background data-[state=active]:shadow-sm font-bold gap-2 px-5 sm:px-6">
                           <Inbox className="h-4 w-4" /> Received
                       </TabsTrigger>
-                      <TabsTrigger value="sent" className="rounded-full data-[state=active]:bg-background data-[state=active]:shadow-sm font-bold gap-2 px-6">
+                      <TabsTrigger value="sent" className="rounded-full data-[state=active]:bg-background data-[state=active]:shadow-sm font-bold gap-2 px-5 sm:px-6">
                           <Send className="h-4 w-4" /> Sent
                       </TabsTrigger>
                   </TabsList>
 
-                  <div className="flex items-center gap-2 bg-muted/30 p-1 rounded-xl border border-border/20">
+                  <div className="flex flex-wrap items-center gap-2 bg-muted/30 p-1 rounded-xl border border-border/20">
                       <Button 
                           variant={activeFilter === 'all' ? 'secondary' : 'ghost'} 
                           size="sm" 

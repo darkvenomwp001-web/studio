@@ -10,6 +10,7 @@ import { formatDistanceToNow } from 'date-fns';
 import { useAuth } from '@/hooks/useAuth';
 import { useDynamicIsland } from '@/context/DynamicIslandContext';
 import { db } from '@/lib/firebase';
+import { notifyMentionedUsers } from '@/lib/notifyFollowers';
 import {
   collection,
   query,
@@ -325,9 +326,11 @@ export default function CommentSection({ storyId, chapterId, quote }: CommentSec
 
   const handleSubmitComment = async (e: FormEvent) => {
     e.preventDefault();
-    if (!currentUser || newComment.trim() === '' || !storyId || !chapterId) return;
+    if (!currentUser || newComment.trim() === '' || !storyId || !chapterId || !db) return;
 
     setIsPostingComment(true);
+    const trimmedContent = newComment.trim();
+    const replyTarget = replyingTo;
     const commentData: any = {
       user: { 
         id: currentUser.id, 
@@ -337,24 +340,29 @@ export default function CommentSection({ storyId, chapterId, quote }: CommentSec
       },
       storyId,
       chapterId,
-      parentId: replyingTo?.id || null,
-      content: newComment.trim(),
+      parentId: replyTarget?.id || null,
+      content: trimmedContent,
       timestamp: serverTimestamp(),
       likes: 0,
       isSpoiler: isSpoiler
     };
     
-    if (quote && !replyingTo) {
+    if (quote && !replyTarget) {
       commentData.quote = quote;
     }
 
     const storyRef = doc(db, 'stories', storyId);
+    const parentComment = replyTarget ? allComments.find(c => c.id === replyTarget.id) : null;
+    let storyAuthorId: string | null = null;
+    let storyTitle = '';
 
     runTransaction(db, async (transaction) => {
         const storySnap = await transaction.get(storyRef);
         if (!storySnap.exists()) throw "Story not found";
         
         const storyData = storySnap.data() as Story;
+        storyAuthorId = storyData.author.id;
+        storyTitle = storyData.title;
         const updatedChapters = storyData.chapters.map(ch => {
             if (ch.id === chapterId) {
                 return { ...ch, commentsCount: (ch.commentsCount || 0) + 1 };
@@ -364,19 +372,8 @@ export default function CommentSection({ storyId, chapterId, quote }: CommentSec
 
         transaction.update(storyRef, { chapters: updatedChapters });
         transaction.set(doc(collection(db, 'comments')), commentData);
-        
-        // Trigger Notification
-        if (storyData.author.id !== currentUser.id) {
-            addNotification({
-                userId: storyData.author.id,
-                type: 'comment',
-                message: `commented on your story "${storyData.title}".`,
-                link: `/stories/${storyId}/read/${chapterId}/comments`,
-                actor: { id: currentUser.id, username: currentUser.username, displayName: currentUser.displayName, avatarUrl: currentUser.avatarUrl }
-            }).catch(() => {});
-        }
     })
-    .then(() => {
+    .then(async () => {
         setNewComment('');
         setReplyingTo(null);
         setIsSpoiler(false);
@@ -386,12 +383,54 @@ export default function CommentSection({ storyId, chapterId, quote }: CommentSec
           type: 'success',
           image: currentUser.avatarUrl
         });
+
+        const notified = new Set<string>([currentUser.id]);
+        const commentLink = `/stories/${storyId}/read/${chapterId}/comments`;
+        const actorSummary = {
+          id: currentUser.id,
+          username: currentUser.username,
+          displayName: currentUser.displayName,
+          avatarUrl: currentUser.avatarUrl,
+        };
+
+        if (parentComment && parentComment.user.id && !notified.has(parentComment.user.id)) {
+          notified.add(parentComment.user.id);
+          await addNotification({
+            userId: parentComment.user.id,
+            type: 'comment_reply',
+            message: `replied to your comment on "${storyTitle}": "${trimmedContent.slice(0, 80)}"`,
+            link: commentLink,
+            actor: actorSummary,
+          }).catch(() => {});
+        }
+
+        if (storyAuthorId && !notified.has(storyAuthorId)) {
+          notified.add(storyAuthorId);
+          await addNotification({
+            userId: storyAuthorId,
+            type: 'comment',
+            message: `commented on your story "${storyTitle}".`,
+            link: commentLink,
+            actor: actorSummary,
+          }).catch(() => {});
+        }
+
+        notifyMentionedUsers({
+          text: trimmedContent,
+          actor: currentUser,
+          link: commentLink,
+          excludeUserIds: Array.from(notified),
+          contextLabel: `a comment on "${storyTitle}"`,
+        }).catch(() => {});
     })
     .catch((error) => {
         console.error("Comment submit error:", error);
         toast({ title: "Failed to post comment", variant: "destructive" });
     })
-    .finally(() => dispatchEvent(new CustomEvent('revalidate-story', { detail: { storyId } })));
+    .finally(() => {
+        setIsPostingComment(false);
+        dispatchEvent(new CustomEvent('revalidate-story', { detail: { storyId } }));
+    });
   };
 
   const handleReply = (commentId: string, username: string) => {

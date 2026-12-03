@@ -71,8 +71,8 @@ function CommentsContent() {
     }
     
     return (
-        <div className="min-h-screen bg-background animate-in fade-in duration-700">
-            <div className="max-w-3xl mx-auto py-4 md:py-6 px-4 md:px-6 space-y-4">
+        <div className="min-h-screen w-full min-w-0 bg-background animate-in fade-in duration-700">
+            <div className="w-full min-w-0 max-w-3xl mx-auto py-4 md:py-6 px-3.5 sm:px-6 space-y-4">
                 <header className="flex items-center justify-between border-b border-border/20 pb-3">
                     <div className="flex items-center gap-3">
                         <Button 

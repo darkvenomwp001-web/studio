@@ -10,7 +10,11 @@ export default {
   theme: {
     container: {
       center: true,
-      padding: "2rem",
+      padding: {
+        DEFAULT: '0.75rem',
+        sm: '1.5rem',
+        lg: '2rem',
+      },
       screens: {
         "2xl": "1400px",
       },
@@ -126,6 +130,10 @@ export default {
           '50%': { opacity: '0' },
           '100%': { opacity: '1' },
         },
+        'capsule-shrink': {
+          '0%': { transform: 'scaleX(1)' },
+          '100%': { transform: 'scaleX(0)' },
+        },
       },
       animation: {
         'accordion-down': 'accordion-down 0.2s ease-out',
@@ -136,6 +144,7 @@ export default {
         'splash-fade-out': 'splash-fade-out 2s ease-in-out forwards',
         'splash-logo-pulse': 'splash-logo-pulse 2s cubic-bezier(0.5, 0, 0.1, 1) forwards',
         'splash-text-fade-in': 'splash-text-fade-in 2s ease-in-out forwards',
+        'capsule-shrink': 'capsule-shrink 3.8s linear forwards',
       },
     },
   },

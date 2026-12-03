@@ -102,27 +102,27 @@ export default function StoriesPage() {
   }
 
   return (
-    <div className="min-h-screen bg-background pb-24">
-      <main className="max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 pt-12">
+    <div className="min-h-screen w-full min-w-0 bg-background pb-24">
+      <main className="w-full min-w-0 max-w-[1600px] mx-auto px-3 sm:px-6 lg:px-8 pt-6 sm:pt-12">
         {/* Refined Filter Bar */}
-        <div className="sticky top-16 z-30 bg-background/80 backdrop-blur-xl py-4 mb-12 border-b border-border/40">
-          <div className="flex flex-col lg:flex-row gap-4 items-center justify-between">
-            <div className="relative w-full lg:max-w-md group">
+        <div className="sticky top-14 md:top-16 z-30 bg-background/85 backdrop-blur-xl py-3.5 sm:py-4 mb-8 sm:mb-12 border-b border-border/40">
+          <div className="flex flex-col lg:flex-row gap-3 sm:gap-4 items-center justify-between">
+            <div className="relative w-full lg:max-w-md group min-w-0">
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground group-focus-within:text-primary transition-colors" />
               <Input 
                 placeholder="Search by title, author, or genre..." 
-                className="pl-10 h-11 bg-muted/30 border-border/50 rounded-full focus-visible:ring-primary focus-visible:bg-background transition-all"
+                className="pl-10 h-11 bg-muted/30 border-border/50 rounded-full focus-visible:ring-primary focus-visible:bg-background transition-all w-full"
                 value={searchTerm}
                 onChange={e => setSearchTerm(e.target.value)}
               />
             </div>
             
-            <div className="flex flex-wrap items-center gap-3 w-full lg:w-auto">
-              <div className="flex items-center gap-2 text-sm font-semibold text-muted-foreground mr-2">
+            <div className="flex flex-wrap items-center gap-2 sm:gap-3 w-full lg:w-auto">
+              <div className="flex items-center gap-2 text-sm font-semibold text-muted-foreground mr-1">
                 <SlidersHorizontal className="h-4 w-4" /> Filters
               </div>
               <Select value={filterGenre} onValueChange={setFilterGenre}>
-                <SelectTrigger className="w-[140px] rounded-full bg-muted/30 border-border/50 h-10">
+                <SelectTrigger className="flex-1 min-w-[120px] sm:flex-none sm:w-[140px] rounded-full bg-muted/30 border-border/50 h-10">
                   <SelectValue placeholder="Genre" />
                 </SelectTrigger>
                 <SelectContent>
@@ -132,7 +132,7 @@ export default function StoriesPage() {
                 </SelectContent>
               </Select>
               <Select value={sortBy} onValueChange={setSortBy}>
-                <SelectTrigger className="w-[140px] rounded-full bg-muted/30 border-border/50 h-10">
+                <SelectTrigger className="flex-1 min-w-[120px] sm:flex-none sm:w-[140px] rounded-full bg-muted/30 border-border/50 h-10">
                   <SelectValue placeholder="Sort by" />
                 </SelectTrigger>
                 <SelectContent>

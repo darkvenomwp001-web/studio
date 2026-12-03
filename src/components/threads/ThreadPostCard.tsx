@@ -1,15 +1,38 @@
 'use client';
 
-import { useState, useTransition, useEffect } from 'react';
-import type { ThreadPost, UserSummary } from '@/types';
+import { useState, useEffect } from 'react';
+import type { ThreadPost } from '@/types';
 import { useAuth } from '@/hooks/useAuth';
 import { useDynamicIsland } from '@/context/DynamicIslandContext';
-import { Card, CardContent, CardFooter, CardHeader } from '@/components/ui/card';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
-import { MessageCircle, EllipsisVertical, EyeOff, Loader2, Edit, Pin, Share2, Link as LinkIcon, Trash2, Repeat, X, Save } from 'lucide-react';
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogTrigger } from '@/components/ui/dialog';
+import {
+  MessageCircle,
+  EllipsisVertical,
+  EyeOff,
+  Loader2,
+  Edit,
+  Pin,
+  Link as LinkIcon,
+  Trash2,
+  Repeat,
+  X,
+  Save,
+} from 'lucide-react';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogDescription,
+  DialogTrigger,
+} from '@/components/ui/dialog';
 import { Textarea } from '@/components/ui/textarea';
 import NextImage from 'next/image';
 import Link from 'next/link';
@@ -19,394 +42,570 @@ import SpotifyPlayer from '../shared/SpotifyPlayer';
 import { useToast } from '@/hooks/use-toast';
 import ThreadPostComments from './ThreadPostComments';
 import ReactionButton from './ReactionButton';
-import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '../ui/alert-dialog';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '../ui/alert-dialog';
 import { db } from '@/lib/firebase';
-import { doc, deleteDoc, updateDoc, serverTimestamp, runTransaction, collection, increment } from 'firebase/firestore';
+import {
+  doc,
+  deleteDoc,
+  updateDoc,
+  serverTimestamp,
+  runTransaction,
+  collection,
+  increment,
+} from 'firebase/firestore';
 import { errorEmitter } from '@/firebase/error-emitter';
 import { FirestorePermissionError, type SecurityRuleContext } from '@/firebase/errors';
 
 const OWNER_HANDLES = ['arnv'];
 
-export default function ThreadPostCard({ post }: { post: ThreadPost }) {
+interface ThreadPostCardProps {
+  post: ThreadPost;
+  isHighlighted?: boolean;
+  onDismissLocal?: (postId: string) => void;
+}
+
+export default function ThreadPostCard({
+  post,
+  isHighlighted = false,
+  onDismissLocal,
+}: ThreadPostCardProps) {
   const { user, addNotification } = useAuth();
   const { showIsland } = useDynamicIsland();
   const { toast } = useToast();
-  const [isProcessing, startProcessingTransition] = useTransition();
+
   const [isPreviewOpen, setIsPreviewOpen] = useState(false);
+  const [isCommentsOpen, setIsCommentsOpen] = useState(isHighlighted);
   const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState(false);
-  
-  // Inline editing state
+
   const [isEditing, setIsEditing] = useState(false);
   const [editedContent, setEditedContent] = useState(post.content);
   const [isUpdating, setIsUpdating] = useState(false);
+  const [isReposting, setIsReposting] = useState(false);
 
-  const isOwner = user && OWNER_HANDLES.includes(user.username);
+  const isOwner = Boolean(user && OWNER_HANDLES.includes(user.username));
   const isPostAuthor = user?.id === post.author.id;
   const canManage = isPostAuthor || isOwner;
 
-  // Sync edited content if post updates from server
   useEffect(() => {
     if (!isEditing) {
       setEditedContent(post.content);
     }
   }, [post.content, isEditing]);
 
-  const handlePinPost = () => {
-      if (!user) return;
-      const postRef = doc(db, 'feedPosts', post.id);
-      const newPinStatus = !post.isPinned;
-      
-      updateDoc(postRef, { isPinned: newPinStatus })
-        .then(() => toast({ title: newPinStatus ? 'Post Pinned!' : 'Post Unpinned' }))
-        .catch(async (serverError) => {
-            const permissionError = new FirestorePermissionError({
-                path: postRef.path,
-                operation: 'update',
-                requestResourceData: { isPinned: newPinStatus },
-            } satisfies SecurityRuleContext);
-            errorEmitter.emit('permission-error', permissionError);
-        });
-  }
+  useEffect(() => {
+    if (isHighlighted) {
+      setIsCommentsOpen(true);
+    }
+  }, [isHighlighted]);
+
+  const handlePinPost = async () => {
+    if (!user || !canManage || !db) return;
+    const postRef = doc(db, 'feedPosts', post.id);
+    const newPinStatus = !post.isPinned;
+    try {
+      await updateDoc(postRef, { isPinned: newPinStatus });
+      toast({ title: newPinStatus ? 'Thread pinned' : 'Thread unpinned' });
+    } catch {
+      errorEmitter.emit(
+        'permission-error',
+        new FirestorePermissionError({
+          path: postRef.path,
+          operation: 'update',
+          requestResourceData: { isPinned: newPinStatus },
+        } satisfies SecurityRuleContext)
+      );
+    }
+  };
 
   const handleSaveUpdate = async () => {
-    if (!editedContent.trim() || editedContent === post.content) {
+    if (!db || !editedContent.trim() || editedContent === post.content) {
       setIsEditing(false);
       return;
     }
-    
+
     setIsUpdating(true);
     const postRef = doc(db, 'feedPosts', post.id);
-    const updateData = { 
-      content: editedContent.trim(), 
-      updatedAt: serverTimestamp() 
+    const updateData = {
+      content: editedContent.trim(),
+      updatedAt: serverTimestamp(),
     };
 
-    updateDoc(postRef, updateData)
-      .then(() => {
-        toast({ title: 'Post updated!' });
-        setIsEditing(false);
-      })
-      .catch(async (serverError) => {
-        const permissionError = new FirestorePermissionError({
+    try {
+      await updateDoc(postRef, updateData);
+      toast({ title: 'Thread updated' });
+      setIsEditing(false);
+    } catch {
+      errorEmitter.emit(
+        'permission-error',
+        new FirestorePermissionError({
           path: postRef.path,
           operation: 'update',
           requestResourceData: updateData,
-        } satisfies SecurityRuleContext);
-        errorEmitter.emit('permission-error', permissionError);
-      })
-      .finally(() => setIsUpdating(false));
+        } satisfies SecurityRuleContext)
+      );
+    } finally {
+      setIsUpdating(false);
+    }
   };
 
-  const handleRepost = () => {
-      if (!user) {
-        toast({title: "Please sign in to repost.", variant: "destructive"});
-        return;
-      };
-      
-      const originalPostId = post.type === 'repost' ? post.originalPost!.id : post.id;
-      const originalPostAuthorId = post.type === 'repost' ? post.originalPost!.author.id : post.author.id;
-      const originalPostRef = doc(db, 'feedPosts', originalPostId);
-      const newPostRef = doc(collection(db, 'feedPosts'));
+  const handleRepost = async () => {
+    if (!user || user.isAnonymous || !db) {
+      toast({ title: 'Please sign in to repost.', variant: 'destructive' });
+      return;
+    }
+    if (isReposting) return;
+    setIsReposting(true);
 
-      runTransaction(db, async (transaction) => {
-          const originalPostDoc = await transaction.get(originalPostRef);
-          if (!originalPostDoc.exists()) throw "Original post not found.";
+    const originalPostId =
+      post.type === 'repost' && post.originalPost ? post.originalPost.id : post.id;
+    const originalPostAuthorId =
+      post.type === 'repost' && post.originalPost
+        ? post.originalPost.author.id
+        : post.author.id;
+    const originalPostRef = doc(db, 'feedPosts', originalPostId);
+    const newPostRef = doc(collection(db, 'feedPosts'));
 
-          const originalData = originalPostDoc.data() as ThreadPost;
-          
-          const repostOriginalData: any = {
-              id: originalPostDoc.id,
-              author: originalData.author,
-              content: originalData.content || '',
-              timestamp: originalData.timestamp,
-          };
+    try {
+      await runTransaction(db, async (transaction) => {
+        const originalPostDoc = await transaction.get(originalPostRef);
+        if (!originalPostDoc.exists()) throw new Error('Original post not found.');
 
-          if (originalData.storyId) repostOriginalData.storyId = originalData.storyId;
-          if (originalData.storyTitle) repostOriginalData.storyTitle = originalData.storyTitle;
-          if (originalData.storyCoverUrl) repostOriginalData.storyCoverUrl = originalData.storyCoverUrl;
-          if (originalData.imageUrl) repostOriginalData.imageUrl = originalData.imageUrl;
-          if (originalData.songUrl) repostOriginalData.songUrl = originalData.songUrl;
+        const originalData = originalPostDoc.data() as ThreadPost;
+        const repostOriginalData: any = {
+          id: originalPostDoc.id,
+          author: originalData.author,
+          content: originalData.content || '',
+          timestamp: originalData.timestamp,
+        };
+        if (originalData.storyId) repostOriginalData.storyId = originalData.storyId;
+        if (originalData.storyTitle) repostOriginalData.storyTitle = originalData.storyTitle;
+        if (originalData.storyCoverUrl)
+          repostOriginalData.storyCoverUrl = originalData.storyCoverUrl;
+        if (originalData.imageUrl) repostOriginalData.imageUrl = originalData.imageUrl;
+        if (originalData.songUrl) repostOriginalData.songUrl = originalData.songUrl;
 
-          const newPostData = {
-              author: { id: user.id, username: user.username, displayName: user.displayName, avatarUrl: user.avatarUrl },
-              content: '',
-              timestamp: serverTimestamp(),
-              type: 'repost',
-              commentsCount: 0,
-              reactionsCount: 0,
-              repostCount: 0,
-              originalPost: repostOriginalData,
-          };
-
-          transaction.set(newPostRef, newPostData);
-          transaction.update(originalPostRef, { repostCount: increment(1) });
-          
-          // Trigger Notification to original author
-          if (originalPostAuthorId !== user.id) {
-              addNotification({
-                  userId: originalPostAuthorId,
-                  type: 'repost',
-                  message: `reposted your update.`,
-                  link: `/?postId=${newPostRef.id}`,
-                  actor: { id: user.id, username: user.username, displayName: user.displayName, avatarUrl: user.avatarUrl }
-              }).catch(() => {});
-          }
-      })
-      .then(() => toast({ title: 'Reposted!' }))
-      .catch(async (serverError) => {
-          const permissionError = new FirestorePermissionError({
-              path: 'feedPosts',
-              operation: 'create',
-              requestResourceData: { type: 'repost' },
-          } satisfies SecurityRuleContext);
-          errorEmitter.emit('permission-error', permissionError);
-      });
-  }
-
-  const handleHidePost = () => {
-      if (!user) return;
-      const postRef = doc(db, 'feedPosts', post.id);
-      updateDoc(postRef, { isHidden: true })
-        .then(() => toast({ title: 'Post Hidden' }))
-        .catch(async (serverError) => {
-            const permissionError = new FirestorePermissionError({
-                path: postRef.path,
-                operation: 'update',
-                requestResourceData: { isHidden: true },
-            } satisfies SecurityRuleContext);
-            errorEmitter.emit('permission-error', permissionError);
+        transaction.set(newPostRef, {
+          author: {
+            id: user.id,
+            username: user.username,
+            displayName: user.displayName || user.username,
+            avatarUrl: user.avatarUrl || '',
+          },
+          content: '',
+          timestamp: serverTimestamp(),
+          type: 'repost',
+          commentsCount: 0,
+          reactionsCount: 0,
+          repostCount: 0,
+          originalPost: repostOriginalData,
         });
+        transaction.update(originalPostRef, { repostCount: increment(1) });
+      });
+
+      if (originalPostAuthorId !== user.id) {
+        addNotification({
+          userId: originalPostAuthorId,
+          type: 'repost',
+          message: `reposted your thread.`,
+          link: `/threads?postId=${newPostRef.id}`,
+          actor: {
+            id: user.id,
+            username: user.username,
+            displayName: user.displayName,
+            avatarUrl: user.avatarUrl,
+          },
+        }).catch(() => {});
+      }
+      toast({ title: 'Reposted to community feed' });
+    } catch {
+      errorEmitter.emit(
+        'permission-error',
+        new FirestorePermissionError({
+          path: 'feedPosts',
+          operation: 'create',
+          requestResourceData: { type: 'repost' },
+        } satisfies SecurityRuleContext)
+      );
+    } finally {
+      setIsReposting(false);
+    }
+  };
+
+  const handleHideAction = async () => {
+    if (canManage && db) {
+      const postRef = doc(db, 'feedPosts', post.id);
+      try {
+        await updateDoc(postRef, { isHidden: true });
+        toast({ title: 'Thread archived to your vault' });
+      } catch {
+        errorEmitter.emit(
+          'permission-error',
+          new FirestorePermissionError({
+            path: postRef.path,
+            operation: 'update',
+            requestResourceData: { isHidden: true },
+          } satisfies SecurityRuleContext)
+        );
+      }
+    } else if (onDismissLocal) {
+      onDismissLocal(post.id);
+      toast({ title: 'Hidden from your feed' });
+    }
   };
 
   const handleCopyLink = () => {
-    const postUrl = `${window.location.origin}/post/${post.id}`;
+    const postUrl = `${window.location.origin}/threads?postId=${post.id}`;
     navigator.clipboard.writeText(postUrl);
-    toast({ title: 'Link Copied!', description: 'Post link copied to clipboard.' });
-  }
+    toast({ title: 'Link copied', description: 'Direct thread link copied to clipboard.' });
+  };
 
-  const handleDeletePost = () => {
-    if (!user) return;
+  const handleDeletePost = async () => {
+    if (!user || !canManage || !db) return;
     const postRef = doc(db, 'feedPosts', post.id);
-    deleteDoc(postRef)
-        .then(() => {
-            showIsland({ title: 'Post deleted', type: 'success' });
-            setIsDeleteDialogOpen(false);
-        })
-        .catch(async (serverError) => {
-            const permissionError = new FirestorePermissionError({
-                path: postRef.path,
-                operation: 'delete',
-            } satisfies SecurityRuleContext);
-            errorEmitter.emit('permission-error', permissionError);
-        });
+    try {
+      await deleteDoc(postRef);
+      showIsland({ title: 'Thread deleted', type: 'success' });
+      setIsDeleteDialogOpen(false);
+    } catch {
+      errorEmitter.emit(
+        'permission-error',
+        new FirestorePermissionError({
+          path: postRef.path,
+          operation: 'delete',
+        } satisfies SecurityRuleContext)
+      );
+    }
   };
 
   const formatPostDate = (timestamp: any) => {
     if (!timestamp) return 'now';
     try {
-        const date = timestamp.toDate ? timestamp.toDate() : new Date(timestamp);
-        return formatDistanceToNow(date, { addSuffix: true });
-    } catch (e) {
-        return 'recently';
+      const date = timestamp.toDate ? timestamp.toDate() : new Date(timestamp);
+      return formatDistanceToNow(date, { addSuffix: true });
+    } catch {
+      return 'recently';
     }
   };
-  
-  if (post.isHidden) {
-    return null;
-  }
-  
+
+  if (post.isHidden) return null;
+
   const isRepost = post.type === 'repost' && post.originalPost;
   const mainAuthor = isRepost ? post.originalPost!.author : post.author;
   const displayTimestamp = isRepost ? post.originalPost!.timestamp : post.timestamp;
   const imageUrlForPreview = isRepost ? post.originalPost?.imageUrl : post.imageUrl;
+  const storyIdForCard = isRepost ? post.originalPost?.storyId : post.storyId;
+  const storyTitleForCard = isRepost ? post.originalPost?.storyTitle : post.storyTitle;
+  const storyCoverForCard = isRepost ? post.originalPost?.storyCoverUrl : post.storyCoverUrl;
+  const songUrlForCard = isRepost ? post.originalPost?.songUrl : post.songUrl;
+  const contentText = isRepost ? post.originalPost?.content : post.content;
 
   return (
     <>
-      <Dialog>
-          <Card className={cn("transition-opacity duration-300 relative border-border/40 shadow-sm", isEditing && "ring-2 ring-primary/20")}>
-            {post.isPinned && <Pin className="absolute top-3 left-3 h-4 w-4 text-primary" />}
-            {isRepost && (
-              <p className="text-[10px] text-muted-foreground font-bold uppercase tracking-wider flex items-center gap-2 px-4 pt-3">
-                <Repeat className="h-3 w-3"/>
-                <Link href={`/profile/${post.author.id}`} className="hover:underline">@{post.author.username}</Link> reposted
-              </p>
-            )}
-            <CardHeader className="flex flex-row items-center gap-3 space-y-0 p-4">
-              <Link href={`/profile/${mainAuthor.id}`}>
-                <Avatar className="border border-border/20">
-                  <AvatarImage src={mainAuthor.avatarUrl} alt={mainAuthor.displayName} data-ai-hint="profile person" />
-                  <AvatarFallback>{mainAuthor.username.substring(0, 1).toUpperCase()}</AvatarFallback>
+      <Dialog open={isCommentsOpen} onOpenChange={setIsCommentsOpen}>
+        <article
+          id={`thread-post-${post.id}`}
+          className={cn(
+            'w-full min-w-0 rounded-2xl sm:rounded-3xl border bg-card/75 shadow-lg overflow-hidden transition-all duration-300',
+            isHighlighted ? 'border-primary ring-2 ring-primary/30' : 'border-border/50',
+            isEditing && 'ring-2 ring-primary/25'
+          )}
+          style={{
+            backdropFilter: 'blur(18px) saturate(145%)',
+            WebkitBackdropFilter: 'blur(18px) saturate(145%)',
+          }}
+        >
+          {isRepost && (
+            <div className="px-4 sm:px-5 pt-3.5 text-xs font-medium text-muted-foreground flex items-center gap-1.5 min-w-0">
+              <Repeat className="h-3.5 w-3.5 text-primary shrink-0" />
+              <Link href={`/profile/${post.author.id}`} className="hover:underline font-semibold truncate">
+                @{post.author.username}
+              </Link>{' '}
+              <span className="shrink-0">reposted</span>
+            </div>
+          )}
+
+          <header className="flex items-center justify-between gap-2 sm:gap-3 px-4 sm:px-5 pt-4 pb-3 min-w-0">
+            <div className="flex items-center gap-3 min-w-0">
+              <Link href={`/profile/${mainAuthor.id}`} className="shrink-0">
+                <Avatar className="h-10 w-10 border border-border/50">
+                  <AvatarImage src={mainAuthor.avatarUrl} alt={mainAuthor.displayName} />
+                  <AvatarFallback>
+                    {mainAuthor.username.substring(0, 1).toUpperCase()}
+                  </AvatarFallback>
                 </Avatar>
               </Link>
-              <div className="flex-1 min-w-0">
-                <Link href={`/profile/${mainAuthor.id}`} className="font-bold hover:underline text-sm md:text-base text-foreground truncate block">@{mainAuthor.username}</Link>
-                <p className="text-[10px] md:text-xs text-muted-foreground">
-                  {formatPostDate(displayTimestamp)}
+              <div className="min-w-0">
+                <div className="flex items-center gap-1.5">
+                  <Link
+                    href={`/profile/${mainAuthor.id}`}
+                    className="font-semibold text-sm text-foreground hover:underline truncate"
+                  >
+                    {mainAuthor.displayName || `@${mainAuthor.username}`}
+                  </Link>
+                  {post.isPinned && (
+                    <Pin className="h-3.5 w-3.5 text-primary shrink-0" />
+                  )}
+                </div>
+                <p className="text-xs text-muted-foreground truncate">
+                  @{mainAuthor.username} · {formatPostDate(displayTimestamp)}
                 </p>
               </div>
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <Button variant="ghost" size="icon" className="h-8 w-8 text-muted-foreground hover:text-foreground relative z-10">
-                    <EllipsisVertical className="h-4 w-4" />
-                  </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end" className="w-48">
-                  {canManage && post.type === 'original' && !isEditing && (
-                    <>
-                      <DropdownMenuItem onClick={handlePinPost} className="gap-2">
-                        <Pin className="h-4 w-4" />
-                        {post.isPinned ? 'Unpin Post' : 'Pin Post'}
-                      </DropdownMenuItem>
-                      <DropdownMenuItem onClick={() => setIsEditing(true)} className="gap-2">
-                        <Edit className="h-4 w-4" />
-                        Edit Post
-                      </DropdownMenuItem>
-                    </>
-                  )}
-                  <DropdownMenuItem onClick={handleHidePost} className="gap-2">
-                    <EyeOff className="h-4 w-4" /> Hide Post
-                  </DropdownMenuItem>
-                  {canManage && (
-                    <DropdownMenuItem className="text-destructive focus:bg-destructive/10 focus:text-destructive gap-2" onSelect={(e) => { e.preventDefault(); setIsDeleteDialogOpen(true); }}>
-                        <Trash2 className="mr-2 h-4 w-4"/>
-                        Delete Post
-                    </DropdownMenuItem>
-                  )}
-                </DropdownMenuContent>
-              </DropdownMenu>
-            </CardHeader>
-            <CardContent className="p-4 pt-0">
-                <div className="space-y-4">
-                    {isEditing ? (
-                      <div className="space-y-3">
-                        <Textarea 
-                          value={editedContent}
-                          onChange={(e) => setEditedContent(e.target.value)}
-                          placeholder="What's on your mind?"
-                          className="min-h-[120px] text-sm md:text-base bg-muted/30 focus-visible:ring-primary border-none shadow-inner"
-                          disabled={isUpdating}
-                        />
-                        <div className="flex justify-end gap-2">
-                          <Button variant="ghost" size="sm" onClick={() => setIsEditing(false)} disabled={isUpdating}>
-                            Cancel
-                          </Button>
-                          <Button size="sm" onClick={handleSaveUpdate} disabled={isUpdating || !editedContent.trim()}>
-                            {isUpdating ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Save className="mr-2 h-4 w-4" />}
-                            Save Changes
-                          </Button>
-                        </div>
-                      </div>
-                    ) : (
-                      <>
-                        { isRepost ? 
-                            (post.originalPost?.content && <p className="whitespace-pre-line text-sm md:text-base leading-relaxed text-foreground/90">{post.originalPost.content}</p>) : 
-                            (post.content && <p className="whitespace-pre-line text-sm md:text-base leading-relaxed text-foreground/90">{post.content}</p>)
-                        }
-                      </>
-                    )}
-                    
-                    { (isRepost ? post.originalPost?.storyId : post.storyId) && (
-                        <Link href={`/stories/${isRepost ? post.originalPost!.storyId : post.storyId}`}>
-                            <div className="border rounded-xl p-3 flex gap-3 hover:bg-muted/50 transition-all shadow-sm bg-muted/20 group/story">
-                                <div className="relative w-[50px] h-[75px] rounded-sm overflow-hidden flex-shrink-0">
-                                    <NextImage src={(isRepost ? post.originalPost!.storyCoverUrl : post.storyCoverUrl) || `https://picsum.photos/seed/${post.id}/512/800`} alt={(isRepost ? post.originalPost!.storyTitle : post.storyTitle) || ''} fill className="object-cover group-hover/story:scale-105 transition-transform" />
-                                </div>
-                                <div className="flex-1 overflow-hidden flex flex-col justify-center">
-                                    <p className="font-bold text-sm truncate group-hover/story:text-primary transition-colors">{(isRepost ? post.originalPost!.storyTitle : post.storyTitle)}</p>
-                                    <p className="text-[10px] text-muted-foreground uppercase tracking-tight font-semibold">by @{(isRepost ? post.originalPost!.author.username : post.author.username)}</p>
-                                </div>
-                            </div>
-                        </Link>
-                    )}
-                    {imageUrlForPreview && (
-                        <div 
-                            className="relative aspect-video rounded-xl overflow-hidden cursor-pointer shadow-sm border border-border/40 group/image"
-                            onClick={() => setIsPreviewOpen(true)}
-                        >
-                            <NextImage src={imageUrlForPreview} alt="Post image" fill className="object-cover group-hover/image:scale-[1.02] transition-transform duration-500" />
-                        </div>
-                    )}
-                    {(isRepost ? post.originalPost?.songUrl : post.songUrl) && (
-                        <div className="rounded-xl overflow-hidden shadow-sm border border-border/40">
-                            <SpotifyPlayer trackUrl={(isRepost ? post.originalPost!.songUrl : post.songUrl)} />
-                        </div>
-                    )}
-                </div>
-            </CardContent>
-            <CardFooter className="p-2 border-t border-border/40 flex items-center justify-between">
-              <ReactionButton postId={post.id} authorId={mainAuthor.id} parentCollection="feedPosts" initialReactionsCount={post.reactionsCount || 0} reactionCounts={post.reactionCounts} />
-              <DialogTrigger asChild>
-                <Button variant="ghost" size="sm" className="text-muted-foreground hover:text-primary transition-colors gap-2">
-                  <MessageCircle className="h-4 w-4" /> 
-                  <span className="text-xs font-semibold">{post.commentsCount || 0}</span>
-                </Button>
-              </DialogTrigger>
-              <DropdownMenu>
-                <DropdownMenuTrigger asChild>
-                  <Button variant="ghost" size="sm" className="text-muted-foreground hover:text-accent transition-colors gap-2">
-                    <Repeat className="h-4 w-4" />
-                    <span className="text-xs font-semibold">{post.repostCount || 0}</span>
-                  </Button>
-                </DropdownMenuTrigger>
-                <DropdownMenuContent align="end" className="w-48">
-                  <DropdownMenuItem onClick={handleRepost} className="gap-2">
-                    <Repeat className="h-4 w-4" />
-                    Repost to my feed
-                  </DropdownMenuItem>
-                  <DropdownMenuItem onClick={handleCopyLink} className="gap-2">
-                    <LinkIcon className="h-4 w-4" />
-                    Copy Post Link
-                  </DropdownMenuItem>
-                </DropdownMenuContent>
-              </DropdownMenu>
-            </CardFooter>
-          </Card>
-          
-          <DialogContent className="max-w-lg p-0 overflow-hidden border-none shadow-2xl rounded-2xl">
-            <DialogHeader className="p-4 border-b bg-muted/30">
-              <DialogTitle className="text-lg font-headline">Conversation</DialogTitle>
-              <DialogDescription className="sr-only">Discussion thread for the selected post.</DialogDescription>
-            </DialogHeader>
-            <div className="p-4">
-                <ThreadPostComments postId={post.id} postAuthorId={mainAuthor.id} />
             </div>
-          </DialogContent>
 
-          <AlertDialog open={isDeleteDialogOpen} onOpenChange={setIsDeleteDialogOpen}>
-            <AlertDialogContent className="rounded-2xl">
-              <AlertDialogHeader>
-                <AlertDialogTitle className="font-headline text-2xl">Delete this update?</AlertDialogTitle>
-                <AlertDialogDescription>
-                  This action is permanent and cannot be undone. The post and all of its comments will be removed from D4RKV3NOM.
-                </AlertDialogDescription>
-              </AlertDialogHeader>
-              <AlertDialogFooter>
-                <AlertDialogCancel className="rounded-full">Cancel</AlertDialogCancel>
-                <AlertDialogAction 
-                  className="bg-destructive hover:bg-destructive/90 rounded-full px-8"
-                  onClick={handleDeletePost}
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  aria-label="Thread actions"
+                  className="h-11 w-11 rounded-full text-muted-foreground hover:text-foreground shrink-0"
                 >
-                  Delete Permanently
-                </AlertDialogAction>
-              </AlertDialogFooter>
-            </AlertDialogContent>
-          </AlertDialog>
+                  <EllipsisVertical className="h-4 w-4" />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-48 rounded-2xl">
+                {canManage && post.type === 'original' && !isEditing && (
+                  <>
+                    <DropdownMenuItem onClick={handlePinPost} className="gap-2">
+                      <Pin className="h-4 w-4" />
+                      {post.isPinned ? 'Unpin Thread' : 'Pin Thread'}
+                    </DropdownMenuItem>
+                    <DropdownMenuItem onClick={() => setIsEditing(true)} className="gap-2">
+                      <Edit className="h-4 w-4" />
+                      Edit Inline
+                    </DropdownMenuItem>
+                  </>
+                )}
+                <DropdownMenuItem onClick={handleCopyLink} className="gap-2">
+                  <LinkIcon className="h-4 w-4" /> Copy Thread Link
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={handleHideAction} className="gap-2">
+                  <EyeOff className="h-4 w-4" />{' '}
+                  {canManage ? 'Move to Archives' : 'Hide from Feed'}
+                </DropdownMenuItem>
+                {canManage && (
+                  <DropdownMenuItem
+                    className="text-destructive focus:bg-destructive/10 focus:text-destructive gap-2"
+                    onSelect={(e) => {
+                      e.preventDefault();
+                      setIsDeleteDialogOpen(true);
+                    }}
+                  >
+                    <Trash2 className="h-4 w-4" />
+                    Delete Thread
+                  </DropdownMenuItem>
+                )}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </header>
+
+          <div className="px-4 sm:px-5 pb-4 space-y-3.5 min-w-0">
+            {isEditing ? (
+              <div className="space-y-3">
+                <Textarea
+                  value={editedContent}
+                  onChange={(e) => setEditedContent(e.target.value)}
+                  className="min-h-[110px] text-sm bg-muted/40 border-border/40 rounded-2xl"
+                  disabled={isUpdating}
+                />
+                <div className="flex justify-end gap-2">
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => setIsEditing(false)}
+                    disabled={isUpdating}
+                    className="min-h-[40px] rounded-xl"
+                  >
+                    Cancel
+                  </Button>
+                  <Button
+                    size="sm"
+                    onClick={handleSaveUpdate}
+                    disabled={isUpdating || !editedContent.trim()}
+                    className="min-h-[40px] rounded-xl px-4"
+                  >
+                    {isUpdating ? (
+                      <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                    ) : (
+                      <Save className="mr-2 h-4 w-4" />
+                    )}
+                    Save
+                  </Button>
+                </div>
+              </div>
+            ) : (
+              contentText && (
+                <p className="whitespace-pre-line break-words [overflow-wrap:anywhere] text-sm sm:text-base leading-relaxed text-foreground/95">
+                  {contentText}
+                </p>
+              )
+            )}
+
+            {storyIdForCard && (
+              <Link href={`/stories/${storyIdForCard}`} className="block">
+                <div className="border border-border/50 rounded-2xl p-3 flex gap-3 hover:bg-muted/50 transition-colors bg-muted/25 group/story">
+                  <div className="relative w-12 h-[72px] rounded-lg overflow-hidden shrink-0">
+                    <NextImage
+                      src={
+                        storyCoverForCard || `https://picsum.photos/seed/${post.id}/200/300`
+                      }
+                      alt={storyTitleForCard || ''}
+                      fill
+                      className="object-cover group-hover/story:scale-105 transition-transform"
+                    />
+                  </div>
+                  <div className="flex-1 min-w-0 flex flex-col justify-center">
+                    <p className="font-semibold text-sm truncate group-hover/story:text-primary transition-colors">
+                      {storyTitleForCard}
+                    </p>
+                    <p className="text-xs text-muted-foreground truncate">
+                      Story · @{mainAuthor.username}
+                    </p>
+                  </div>
+                </div>
+              </Link>
+            )}
+
+            {imageUrlForPreview && (
+              <div
+                className="relative aspect-video rounded-2xl overflow-hidden cursor-pointer border border-border/40 group/image"
+                onClick={() => setIsPreviewOpen(true)}
+              >
+                <NextImage
+                  src={imageUrlForPreview}
+                  alt="Thread media"
+                  fill
+                  className="object-cover group-hover/image:scale-[1.02] transition-transform duration-500"
+                />
+              </div>
+            )}
+
+            {songUrlForCard && (
+              <div className="rounded-2xl overflow-hidden border border-border/40">
+                <SpotifyPlayer trackUrl={songUrlForCard} />
+              </div>
+            )}
+          </div>
+
+          <footer className="px-2 sm:px-3 py-1.5 border-t border-border/40 flex items-center justify-between gap-1">
+            <ReactionButton
+              postId={post.id}
+              authorId={mainAuthor.id}
+              parentCollection="feedPosts"
+              initialReactionsCount={post.reactionsCount || 0}
+              reactionCounts={post.reactionCounts}
+            />
+
+            <DialogTrigger asChild>
+              <Button
+                variant="ghost"
+                size="sm"
+                className="min-h-[44px] px-3 text-muted-foreground hover:text-primary gap-1.5 sm:gap-2 rounded-xl text-xs font-semibold tabular-nums"
+              >
+                <MessageCircle className="h-4 w-4" />
+                <span>{post.commentsCount || 0}</span>
+              </Button>
+            </DialogTrigger>
+
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  disabled={isReposting}
+                  className="min-h-[44px] px-3 text-muted-foreground hover:text-primary gap-1.5 sm:gap-2 rounded-xl text-xs font-semibold tabular-nums"
+                >
+                  {isReposting ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <Repeat className="h-4 w-4" />
+                  )}
+                  <span>{post.repostCount || 0}</span>
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-48 rounded-2xl">
+                <DropdownMenuItem onClick={handleRepost} className="gap-2">
+                  <Repeat className="h-4 w-4" />
+                  Repost to Feed
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={handleCopyLink} className="gap-2">
+                  <LinkIcon className="h-4 w-4" />
+                  Copy Thread Link
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </footer>
+        </article>
+
+        <DialogContent className="max-w-lg p-0 overflow-hidden rounded-2xl sm:rounded-3xl">
+          <DialogHeader className="p-4 sm:p-5 border-b border-border/40 bg-muted/30">
+            <DialogTitle className="text-lg font-headline">Conversation</DialogTitle>
+            <DialogDescription className="sr-only">
+              Discussion thread for the selected post.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="p-3.5 sm:p-5 min-w-0">
+            <ThreadPostComments postId={post.id} postAuthorId={mainAuthor.id} />
+          </div>
+        </DialogContent>
       </Dialog>
 
+      <AlertDialog open={isDeleteDialogOpen} onOpenChange={setIsDeleteDialogOpen}>
+        <AlertDialogContent className="rounded-3xl">
+          <AlertDialogHeader>
+            <AlertDialogTitle className="font-headline text-xl">
+              Delete this thread?
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              This action is permanent and cannot be undone.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel className="min-h-[44px] rounded-xl">Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              className="min-h-[44px] rounded-xl bg-destructive hover:bg-destructive/90 px-6"
+              onClick={handleDeletePost}
+            >
+              Delete Permanently
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
       <Dialog open={isPreviewOpen} onOpenChange={setIsPreviewOpen}>
-        <DialogContent className="p-0 border-0 bg-transparent shadow-none max-w-4xl h-auto">
-            <DialogHeader className="sr-only">
-                <DialogTitle>Image Preview</DialogTitle>
-                <DialogDescription>Full-screen view of the post image.</DialogDescription>
-            </DialogHeader>
-            {imageUrlForPreview && (
-                <div className="relative w-full h-auto flex items-center justify-center p-4">
-                    <NextImage src={imageUrlForPreview} alt="Post preview" width={1600} height={1600} className="rounded-2xl object-contain w-full h-auto shadow-2xl ring-1 ring-white/10" />
-                    <Button variant="ghost" size="icon" onClick={() => setIsPreviewOpen(false)} className="absolute top-6 right-6 bg-black/40 hover:bg-black/60 text-white rounded-full">
-                        <X className="h-6 w-6" />
-                    </Button>
-                </div>
-            )}
+        <DialogContent className="p-0 border-0 bg-black/95 max-w-4xl">
+          <DialogHeader className="sr-only">
+            <DialogTitle>Image Preview</DialogTitle>
+            <DialogDescription>Full-screen image view.</DialogDescription>
+          </DialogHeader>
+          {imageUrlForPreview && (
+            <div className="relative w-full h-[80vh] flex items-center justify-center p-4">
+              <NextImage
+                src={imageUrlForPreview}
+                alt="Thread preview"
+                width={1600}
+                height={1600}
+                className="rounded-2xl object-contain w-full h-full"
+              />
+              <Button
+                variant="secondary"
+                size="icon"
+                onClick={() => setIsPreviewOpen(false)}
+                className="absolute top-5 right-5 h-11 w-11 rounded-full"
+              >
+                <X className="h-5 w-5" />
+              </Button>
+            </div>
+          )}
         </DialogContent>
       </Dialog>
     </>

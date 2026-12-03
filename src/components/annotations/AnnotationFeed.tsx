@@ -309,8 +309,8 @@ function AnnotationComments({ annotationId }: { annotationId: string }) {
     };
 
     return (
-        <div className="flex flex-col h-[50vh]">
-            <ScrollArea className="flex-1 pr-4 -mr-4">
+        <div className="flex flex-col h-[50vh] min-w-0">
+            <ScrollArea className="flex-1 pr-2 sm:pr-4">
                 <div className="space-y-8">
                     {comments.map((comment) => (
                         <AnnotationCommentItem 
@@ -562,9 +562,9 @@ export default function AnnotationFeed() {
     }
 
     return (
-        <div className="space-y-12 pb-24">
+        <div className="w-full min-w-0 space-y-8 sm:space-y-12 pb-24">
             <Tabs defaultValue="community" className="w-full" onValueChange={setActiveTab}>
-                <div className="flex justify-center mb-10">
+                <div className="flex justify-center mb-6 sm:mb-10">
                     <TabsList className="bg-muted/50 p-1 rounded-full border border-border/40 shadow-sm backdrop-blur-md h-12 w-full max-w-sm">
                         <TabsTrigger value="community" className="rounded-full font-black uppercase text-[10px] tracking-widest flex-1 gap-2 data-[state=active]:bg-background data-[state=active]:shadow-md transition-all">
                             <Eye className="h-4 w-4" /> Community
@@ -577,19 +577,19 @@ export default function AnnotationFeed() {
 
                 <TabsContent value="community" className="mt-0 focus-visible:outline-none animate-in fade-in duration-1000 transform-gpu">
                     {isLoading ? (
-                        <div className="flex justify-center py-32"><Loader2 className="h-12 w-12 animate-spin text-primary" /></div>
+                        <div className="flex justify-center py-20 sm:py-32"><Loader2 className="h-12 w-12 animate-spin text-primary" /></div>
                     ) : communityAnnotations.length > 0 ? (
-                        <div className="grid gap-8 md:grid-cols-2 lg:grid-cols-3">
+                        <div className="grid gap-5 sm:gap-8 md:grid-cols-2 lg:grid-cols-3">
                             {communityAnnotations.map(anno => <AnnotationCard key={anno.id} annotation={anno} isOwnArchive={user?.id === anno.userId} />)}
                         </div>
                     ) : (
-                        <div className="text-center py-32 bg-card/20 rounded-[4rem] border-4 border-dashed border-border/20 max-w-2xl mx-auto flex flex-col items-center gap-6">
-                            <div className="p-8 bg-muted/40 rounded-full shadow-inner">
-                                <Globe className="h-16 w-16 text-muted-foreground/20" />
+                        <div className="text-center py-16 sm:py-32 px-4 sm:px-8 bg-card/20 rounded-3xl sm:rounded-[4rem] border-4 border-dashed border-border/20 max-w-2xl mx-auto flex flex-col items-center gap-6">
+                            <div className="p-6 sm:p-8 bg-muted/40 rounded-full shadow-inner">
+                                <Globe className="h-12 w-12 sm:h-16 sm:w-16 text-muted-foreground/20" />
                             </div>
                             <div className="space-y-2">
-                                <h3 className="text-3xl font-headline font-bold uppercase tracking-tight">Empty Feed</h3>
-                                <p className="text-sm text-muted-foreground px-12 leading-relaxed font-medium italic">Public community moments will appear here. Be the first to capture a striking line!</p>
+                                <h3 className="text-2xl sm:text-3xl font-headline font-bold uppercase tracking-tight">Empty Feed</h3>
+                                <p className="text-sm text-muted-foreground px-4 sm:px-12 leading-relaxed font-medium italic">Public community moments will appear here. Be the first to capture a striking line!</p>
                             </div>
                         </div>
                     )}
@@ -597,31 +597,31 @@ export default function AnnotationFeed() {
 
                 <TabsContent value="mine" className="mt-0 focus-visible:outline-none animate-in fade-in duration-1000 transform-gpu">
                     {!user ? (
-                        <div className="text-center py-32 bg-card/20 rounded-[4rem] border border-border/20 max-w-2xl mx-auto flex flex-col items-center gap-6">
-                            <Lock className="h-20 w-20 text-muted-foreground/20 animate-pulse" />
+                        <div className="text-center py-16 sm:py-32 px-4 sm:px-8 bg-card/20 rounded-3xl sm:rounded-[4rem] border border-border/20 max-w-2xl mx-auto flex flex-col items-center gap-6">
+                            <Lock className="h-16 w-16 sm:h-20 sm:w-20 text-muted-foreground/20 animate-pulse" />
                             <div className="space-y-6">
                                 <div className="space-y-2">
-                                    <h3 className="text-3xl font-headline font-bold uppercase tracking-tight">Your Private Collection</h3>
+                                    <h3 className="text-2xl sm:text-3xl font-headline font-bold uppercase tracking-tight">Your Private Collection</h3>
                                     <p className="text-sm text-muted-foreground font-medium">Sign in to start capturing lines that move you.</p>
                                 </div>
                                 <Link href="/auth/signin">
-                                    <Button className="rounded-full px-12 h-14 bg-primary hover:bg-primary/90 shadow-2xl shadow-primary/30 text-xs font-black uppercase tracking-widest transition-all hover:scale-105 active:scale-95">Sign In</Button>
+                                    <Button className="rounded-full px-10 sm:px-12 h-12 sm:h-14 bg-primary hover:bg-primary/90 shadow-2xl shadow-primary/30 text-xs font-black uppercase tracking-widest transition-all hover:scale-105 active:scale-95">Sign In</Button>
                                 </Link>
                             </div>
                         </div>
                     ) : myAnnotations.length > 0 ? (
-                        <div className="grid gap-8 md:grid-cols-2 lg:grid-cols-3">
+                        <div className="grid gap-5 sm:gap-8 md:grid-cols-2 lg:grid-cols-3">
                             {myAnnotations.map(anno => <AnnotationCard key={anno.id} annotation={anno} isOwnArchive={true} />)}
                         </div>
                     ) : (
-                        <div className="text-center py-32 bg-card/20 rounded-[4rem] border-4 border-dashed border-border/20 max-w-2xl mx-auto flex flex-col items-center gap-6">
-                            <Quote className="h-20 w-20 text-muted-foreground/20 opacity-40" />
+                        <div className="text-center py-16 sm:py-32 px-4 sm:px-8 bg-card/20 rounded-3xl sm:rounded-[4rem] border-4 border-dashed border-border/20 max-w-2xl mx-auto flex flex-col items-center gap-6">
+                            <Quote className="h-16 w-16 sm:h-20 sm:w-20 text-muted-foreground/20 opacity-40" />
                             <div className="space-y-2">
-                                <h3 className="text-3xl font-headline font-bold uppercase tracking-tight">Collection Empty</h3>
-                                <p className="text-sm text-muted-foreground px-12 mb-8 italic">Highlight text in any manuscript to save it to your personal vault.</p>
+                                <h3 className="text-2xl sm:text-3xl font-headline font-bold uppercase tracking-tight">Collection Empty</h3>
+                                <p className="text-sm text-muted-foreground px-4 sm:px-12 mb-6 sm:mb-8 italic">Highlight text in any manuscript to save it to your personal vault.</p>
                             </div>
                             <Link href="/stories">
-                                <Button variant="outline" className="rounded-full px-12 h-14 font-black uppercase text-[10px] tracking-widest border-border/60 hover:bg-primary/5 hover:text-primary transition-all active:scale-95">Explore Discoveries</Button>
+                                <Button variant="outline" className="rounded-full px-10 sm:px-12 h-12 sm:h-14 font-black uppercase text-[10px] tracking-widest border-border/60 hover:bg-primary/5 hover:text-primary transition-all active:scale-95">Explore Discoveries</Button>
                             </Link>
                         </div>
                     )}

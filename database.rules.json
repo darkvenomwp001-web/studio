@@ -23,6 +23,9 @@
         "last_changed": {
           ".validate": "newData.isNumber()"
         },
+        "active_path": {
+          ".validate": "newData.isString() || newData.val() === null"
+        },
         /* Prevent accidental addition of unauthorized fields */
         "$other": { ".validate": false }
       }

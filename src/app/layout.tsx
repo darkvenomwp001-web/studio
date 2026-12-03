@@ -1,4 +1,4 @@
-import type { Metadata } from 'next';
+import type { Metadata, Viewport } from 'next';
 import { Inter, Space_Grotesk } from 'next/font/google';
 import './globals.css';
 import { cn } from '@/lib/utils';
@@ -6,6 +6,12 @@ import ClientRootProviders from '@/components/layout/ClientRootProviders';
 
 const inter = Inter({ subsets: ['latin'], variable: '--font-inter' });
 const spaceGrotesk = Space_Grotesk({ subsets: ['latin'], variable: '--font-space-grotesk' });
+
+export const viewport: Viewport = {
+  width: 'device-width',
+  initialScale: 1,
+  viewportFit: 'cover',
+};
 
 export const metadata: Metadata = {
   title: 'D4RKV3NOM',
@@ -22,10 +28,10 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" suppressHydrationWarning className="overflow-x-hidden max-w-[100vw]">
+    <html lang="en" suppressHydrationWarning className="overflow-x-clip w-full">
       <body
         className={cn(
-          "min-h-screen bg-background font-body antialiased overflow-x-hidden max-w-[100vw]",
+          "min-h-screen bg-background font-body antialiased overflow-x-clip w-full",
           inter.variable,
           spaceGrotesk.variable
         )}

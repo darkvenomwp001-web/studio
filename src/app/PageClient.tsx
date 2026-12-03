@@ -21,6 +21,7 @@ import { useAuth } from '@/hooks/useAuth';
 import Image from 'next/image';
 import type { Story, Prompt, CarouselSlide } from '@/types';
 import { useEffect, useState, Suspense } from 'react';
+import { useSearchParams } from 'next/navigation';
 import { db } from '@/lib/firebase';
 import { collection, onSnapshot, query, where, orderBy, limit as firestoreLimit, getDocs, documentId } from 'firebase/firestore';
 import { AnimatedTabs, Tabs, TabsContent, ScrollBar } from '@/components/ui/tabs';
@@ -127,8 +128,8 @@ function ForYouTabContent() {
                     <CarouselItem key={slide.id} className="pl-0 basis-full">
                         <Link href={slide.ctaLink || '/'} className="block relative aspect-[16/9] md:aspect-[3/1] rounded-none md:rounded-b-[40px] overflow-hidden bg-muted">
                             <Image src={slide.imageUrl} alt={slide.title || ''} fill className="object-cover" />
-                            <div className="absolute inset-0 bg-gradient-to-t from-background/80 to-transparent flex flex-col justify-end p-8">
-                                <Button size="lg" className="rounded-full w-fit px-10 font-bold shadow-xl">{slide.ctaText || 'Read Now'}</Button>
+                            <div className="absolute inset-0 bg-gradient-to-t from-background/80 to-transparent flex flex-col justify-end p-4 sm:p-8">
+                                <Button size="sm" className="rounded-full w-fit px-5 sm:px-10 sm:h-11 sm:text-base font-bold shadow-xl">{slide.ctaText || 'Read Now'}</Button>
                             </div>
                         </Link>
                     </CarouselItem>
@@ -137,7 +138,7 @@ function ForYouTabContent() {
         </Carousel>
       )}
 
-      <div className="container mx-auto max-w-7xl px-4 space-y-12 pb-20">
+      <div className="w-full min-w-0 max-w-7xl mx-auto px-3 sm:px-6 space-y-10 sm:space-y-12 pb-20">
         {activeReadingList.length > 0 && (
           <section className="space-y-4">
             <div className="flex items-center justify-between">
@@ -199,8 +200,20 @@ function ForYouTabContent() {
   );
 }
 
-export default function HomePage() {
+function HomeContent() {
+  const searchParams = useSearchParams();
   const [activeTab, setActiveTab] = useState('for-you');
+
+  useEffect(() => {
+    const tabParam = searchParams.get('tab');
+    const postParam = searchParams.get('postId');
+    if (postParam) {
+      setActiveTab('feed');
+    } else if (tabParam && ['for-you', 'feed', 'annotations', 'broadcast'].includes(tabParam)) {
+      setActiveTab(tabParam);
+    }
+  }, [searchParams]);
+
   const TABS = [
     { value: 'for-you', label: 'For You', icon: <Sparkles className="h-4 w-4" /> },
     { value: 'feed', label: 'Feed', icon: <LayoutGrid className="h-4 w-4" /> },
@@ -209,19 +222,27 @@ export default function HomePage() {
   ];
 
   return (
-    <Suspense fallback={<div className="flex justify-center py-20"><Loader2 className="animate-spin text-primary" /></div>}>
+    <>
       <Header />
-      <main className="w-full pb-24 md:pb-12 pt-4">
-        <div className="container mx-auto max-w-7xl px-4"><StatusFeature /></div>
-        <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
-            <div className="flex justify-center border-b border-border/40 pb-2 mb-4"><AnimatedTabs tabs={TABS} activeTab={activeTab} /></div>
-            <TabsContent value="for-you" className="mt-0"><ForYouTabContent /></TabsContent>
-            <TabsContent value="feed" className="container mx-auto px-4 mt-8"><ThreadsFeed /></TabsContent>
-            <TabsContent value="annotations" className="container mx-auto px-4 mt-8"><AnnotationFeed /></TabsContent>
-            <TabsContent value="broadcast" className="container mx-auto px-4 mt-8"><BroadcastFeed /></TabsContent>
+      <main className="w-full min-w-0 pb-24 md:pb-12 pt-3 sm:pt-4">
+        <div className="w-full min-w-0 max-w-7xl mx-auto px-3 sm:px-6"><StatusFeature /></div>
+        <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full min-w-0">
+            <div className="w-full min-w-0 flex justify-center border-b border-border/40 pb-2 mb-4 px-2 sm:px-4"><AnimatedTabs tabs={TABS} activeTab={activeTab} /></div>
+            <TabsContent value="for-you" className="mt-0 w-full min-w-0"><ForYouTabContent /></TabsContent>
+            <TabsContent value="feed" className="w-full min-w-0 max-w-7xl mx-auto px-3 sm:px-6 mt-6 sm:mt-8"><ThreadsFeed /></TabsContent>
+            <TabsContent value="annotations" className="w-full min-w-0 max-w-7xl mx-auto px-3 sm:px-6 mt-6 sm:mt-8"><AnnotationFeed /></TabsContent>
+            <TabsContent value="broadcast" className="w-full min-w-0 max-w-7xl mx-auto px-3 sm:px-6 mt-6 sm:mt-8"><BroadcastFeed /></TabsContent>
         </Tabs>
       </main>
       <BottomNavigationBar />
+    </>
+  );
+}
+
+export default function HomePage() {
+  return (
+    <Suspense fallback={<div className="flex justify-center py-20"><Loader2 className="animate-spin text-primary" /></div>}>
+      <HomeContent />
     </Suspense>
   );
 }

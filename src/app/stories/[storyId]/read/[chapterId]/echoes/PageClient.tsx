@@ -14,15 +14,15 @@ export default function ChapterEchoesPage() {
     const chapterId = Array.isArray(params.chapterId) ? params.chapterId[0] : params.chapterId;
 
     return (
-        <div className="container mx-auto max-w-4xl py-8 space-y-8">
+        <div className="w-full min-w-0 max-w-4xl mx-auto py-6 sm:py-8 px-3.5 sm:px-6 pb-28 space-y-6 sm:space-y-8">
             <header>
-                <Button variant="ghost" onClick={() => router.back()} className="mb-4">
+                <Button variant="ghost" onClick={() => router.back()} className="mb-4 -ml-2">
                     <ArrowLeft className="mr-2 h-4 w-4"/>
                     Back to Chapter
                 </Button>
                 <div className="text-center">
-                    <h1 className="text-4xl font-headline font-bold text-primary flex items-center justify-center gap-3">
-                        <Sparkles className="h-10 w-10" />
+                    <h1 className="text-2xl sm:text-4xl font-headline font-bold text-primary flex items-center justify-center gap-2.5 sm:gap-3">
+                        <Sparkles className="h-7 w-7 sm:h-10 sm:w-10 shrink-0" />
                         Chapter Echoes
                     </h1>
                     <p className="text-muted-foreground mt-2">See how this chapter resonated with the community. (Coming Soon!)</p>

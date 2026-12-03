@@ -698,7 +698,7 @@ function SearchResults() {
 
       <Header />
 
-      <main className="w-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-4 pb-28 space-y-6">
+      <main className="w-full min-w-0 max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 pt-4 pb-28 space-y-6">
         {/* Offline Mode Notice */}
         {!isOnline && (
           <div
@@ -724,7 +724,7 @@ function SearchResults() {
             className="mx-auto max-w-5xl rounded-2xl bg-white/75 dark:bg-zinc-900/70 border border-white/80 dark:border-white/[0.14] shadow-[inset_0_1px_0_rgba(255,255,255,0.9),0_12px_36px_rgba(15,23,42,0.08)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.16),0_18px_44px_rgba(0,0,0,0.45)] p-2 flex items-center gap-2"
             style={glassSurfaceStyle}
           >
-            <div className="relative flex-1 flex items-center">
+            <div className="relative flex-1 min-w-0 flex items-center">
               <SearchIcon className="absolute left-3.5 h-4 w-4 text-muted-foreground pointer-events-none" />
               <Input
                 ref={inputRef}

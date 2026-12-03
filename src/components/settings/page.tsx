@@ -14,16 +14,16 @@ interface SettingsLinkProps {
 }
 
 const SettingsLink: React.FC<SettingsLinkProps> = ({ href, icon: Icon, title, description }) => (
-  <Link href={href} className="block hover:bg-muted/50 p-4 rounded-lg transition-colors -mx-4">
-    <div className="flex items-center">
-      <div className="p-2 bg-muted rounded-full mr-4">
+  <Link href={href} className="block hover:bg-muted/50 p-3 sm:p-4 rounded-lg transition-colors">
+    <div className="flex items-center min-w-0 gap-3 sm:gap-4">
+      <div className="p-2 bg-muted rounded-full shrink-0">
         <Icon className="h-5 w-5 text-muted-foreground" />
       </div>
-      <div className="flex-1">
-        <h3 className="font-semibold">{title}</h3>
-        <p className="text-sm text-muted-foreground">{description}</p>
+      <div className="flex-1 min-w-0">
+        <h3 className="font-semibold truncate">{title}</h3>
+        <p className="text-sm text-muted-foreground truncate">{description}</p>
       </div>
-      <ChevronRight className="h-5 w-5 text-muted-foreground" />
+      <ChevronRight className="h-5 w-5 text-muted-foreground shrink-0" />
     </div>
   </Link>
 );

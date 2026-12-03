@@ -37,7 +37,7 @@ export default function Header() {
   if (!mounted) { 
     return (
       <header className="sticky top-0 z-50 w-full bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/60">
-        <div className="container mx-auto flex h-16 items-center justify-between px-4">
+        <div className="w-full min-w-0 max-w-7xl mx-auto flex h-14 md:h-16 items-center justify-between px-3 sm:px-6">
            <div className="flex items-center gap-2">
              <div className="h-8 w-32 bg-muted rounded-md animate-pulse" />
            </div>
@@ -88,7 +88,7 @@ export default function Header() {
 
   return (
     <header className="sticky top-0 z-50 w-full bg-background/95 backdrop-blur-md supports-[backdrop-filter]:bg-background/60 border-b border-border/40">
-      <div className="container mx-auto flex h-14 md:h-16 items-center justify-between px-4">
+      <div className="w-full min-w-0 max-w-7xl mx-auto flex h-14 md:h-16 items-center justify-between px-3 sm:px-6">
         <div className="flex items-center gap-4 flex-shrink-0 origin-left">
           <Logo />
           {!isOnline && (

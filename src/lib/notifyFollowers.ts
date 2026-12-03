@@ -1,0 +1,169 @@
+'use client';
+
+import { db } from '@/lib/firebase';
+import {
+  collection,
+  query,
+  where,
+  getDocs,
+  writeBatch,
+  doc,
+  serverTimestamp,
+  limit,
+} from 'firebase/firestore';
+import type { UserSummary } from '@/types';
+
+interface PublishNotificationParams {
+  author: UserSummary;
+  storyId: string;
+  storyTitle: string;
+  chapterId?: string;
+  chapterTitle?: string;
+  kind: 'book_published' | 'new_chapter';
+}
+
+/**
+ * Broadcasts real-time Firestore notification documents to all followers
+ * of an author when a book goes Public or a new chapter is published.
+ */
+export async function notifyFollowersOnPublish({
+  author,
+  storyId,
+  storyTitle,
+  chapterId,
+  chapterTitle,
+  kind,
+}: PublishNotificationParams): Promise<number> {
+  if (!db || !author?.id || !storyId) return 0;
+
+  try {
+    const followersQuery = query(
+      collection(db, 'users'),
+      where('followingIds', 'array-contains', author.id),
+      limit(400)
+    );
+    const snapshot = await getDocs(followersQuery);
+    if (snapshot.empty) return 0;
+
+    const message =
+      kind === 'book_published'
+        ? `published a new book: "${storyTitle}".`
+        : `published "${chapterTitle || 'a new chapter'}" in ${storyTitle}.`;
+
+    const link = chapterId
+      ? `/stories/${storyId}/read/${chapterId}`
+      : `/stories/${storyId}`;
+
+    const type = kind === 'book_published' ? 'story_update' : 'new_chapter';
+
+    const actor: UserSummary = {
+      id: author.id,
+      username: author.username,
+      displayName: author.displayName || author.username,
+      avatarUrl: author.avatarUrl || '',
+    };
+
+    const recipientDocs = snapshot.docs.filter((d) => {
+      if (d.id === author.id) return false;
+      const blocked: string[] = d.data()?.blockedUserIds || [];
+      return !blocked.includes(author.id);
+    });
+
+    if (recipientDocs.length === 0) return 0;
+
+    const chunkSize = 400;
+    for (let i = 0; i < recipientDocs.length; i += chunkSize) {
+      const batch = writeBatch(db);
+      const chunk = recipientDocs.slice(i, i + chunkSize);
+      for (const recipient of chunk) {
+        const notifRef = doc(collection(db, 'notifications'));
+        batch.set(notifRef, {
+          userId: recipient.id,
+          actor,
+          type,
+          message,
+          link,
+          isRead: false,
+          timestamp: serverTimestamp(),
+        });
+      }
+      await batch.commit();
+    }
+
+    return recipientDocs.length;
+  } catch (err) {
+    console.warn('Follower notification dispatch failed:', err);
+    return 0;
+  }
+}
+
+/**
+ * Extracts @username handles from text and dispatches mention notifications
+ * to matched users (excluding author/sender and blocked users).
+ */
+export async function notifyMentionedUsers({
+  text,
+  actor,
+  link,
+  contextLabel,
+  excludeUserIds = [],
+}: {
+  text: string;
+  actor: UserSummary;
+  link: string;
+  contextLabel: string;
+  excludeUserIds?: string[];
+}): Promise<void> {
+  if (!db || !text || !actor?.id) return;
+
+  const matches = Array.from(
+    new Set(
+      (text.match(/@([a-zA-Z0-9_.-]{2,30})/g) || []).map((m) =>
+        m.slice(1).toLowerCase()
+      )
+    )
+  ).slice(0, 5);
+
+  if (matches.length === 0) return;
+
+  try {
+    const usersQuery = query(
+      collection(db, 'users'),
+      where('username', 'in', matches)
+    );
+    const snap = await getDocs(usersQuery);
+    if (snap.empty) return;
+
+    const batch = writeBatch(db);
+    let count = 0;
+
+    for (const userDoc of snap.docs) {
+      if (userDoc.id === actor.id || excludeUserIds.includes(userDoc.id)) continue;
+      const blocked: string[] = userDoc.data()?.blockedUserIds || [];
+      if (blocked.includes(actor.id)) continue;
+
+      const notifRef = doc(collection(db, 'notifications'));
+      batch.set(notifRef, {
+        userId: userDoc.id,
+        actor: {
+          id: actor.id,
+          username: actor.username,
+          displayName: actor.displayName || actor.username,
+          avatarUrl: actor.avatarUrl || '',
+        },
+        type: 'mention',
+        message: `mentioned you ${contextLabel}.`,
+        link,
+        isRead: false,
+        timestamp: serverTimestamp(),
+      });
+      count++;
+    }
+
+    if (count > 0) {
+      await batch.commit();
+    }
+  } catch (err) {
+    console.warn('Mention notification dispatch failed:', err);
+  }
+}

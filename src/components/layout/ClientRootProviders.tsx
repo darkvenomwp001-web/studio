@@ -15,6 +15,7 @@ import AppearanceManager from '@/components/layout/AppearanceManager';
 import NativePermissionGuard from '@/components/layout/NativePermissionGuard';
 import OfflineOverlay from '@/components/layout/OfflineOverlay';
 import ServiceWorkerRegistrar from '@/components/layout/ServiceWorkerRegistrar';
+import AutoNightModeManager from '@/components/layout/AutoNightModeManager';
 import { Loader2 } from 'lucide-react';
 
 export default function ClientRootProviders({
@@ -32,6 +33,7 @@ export default function ClientRootProviders({
       <DynamicIslandProvider>
         <AuthProvider>
           <ServiceWorkerRegistrar />
+          <AutoNightModeManager />
           <AppearanceManager />
           <NativePermissionGuard />
           <OfflineOverlay />
@@ -39,7 +41,7 @@ export default function ClientRootProviders({
             <StoryPreviewProvider>
               <FirebaseErrorListener />
               <ScrollToTop />
-              <div className="relative flex min-h-screen flex-col overflow-x-hidden max-w-[100vw]">
+              <div className="relative flex min-h-screen w-full min-w-0 flex-col overflow-x-clip">
                 <Suspense
                   fallback={
                     <div className="flex justify-center items-center h-screen bg-background">

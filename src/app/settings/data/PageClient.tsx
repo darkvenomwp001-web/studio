@@ -74,31 +74,31 @@ export default function DataAndCachePage() {
     }
 
     return (
-        <div className="max-w-3xl mx-auto space-y-10 py-10 px-4 pb-32 animate-in fade-in duration-700">
+        <div className="w-full min-w-0 max-w-3xl mx-auto space-y-8 sm:space-y-10 py-6 sm:py-10 px-3.5 sm:px-6 pb-28 animate-in fade-in duration-700">
             <header className="space-y-1">
                 <Button variant="ghost" onClick={() => router.push('/settings')} className="mb-2 -ml-2 text-muted-foreground hover:text-foreground">
                     <ArrowLeft className="mr-2 h-4 w-4" /> Back to Settings
                 </Button>
-                <h1 className="text-3xl md:text-5xl font-headline font-bold text-foreground flex items-center gap-4">
-                    <Database className="h-10 w-10 text-emerald-500" /> App Storage
+                <h1 className="text-2xl sm:text-3xl md:text-5xl font-headline font-bold text-foreground flex items-center gap-3 sm:gap-4">
+                    <Database className="h-8 w-8 sm:h-10 sm:w-10 text-emerald-500 shrink-0" /> App Storage
                 </h1>
                 <p className="text-muted-foreground text-sm font-medium">Manage your app memory and resolve loading issues.</p>
             </header>
 
             <div className="grid gap-6">
-                <Card className="rounded-[2.5rem] border-border/40 shadow-xl bg-card/40 backdrop-blur-sm overflow-hidden">
-                    <CardHeader className="bg-emerald-500/5 border-b border-emerald-500/10 p-8">
-                        <div className="flex items-center justify-between mb-2">
-                            <CardTitle className="text-xl flex items-center gap-3">
-                                <Zap className="h-6 w-6 text-emerald-500" /> Storage Info
+                <Card className="rounded-3xl sm:rounded-[2.5rem] border-border/40 shadow-xl bg-card/40 backdrop-blur-sm overflow-hidden">
+                    <CardHeader className="bg-emerald-500/5 border-b border-emerald-500/10 p-5 sm:p-8">
+                        <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
+                            <CardTitle className="text-lg sm:text-xl flex items-center gap-3">
+                                <Zap className="h-6 w-6 text-emerald-500 shrink-0" /> Storage Info
                             </CardTitle>
-                            <Badge variant="outline" className="bg-emerald-500/10 text-emerald-600 border-emerald-500/20 gap-1.5 rounded-full px-3">
+                            <Badge variant="outline" className="bg-emerald-500/10 text-emerald-600 border-emerald-500/20 gap-1.5 rounded-full px-3 shrink-0">
                                 <CheckCircle className="h-3 w-3" /> System Stable
                             </Badge>
                         </div>
                         <CardDescription className="text-sm">Current details of your local app storage.</CardDescription>
                     </CardHeader>
-                    <CardContent className="p-8 space-y-6">
+                    <CardContent className="p-4 sm:p-8 space-y-6">
                         <div className="grid sm:grid-cols-2 gap-4">
                             <div className="p-5 rounded-3xl bg-muted/30 border border-border/40 flex items-center gap-4">
                                 <div className="p-3 rounded-2xl bg-background shadow-sm">

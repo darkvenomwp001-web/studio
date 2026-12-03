@@ -8,14 +8,19 @@ import type {
   ToastProps,
 } from "@/components/ui/toast"
 
-const TOAST_LIMIT = 1
-const TOAST_REMOVE_DELAY = 1000000
+const TOAST_LIMIT = 2
+const TOAST_REMOVE_DELAY = 1000
+
+export type ToastVisualType = "notification" | "success" | "info" | "error"
 
 type ToasterToast = ToastProps & {
   id: string
   title?: React.ReactNode
   description?: React.ReactNode
   action?: ToastActionElement
+  image?: string
+  icon?: React.ReactNode
+  islandType?: ToastVisualType
 }
 
 const actionTypes = {
@@ -155,6 +160,7 @@ function toast({ ...props }: Toast) {
   dispatch({
     type: "ADD_TOAST",
     toast: {
+      duration: 3800,
       ...props,
       id,
       open: true,

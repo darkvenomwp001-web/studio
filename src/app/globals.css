@@ -196,7 +196,7 @@ body.parchment-mode::after {
   }
   
   body {
-    @apply bg-background text-foreground scrollbar-none md:scrollbar-thin scrollbar-thumb-primary/50 scrollbar-track-transparent overflow-x-hidden w-full max-w-full;
+    @apply bg-background text-foreground scrollbar-none md:scrollbar-thin scrollbar-thumb-primary/50 scrollbar-track-transparent overflow-x-clip w-full max-w-full;
     font-feature-settings: "rlig" 1, "calt" 1;
     -webkit-overflow-scrolling: touch;
   }

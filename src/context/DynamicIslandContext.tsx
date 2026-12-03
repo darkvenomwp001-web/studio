@@ -30,11 +30,11 @@ export function DynamicIslandProvider({ children }: { children: ReactNode }) {
     toast({
       title: message.title,
       description: message.description,
-      // @ts-ignore - passing extra props to our enhanced Toaster
       image: message.image,
       icon: message.icon,
-      type: message.type,
+      islandType: message.type,
       variant: message.type === 'error' ? 'destructive' : 'default',
+      duration: 3800,
     });
   }, []);
 

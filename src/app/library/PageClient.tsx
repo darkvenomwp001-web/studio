@@ -370,7 +370,7 @@ export default function LibraryPage() {
   return (
     <>
       <Header />
-      <main className="container mx-auto max-w-7xl pt-6 pb-28 md:pb-14 px-4 sm:px-6 lg:px-8">
+      <main className="w-full min-w-0 max-w-7xl mx-auto pt-5 sm:pt-6 pb-28 md:pb-14 px-3 sm:px-6 lg:px-8">
         {showSignInPrompt ? (
           <div className="flex flex-col items-center justify-center min-h-[60vh] text-center p-8 bg-card/50 rounded-3xl border border-border/50 max-w-xl mx-auto">
             <div className="h-16 w-16 rounded-2xl bg-muted flex items-center justify-center mb-5">

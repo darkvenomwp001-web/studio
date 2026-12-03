@@ -222,12 +222,12 @@ export default function EditProfilePage() {
   const anySubmitting = isProfileUpdating || specificAuthLoading || isUploading;
 
   return (
-    <div className="max-w-4xl mx-auto py-8 px-4 space-y-10">
+    <div className="w-full min-w-0 max-w-4xl mx-auto py-6 sm:py-8 px-3.5 sm:px-6 space-y-8 sm:space-y-10 pb-28">
         <div className="flex flex-col space-y-2">
             <Button variant="ghost" onClick={() => router.push('/settings')} className="w-fit -ml-2 text-muted-foreground hover:text-foreground">
                 <ArrowLeft className="mr-2 h-4 w-4" /> Back to Settings
             </Button>
-            <h1 className="text-3xl font-headline font-bold text-foreground">Profile Settings</h1>
+            <h1 className="text-2xl sm:text-3xl font-headline font-bold text-foreground">Profile Settings</h1>
             <p className="text-muted-foreground text-sm">Manage your public name and privacy preferences.</p>
         </div>
 
@@ -250,21 +250,21 @@ export default function EditProfilePage() {
                 <input ref={coverInputRef} type="file" className="hidden" accept="image/*" onChange={(e) => handleFileChange(e, 'cover')} />
             </div>
 
-            <CardHeader className="relative pb-10 pt-0">
-                <div className="flex flex-col md:flex-row items-center md:items-end gap-6 -mt-16 md:-mt-24 px-6">
+            <CardHeader className="relative pb-6 sm:pb-10 pt-0">
+                <div className="flex flex-col md:flex-row items-center md:items-end gap-4 sm:gap-6 -mt-12 sm:-mt-16 md:-mt-24 px-4 sm:px-6">
                   <div className="relative group cursor-pointer" onClick={() => handleNativePick('avatar')}>
-                    <Avatar className="h-32 w-32 md:h-44 md:w-44 border-[6px] border-card shadow-2xl transition-transform duration-500 group-hover:scale-105">
+                    <Avatar className="h-24 w-24 sm:h-32 sm:w-32 md:h-44 md:w-44 border-4 sm:border-[6px] border-card shadow-2xl transition-transform duration-500 group-hover:scale-105">
                       <AvatarImage src={avatarPreview || ''} alt={displayName} />
-                      <AvatarFallback className="text-4xl bg-primary/10 text-primary">{displayName?.substring(0, 2).toUpperCase()}</AvatarFallback>
+                      <AvatarFallback className="text-3xl sm:text-4xl bg-primary/10 text-primary">{displayName?.substring(0, 2).toUpperCase()}</AvatarFallback>
                     </Avatar>
                     <div className="absolute inset-0 bg-black/0 group-hover:bg-black/40 transition-all rounded-full flex items-center justify-center opacity-0 group-hover:opacity-100">
                         <UploadCloud className="text-white h-8 w-8" />
                     </div>
                     <input ref={avatarInputRef} type="file" accept="image/*" onChange={(e) => handleFileChange(e, 'avatar')} className="hidden" />
                   </div>
-                  <div className="flex-1 text-center md:text-left space-y-1">
-                    <h2 className="text-2xl font-bold font-headline leading-tight">{displayName || 'Author'}</h2>
-                    <p className="text-muted-foreground font-medium text-sm">@{username || 'handle'}</p>
+                  <div className="flex-1 min-w-0 text-center md:text-left space-y-1">
+                    <h2 className="text-xl sm:text-2xl font-bold font-headline leading-tight truncate">{displayName || 'Author'}</h2>
+                    <p className="text-muted-foreground font-medium text-sm truncate">@{username || 'handle'}</p>
                     <Button 
                         type="button" 
                         variant="secondary" 
@@ -280,7 +280,7 @@ export default function EditProfilePage() {
                 </div>
             </CardHeader>
 
-            <CardContent className="p-8 space-y-10">
+            <CardContent className="p-4 sm:p-8 space-y-8 sm:space-y-10">
                 <div className="space-y-4">
                     <div className="flex items-center gap-2 text-primary font-semibold">
                         <Sparkles className="h-5 w-5" />

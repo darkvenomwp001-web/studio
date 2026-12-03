@@ -131,33 +131,33 @@ export default function FeaturesInfoPage() {
   ];
 
   return (
-    <div className="max-w-4xl mx-auto space-y-10 py-10 px-4 pb-32 animate-in fade-in duration-700">
+    <div className="w-full min-w-0 max-w-4xl mx-auto space-y-8 sm:space-y-10 py-6 sm:py-10 px-3.5 sm:px-6 pb-28 animate-in fade-in duration-700">
       <header className="space-y-1">
         <Button variant="ghost" onClick={() => router.push('/settings')} className="mb-2 -ml-2 text-muted-foreground hover:text-foreground">
             <ArrowLeft className="mr-2 h-4 w-4" /> Back to Settings
         </Button>
-        <h1 className="text-3xl md:text-5xl font-headline font-bold text-foreground">App Features Guide</h1>
+        <h1 className="text-2xl sm:text-3xl md:text-5xl font-headline font-bold text-foreground">App Features Guide</h1>
         <p className="text-muted-foreground text-sm font-medium">A complete list of functions across the multiverse.</p>
       </header>
       
-      <div className="grid gap-6">
+      <div className="grid gap-5 sm:gap-6">
         {featureSections.map((section) => (
-          <Card key={section.id} className="rounded-[2.5rem] border-none shadow-lg bg-card/40 backdrop-blur-sm overflow-hidden">
-            <CardHeader className="flex flex-row items-center gap-4 bg-muted/20 border-b p-6">
-                <div className={cn("p-3 rounded-2xl bg-background shadow-sm", section.color)}>
-                    <section.icon className="h-6 w-6" />
+          <Card key={section.id} className="rounded-3xl sm:rounded-[2.5rem] border-none shadow-lg bg-card/40 backdrop-blur-sm overflow-hidden">
+            <CardHeader className="flex flex-row items-center gap-3 sm:gap-4 bg-muted/20 border-b p-4 sm:p-6">
+                <div className={cn("p-2.5 sm:p-3 rounded-2xl bg-background shadow-sm shrink-0", section.color)}>
+                    <section.icon className="h-5 w-5 sm:h-6 sm:w-6" />
                 </div>
-                <div>
-                  <CardTitle className="text-xl font-headline font-bold">{section.title}</CardTitle>
+                <div className="min-w-0">
+                  <CardTitle className="text-lg sm:text-xl font-headline font-bold truncate">{section.title}</CardTitle>
                   <CardDescription className="text-[10px] font-black uppercase tracking-widest opacity-60">System Module {section.id}</CardDescription>
                 </div>
             </CardHeader>
-            <CardContent className="p-6">
+            <CardContent className="p-4 sm:p-6">
                 <ul className="space-y-4">
                   {section.items.map((item, idx) => (
-                    <li key={idx} className="text-sm md:text-base text-muted-foreground leading-relaxed flex gap-3">
+                    <li key={idx} className="text-sm md:text-base text-muted-foreground leading-relaxed flex flex-col sm:flex-row sm:gap-3 gap-0.5">
                       <span className="font-bold text-primary shrink-0">{item.split(': ')[0]}</span>
-                      <span>{item.split(': ')[1]}</span>
+                      <span className="min-w-0 [overflow-wrap:anywhere]">{item.split(': ')[1]}</span>
                     </li>
                   ))}
                 </ul>
