@@ -23,7 +23,7 @@ import type { Story, Prompt, CarouselSlide } from '@/types';
 import { useEffect, useState, Suspense } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { db } from '@/lib/firebase';
-import { collection, onSnapshot, query, where, orderBy, limit as firestoreLimit, getDocs, documentId } from 'firebase/firestore';
+import { collection, onSnapshot, query, where, orderBy, limit as firestoreLimit, doc, getDoc } from 'firebase/firestore';
 import { AnimatedTabs, Tabs, TabsContent, ScrollBar } from '@/components/ui/tabs';
 import Header from '@/components/layout/Header';
 import BottomNavigationBar from '@/components/layout/BottomNavigationBar';
@@ -56,6 +56,8 @@ function ForYouTabContent() {
     );
     const unsubCarousel = onSnapshot(carouselQuery, (snapshot) => {
         setCarouselSlides(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as CarouselSlide)));
+    }, () => {
+        setCarouselSlides([]);
     });
 
     const storiesQuery = query(
@@ -85,33 +87,52 @@ function ForYouTabContent() {
         return;
     }
 
+    let cancelled = false;
     const verifyReadingList = async () => {
-        // Null safety for reading list entries
-        const ids = user.readingList!.filter(s => s && s.id).map(s => s.id);
+        const ids = Array.from(
+            new Set(
+                user.readingList!
+                    .filter((s) => s && s.id)
+                    .map((s) => String(s.id).trim())
+                    .filter(Boolean)
+            )
+        ).slice(0, 30);
+
         if (ids.length === 0) {
-            setActiveReadingList([]);
+            if (!cancelled) setActiveReadingList([]);
             return;
         }
-        
-        const storiesRef = collection(db, 'stories');
-        
+
         try {
-            const q = query(storiesRef, where(documentId(), 'in', ids.slice(0, 30)));
-            const snap = await getDocs(q);
-            const existingIds = new Set(snap.docs.map(d => d.id));
+            const settled = await Promise.allSettled(
+                ids.map((id) => getDoc(doc(db, 'stories', id)))
+            );
+            if (cancelled) return;
+
+            const existingIds = new Set<string>();
+            settled.forEach((res) => {
+                if (res.status === 'fulfilled' && res.value.exists()) {
+                    existingIds.add(res.value.id);
+                }
+            });
+
             const uniqueMap = new Map<string, any>();
             for (const s of user.readingList!) {
-              if (s && s.id && existingIds.has(s.id) && !uniqueMap.has(s.id)) {
-                uniqueMap.set(s.id, s);
+              const cleanId = s?.id ? String(s.id).trim() : '';
+              if (cleanId && existingIds.has(cleanId) && !uniqueMap.has(cleanId)) {
+                uniqueMap.set(cleanId, { ...s, id: cleanId });
               }
             }
             setActiveReadingList(Array.from(uniqueMap.values()));
-        } catch (err) {
-            console.error("Home feed error:", err);
+        } catch {
+            if (!cancelled) setActiveReadingList([]);
         }
     };
 
     verifyReadingList();
+    return () => {
+        cancelled = true;
+    };
   }, [user?.readingList]);
 
   const validSlides = carouselSlides.filter(s => s && !!s.imageUrl && !!s.ctaLink);

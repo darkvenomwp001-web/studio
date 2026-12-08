@@ -38,16 +38,14 @@ const nextConfig: NextConfig = {
       },
     ],
   },
-  experimental: {
-    turbo: {
-      resolveAlias: {
-        '@opentelemetry/exporter-jaeger': 'empty-module',
-        '@opentelemetry/otlp-grpc-exporter-base': 'empty-module',
-        '@opentelemetry/otlp-proto-exporter-base': 'empty-module',
-        '@opentelemetry/otlp-transformer': 'empty-module',
-        '@opentelemetry/exporter-trace-otlp-grpc': 'empty-module',
-        '@opentelemetry/sdk-node': 'empty-module',
-      },
+  turbopack: {
+    resolveAlias: {
+      '@opentelemetry/exporter-jaeger': 'empty-module',
+      '@opentelemetry/otlp-grpc-exporter-base': 'empty-module',
+      '@opentelemetry/otlp-proto-exporter-base': 'empty-module',
+      '@opentelemetry/otlp-transformer': 'empty-module',
+      '@opentelemetry/exporter-trace-otlp-grpc': 'empty-module',
+      '@opentelemetry/sdk-node': 'empty-module',
     },
   },
   webpack: (config) => {

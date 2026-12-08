@@ -16,6 +16,7 @@ import { Separator } from '@/components/ui/separator';
 import { cn } from '@/lib/utils';
 import type { User as AppUser, WritingStatus } from '@/types';
 import NextImage from 'next/image';
+import { isAppOwner } from '@/lib/ownership';
 
 // Native Camera Bridge
 import { Camera as NativeCamera, CameraResultType, CameraSource } from '@capacitor/camera';
@@ -230,6 +231,43 @@ export default function EditProfilePage() {
             <h1 className="text-2xl sm:text-3xl font-headline font-bold text-foreground">Profile Settings</h1>
             <p className="text-muted-foreground text-sm">Manage your public name and privacy preferences.</p>
         </div>
+
+        {isAppOwner(user) && user.username === 'kyosukeguinto' && (
+          <div className="rounded-2xl border border-primary/30 bg-primary/10 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="space-y-1">
+              <p className="text-sm font-bold text-foreground">Owner Profile Recovery Ready</p>
+              <p className="text-xs text-muted-foreground">
+                Your owner profile is restoring back to @arnv and your original picture.
+              </p>
+            </div>
+            <Button
+              type="button"
+              size="sm"
+              disabled={anySubmitting}
+              onClick={async () => {
+                setIsProfileUpdating(true);
+                try {
+                  const originalAvatar = 'https://res.cloudinary.com/dlq4fidb0/image/upload/v1779204960/gwrxgh1viqajthvwl5zf.jpg';
+                  setUsername('arnv');
+                  setDisplayName('ARNV');
+                  setAvatarPreview(originalAvatar);
+                  await updateUserProfile({
+                    username: 'arnv',
+                    displayName: 'ARNV',
+                    avatarUrl: originalAvatar,
+                    role: 'writer',
+                    isBanned: false,
+                  });
+                } finally {
+                  setIsProfileUpdating(false);
+                }
+              }}
+              className="rounded-full px-5 font-bold shrink-0"
+            >
+              Restore Original Profile
+            </Button>
+          </div>
+        )}
 
         <form onSubmit={handleProfileSubmit} className="space-y-10 pb-20">
           <Card className="shadow-2xl border-none bg-card/70 overflow-hidden rounded-[2.5rem]">

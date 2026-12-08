@@ -51,8 +51,7 @@ import {
 } from '@/components/ui/alert-dialog';
 import { notifyMentionedUsers } from '@/lib/notifyFollowers';
 import { cn } from '@/lib/utils';
-
-const OWNER_HANDLES = ['arnv'];
+import { isAppOwner as checkAppOwner } from '@/lib/ownership';
 
 interface ThreadCommentProps {
   comment: CommentType;
@@ -78,7 +77,7 @@ function ThreadCommentItem({
   const [isProcessing, setIsProcessing] = useState(false);
 
   const isCommentAuthor = user?.id === comment.user.id;
-  const isAppOwner = Boolean(user && OWNER_HANDLES.includes(user.username));
+  const isAppOwner = checkAppOwner(user);
   const canManage = isCommentAuthor || isAppOwner;
 
   const childReplies = useMemo(

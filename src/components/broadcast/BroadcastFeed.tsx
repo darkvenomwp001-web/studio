@@ -15,15 +15,14 @@ import type { Broadcast } from '@/types';
 import { Loader2, Radio } from 'lucide-react';
 import CreateBroadcastForm from './CreateBroadcastForm';
 import BroadcastCard from './BroadcastCard';
-
-const OWNER_HANDLES = ['arnv'];
+import { isAppOwner } from '@/lib/ownership';
 
 export default function BroadcastFeed() {
   const { user } = useAuth();
   const [broadcasts, setBroadcasts] = useState<Broadcast[]>([]);
   const [isLoading, setIsLoading] = useState(true);
 
-  const isOwner = user && OWNER_HANDLES.includes(user.username);
+  const isOwner = isAppOwner(user);
 
   useEffect(() => {
     setIsLoading(true);

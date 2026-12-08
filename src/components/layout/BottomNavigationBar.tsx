@@ -18,7 +18,7 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
 
-const OWNER_HANDLES = ['arnv'];
+import { isAppOwner, isPremiumOrOwner } from '@/lib/ownership';
 
 export default function BottomNavigationBar() {
   const pathname = usePathname();
@@ -39,10 +39,8 @@ export default function BottomNavigationBar() {
   }, []);
 
   const unreadNotificationsCount = user ? notifications.filter((n) => !n.isRead).length : 0;
-  const isOwner = Boolean(user && OWNER_HANDLES.includes(user.username));
-  const isPremium = Boolean(
-    user && (user.role === 'writer' || user.role === 'moderator' || (user.xp || 0) > 500 || isOwner)
-  );
+  const isOwner = isAppOwner(user);
+  const isPremium = isPremiumOrOwner(user);
   const showHideoutPortal = Boolean(user && (isOwner || isPremium));
 
   if (

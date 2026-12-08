@@ -24,8 +24,7 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/com
 import Header from '@/components/layout/Header';
 import BottomNavigationBar from '@/components/layout/BottomNavigationBar';
 import { Badge } from '@/components/ui/badge';
-
-const OWNER_HANDLES = ['arnv'];
+import { isAppOwner, isPremiumOrOwner } from '@/lib/ownership';
 
 export default function HideoutLoungePage() {
   const { user, loading } = useAuth();
@@ -36,8 +35,8 @@ export default function HideoutLoungePage() {
     setIsClient(true);
   }, []);
 
-  const isOwner = user && OWNER_HANDLES.includes(user.username);
-  const isPremium = user && (user.role === 'writer' || user.role === 'moderator' || (user.xp || 0) > 500 || isOwner);
+  const isOwner = isAppOwner(user);
+  const isPremium = isPremiumOrOwner(user);
 
   if (loading || !isClient) {
     return (

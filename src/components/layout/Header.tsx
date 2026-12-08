@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
-import { Home, Edit3, Library, Search, Bell, UserPlus, UserX, ChevronDown, LogOut, Sparkles, WifiOff } from 'lucide-react';
+import { Home, Edit3, Library, Search, Bell, UserPlus, UserX, ChevronDown, LogOut, Sparkles, WifiOff, Crown } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useEffect, useState, useRef } from 'react';
 import { useAuth } from '@/hooks/useAuth';
@@ -19,6 +19,7 @@ import {
 import { cn } from '@/lib/utils';
 import { Badge } from '../ui/badge';
 import { useOnlineStatus } from '@/hooks/useOnlineStatus';
+import { isPremiumOrOwner } from '@/lib/ownership';
 
 export default function Header() {
   const [mounted, setMounted] = useState(false);
@@ -85,6 +86,7 @@ export default function Header() {
   };
 
   const displayName = user?.displayName || user?.username;
+  const canAccessHideout = isPremiumOrOwner(user);
 
   return (
     <header className="sticky top-0 z-50 w-full bg-background/95 backdrop-blur-md supports-[backdrop-filter]:bg-background/60 border-b border-border/40">
@@ -149,6 +151,13 @@ export default function Header() {
               <Button variant="ghost" disabled className="flex items-center gap-2 text-sm opacity-40 cursor-not-allowed" title="Unavailable offline">
                 <Bell className="h-5 w-5" /> Inbox
               </Button>
+            )}
+            {canAccessHideout && isOnline && (
+              <Link href="/hideout-feed" passHref>
+                <Button variant="ghost" className="flex items-center gap-2 text-sm text-primary hover:bg-primary/10 hover:text-primary font-semibold">
+                  <Crown className="h-4 w-4" /> Hideout
+                </Button>
+              </Link>
             )}
           </div>
           

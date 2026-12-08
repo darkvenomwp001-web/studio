@@ -21,7 +21,7 @@ import { useState, useMemo, useEffect, useCallback } from 'react';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import LibraryListItemCard from '@/components/shared/LibraryListItemCard';
-import { collection, query, where, getDocs, documentId } from 'firebase/firestore';
+import { doc, getDoc } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
 import { useToast } from '@/hooks/use-toast';
 import Header from '@/components/layout/Header';
@@ -113,6 +113,7 @@ export default function LibraryPage() {
       return;
     }
 
+    let cancelled = false;
     const verifyStories = async () => {
       setIsVerifying(true);
       const ids = Array.from(
@@ -124,27 +125,37 @@ export default function LibraryPage() {
         )
       );
       const results = new Set<string>();
-      const storiesRef = collection(db, 'stories');
 
       try {
         if (ids.length > 0) {
-          for (let i = 0; i < ids.length; i += 30) {
-            const chunk = ids.slice(i, i + 30);
-            const q = query(storiesRef, where(documentId(), 'in', chunk));
-            const snap = await getDocs(q);
-            snap.docs.forEach((d) => results.add(d.id));
-          }
+          const settled = await Promise.allSettled(
+            ids.map((id) => getDoc(doc(db, 'stories', id)))
+          );
+          if (cancelled) return;
+          settled.forEach((res) => {
+            if (res.status === 'fulfilled' && res.value.exists()) {
+              results.add(res.value.id);
+            }
+          });
         }
-        setExistingStoryIds(results);
-      } catch (error) {
-        console.error('Verification error:', error);
-        setExistingStoryIds(new Set(ids));
+        if (!cancelled) {
+          setExistingStoryIds(results);
+        }
+      } catch {
+        if (!cancelled) {
+          setExistingStoryIds(new Set(ids));
+        }
       } finally {
-        setIsVerifying(false);
+        if (!cancelled) {
+          setIsVerifying(false);
+        }
       }
     };
 
     verifyStories();
+    return () => {
+      cancelled = true;
+    };
   }, [user?.readingList, isOffline]);
 
   const combinedLibraryStories = useMemo(() => {

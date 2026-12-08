@@ -64,8 +64,7 @@ import {
 } from 'firebase/firestore';
 import { errorEmitter } from '@/firebase/error-emitter';
 import { FirestorePermissionError, type SecurityRuleContext } from '@/firebase/errors';
-
-const OWNER_HANDLES = ['arnv'];
+import { isAppOwner } from '@/lib/ownership';
 
 interface ThreadPostCardProps {
   post: ThreadPost;
@@ -91,7 +90,7 @@ export default function ThreadPostCard({
   const [isUpdating, setIsUpdating] = useState(false);
   const [isReposting, setIsReposting] = useState(false);
 
-  const isOwner = Boolean(user && OWNER_HANDLES.includes(user.username));
+  const isOwner = isAppOwner(user);
   const isPostAuthor = user?.id === post.author.id;
   const canManage = isPostAuthor || isOwner;
 

@@ -27,8 +27,7 @@ import Header from '@/components/layout/Header';
 import BottomNavigationBar from '@/components/layout/BottomNavigationBar';
 import { Badge } from '@/components/ui/badge';
 import Link from 'next/link';
-
-const OWNER_HANDLES = ['arnv'];
+import { isAppOwner } from '@/lib/ownership';
 
 export default function AdminDashboardPage() {
   const { user, loading } = useAuth();
@@ -39,7 +38,7 @@ export default function AdminDashboardPage() {
     setIsClient(true);
   }, []);
 
-  const isOwner = user && OWNER_HANDLES.includes(user.username);
+  const isOwner = isAppOwner(user);
 
   if (loading || !isClient) {
     return (

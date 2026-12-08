@@ -4,8 +4,7 @@ import { db } from '@/lib/firebase-server';
 import { doc, getDoc, updateDoc, arrayUnion, increment, collection, query, where, getDocs, deleteDoc, arrayRemove, addDoc, serverTimestamp } from 'firebase/firestore';
 import type { Achievement, User, UserSummary } from '@/types';
 import { addNotification } from './notificationActions';
-
-const OWNER_HANDLES = ['arnv'];
+import { isOwnerHandleOrId, OWNER_UIDS } from '@/lib/ownership';
 
 const XP_AMOUNTS = {
   vote: 10,
@@ -27,9 +26,11 @@ const ACHIEVEMENTS = {
 };
 
 async function checkIsAppOwner(userId: string) {
+    if (!userId) return false;
+    if ((OWNER_UIDS as readonly string[]).includes(userId)) return true;
     const userDoc = await getDoc(doc(db, 'users', userId));
     const username = userDoc.data()?.username;
-    return OWNER_HANDLES.includes(username);
+    return isOwnerHandleOrId(userId, username);
 }
 
 export async function awardXP(userId: string, action: keyof typeof XP_AMOUNTS): Promise<void> {

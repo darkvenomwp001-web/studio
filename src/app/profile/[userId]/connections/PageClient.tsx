@@ -158,7 +158,7 @@ function ConnectionsContent() {
             return;
         }
 
-        const followingIds = profileUser.followingIds.slice(0, 50);
+        const followingIds = profileUser.followingIds.slice(0, 30);
         const followingQuery = query(
             collection(db, 'users'),
             where('__name__', 'in', followingIds)
@@ -166,6 +166,8 @@ function ConnectionsContent() {
         
         const unsubscribeFollowing = onSnapshot(followingQuery, (snapshot) => {
             setFollowing(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as AppUser)));
+        }, () => {
+            setFollowing([]);
         });
 
         return () => unsubscribeFollowing();

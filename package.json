@@ -10,7 +10,7 @@
     "start": "next start",
     "lint": "next lint",
     "typecheck": "tsc --noEmit",
-    "mobile:sync": "next build && next export && npx cap sync android"
+    "mobile:sync": "npx cap sync android"
   },
   "dependencies": {
     "@capacitor-community/contacts": "^6.0.2",

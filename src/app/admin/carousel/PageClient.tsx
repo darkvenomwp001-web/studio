@@ -64,8 +64,7 @@ import {
   AlertDialogTitle,
   AlertDialogTrigger,
 } from "@/components/ui/alert-dialog";
-
-const OWNER_HANDLES = ['arnv'];
+import { isAppOwner } from '@/lib/ownership';
 
 export default function CarouselAdminPage() {
     const { user, loading: authLoading } = useAuth();
@@ -86,7 +85,7 @@ export default function CarouselAdminPage() {
 
     useEffect(() => {
         if (authLoading) return;
-        if (!user || !OWNER_HANDLES.includes(user.username)) {
+        if (!user || !isAppOwner(user)) {
             router.push('/');
             return;
         }

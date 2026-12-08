@@ -448,8 +448,6 @@ export async function registerDeviceForPush(
 
           if (userSnap.exists()) {
             await updateDoc(userRef, { pushSubscriptions: updatedSubs });
-          } else {
-            await setDoc(userRef, { pushSubscriptions: updatedSubs }, { merge: true });
           }
         }
 

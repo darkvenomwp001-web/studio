@@ -1,8 +1,10 @@
 {
   "appId": "app.litverse.d4rkv3nom",
-  "appName": "D4RKV3NOM",
+  "appName": "DVHIDEOUT",
   "webDir": "out",
   "server": {
-    "androidScheme": "https"
+    "url": "https://darkvenom.eu.cc",
+    "androidScheme": "https",
+    "cleartext": false
   }
 }

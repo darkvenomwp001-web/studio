@@ -36,8 +36,7 @@ import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
 import { APP_VERSION_LABEL } from '@/lib/app-version';
-
-const OWNER_HANDLES = ['arnv'];
+import { isAppOwner, isPremiumOrOwner } from '@/lib/ownership';
 
 interface SettingsLinkProps {
   href: string;
@@ -84,8 +83,8 @@ export default function SettingsHubPage() {
     );
   }
 
-  const isOwner = user && OWNER_HANDLES.includes(user.username);
-  const isPremium = user && (user.role === 'writer' || user.role === 'moderator' || (user.xp || 0) > 500 || isOwner);
+  const isOwner = isAppOwner(user);
+  const isPremium = isPremiumOrOwner(user);
 
   return (
     <div className="w-full min-w-0 max-w-4xl mx-auto space-y-8 sm:space-y-10 py-6 sm:py-10 px-3 sm:px-6 pb-32 animate-in fade-in duration-700">

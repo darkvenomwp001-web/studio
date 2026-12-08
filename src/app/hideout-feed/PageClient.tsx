@@ -28,8 +28,7 @@ import { db } from '@/lib/firebase';
 import { collection, query, orderBy, onSnapshot, addDoc, serverTimestamp } from 'firebase/firestore';
 import { useToast } from '@/hooks/use-toast';
 import { cn } from '@/lib/utils';
-
-const OWNER_HANDLES = ['arnv'];
+import { isAppOwner, isPremiumOrOwner } from '@/lib/ownership';
 
 interface HideoutFeedItem {
   id: string;
@@ -50,8 +49,8 @@ export default function HideoutFeedPage() {
   const [newPostContent, setNewPostContent] = useState('');
   const [isPosting, setIsPosting] = useState(false);
 
-  const isOwner = user && OWNER_HANDLES.includes(user.username);
-  const isPremium = user && (user.role === 'writer' || user.role === 'moderator' || (user.xp || 0) > 500 || isOwner);
+  const isOwner = isAppOwner(user);
+  const isPremium = isPremiumOrOwner(user);
 
   useEffect(() => {
     if (!db) {

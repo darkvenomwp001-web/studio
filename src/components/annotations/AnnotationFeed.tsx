@@ -56,8 +56,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { Textarea } from '@/components/ui/textarea';
 import ReactionButton from '../threads/ReactionButton';
 import { useDynamicIsland } from '@/context/DynamicIslandContext';
-
-const OWNER_HANDLES = ['arnv'];
+import { isAppOwner as checkAppOwner } from '@/lib/ownership';
 
 function HighlightPoster({ annotation }: { annotation: Annotation }) {
     const [copied, setCopied] = useState(false);
@@ -118,7 +117,7 @@ function AnnotationCommentItem({ comment, onUpdate, onDelete }: { comment: Comme
     const { toast } = useToast();
 
     const isOwner = user?.id === comment.user.id;
-    const isAppOwner = user && OWNER_HANDLES.includes(user.username);
+    const isAppOwner = checkAppOwner(user);
     const canManage = isOwner || isAppOwner;
 
     const handleSave = () => {

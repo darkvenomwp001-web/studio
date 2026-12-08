@@ -9,13 +9,14 @@ import {
   serverTimestamp
 } from 'firebase/firestore';
 import { revalidatePath } from 'next/cache';
-
-const OWNER_USERNAMES = ['arnv'];
+import { isOwnerHandleOrId, OWNER_UIDS } from '@/lib/ownership';
 
 async function checkIsAppOwner(userId: string) {
+    if (!userId) return false;
+    if ((OWNER_UIDS as readonly string[]).includes(userId)) return true;
     const userDoc = await getDoc(doc(db, 'users', userId));
     const username = userDoc.data()?.username;
-    return OWNER_USERNAMES.includes(username);
+    return isOwnerHandleOrId(userId, username);
 }
 
 export async function updateAnnouncement(

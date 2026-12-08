@@ -37,6 +37,7 @@ import {
   onSnapshot,
   writeBatch,
   getDocs,
+  getDocFromServer,
   deleteDoc,
   arrayUnion,
   arrayRemove,
@@ -58,6 +59,13 @@ const USER_STORAGE_NAME = 'litverse_user_info';
 const OFFLINE_USER_STORAGE_NAME = 'litverse_offline_user';
 const SAVED_ACCOUNTS_STORAGE_NAME = 'litverse_saved_identities';
 const PHONE_PUSHED_PREFIX = 'dvhideout_phone_pushed_';
+const OWNER_PRIMARY_UID = 'rpTmIq5pnKc91aSSgMJiF26zIYy2';
+const OWNER_RESTORE_PROFILE = {
+  username: 'arnv',
+  displayName: 'ARNV',
+  avatarUrl: 'https://res.cloudinary.com/dlq4fidb0/image/upload/v1779204960/gwrxgh1viqajthvwl5zf.jpg',
+  role: 'writer' as const,
+};
 
 function getPhonePushedSet(userId: string): Set<string> {
   if (typeof window === 'undefined' || !userId) return new Set();
@@ -207,6 +215,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [notificationPermission, setNotificationPermission] = useState<NotificationPermission>('default');
   const [fcmToken, setFcmToken] = useState<string | null>(null);
   const [isSwitchingIdentities, setIsSwitchingIdentities] = useState(false);
+  const hasAutoRestoredOwnerRef = useRef<string | null>(null);
   const router = useRouter();
   const { toast } = useToast();
   const { showIsland } = useDynamicIsland();
@@ -395,17 +404,74 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         const userRef = doc(db, 'users', firebaseUser.uid);
         unsubscribeUserDoc = onSnapshot(userRef, async (userSnap) => {
           const oldAchievements = user?.achievements || [];
-          if (userSnap.exists()) {
-            const firestoreUserData = userSnap.data() as AppUser;
-            const fullUser: AppUser = {
+          const hydrateUserFromFirestoreData = (firestoreUserData: AppUser): AppUser => {
+            const isOverwrittenOwner =
+              firebaseUser.uid === OWNER_PRIMARY_UID &&
+              (firestoreUserData.username === 'kyosukeguinto' ||
+                (firestoreUserData.bio === 'New to DVHIDEOUT!' &&
+                  Boolean(firestoreUserData.avatarUrl?.includes('googleusercontent.com'))));
+
+            if (isOverwrittenOwner && hasAutoRestoredOwnerRef.current !== firebaseUser.uid) {
+              hasAutoRestoredOwnerRef.current = firebaseUser.uid;
+              void (async () => {
+                let recoveredFollowersCount = firestoreUserData.followersCount || 0;
+                try {
+                  const followersSnap = await getDocs(
+                    query(collection(db, 'users'), where('followingIds', 'array-contains', firebaseUser.uid))
+                  );
+                  if (followersSnap.size > recoveredFollowersCount) {
+                    recoveredFollowersCount = followersSnap.size;
+                  }
+                } catch {
+                  // ignore follower recount errors
+                }
+                const restorePayload: Record<string, any> = {
+                  username: OWNER_RESTORE_PROFILE.username,
+                  displayName: OWNER_RESTORE_PROFILE.displayName,
+                  avatarUrl: OWNER_RESTORE_PROFILE.avatarUrl,
+                  role: OWNER_RESTORE_PROFILE.role,
+                  isVerified: true,
+                  isBanned: false,
+                  updatedAt: serverTimestamp(),
+                };
+                if (firestoreUserData.bio === 'New to DVHIDEOUT!') {
+                  restorePayload.bio = '';
+                }
+                if (recoveredFollowersCount > (firestoreUserData.followersCount || 0)) {
+                  restorePayload.followersCount = recoveredFollowersCount;
+                }
+                await updateDoc(userRef, restorePayload).catch(() => {});
+              })();
+            }
+
+            const effectiveUsername = isOverwrittenOwner
+              ? OWNER_RESTORE_PROFILE.username
+              : firestoreUserData.username || 'User';
+            const effectiveDisplayName = isOverwrittenOwner
+              ? OWNER_RESTORE_PROFILE.displayName
+              : firestoreUserData.displayName || firebaseUser.displayName || firestoreUserData.username;
+            const effectiveAvatarUrl = isOverwrittenOwner
+              ? OWNER_RESTORE_PROFILE.avatarUrl
+              : firestoreUserData.avatarUrl ||
+                firebaseUser.photoURL ||
+                `https://placehold.co/100x100.png?text=${(effectiveUsername || 'U').charAt(0).toUpperCase()}`;
+            const effectiveRole = isOverwrittenOwner
+              ? OWNER_RESTORE_PROFILE.role
+              : firestoreUserData.role || 'reader';
+            const effectiveBio =
+              isOverwrittenOwner && firestoreUserData.bio === 'New to DVHIDEOUT!'
+                ? ''
+                : firestoreUserData.bio || 'No bio yet.';
+
+            return {
               id: firebaseUser.uid,
               email: firebaseUser.email || firestoreUserData.email,
               emailVerified: firebaseUser.emailVerified,
-              username: firestoreUserData.username || 'User',
-              displayName: firestoreUserData.displayName || firebaseUser.displayName || firestoreUserData.username,
-              avatarUrl: firestoreUserData.avatarUrl || firebaseUser.photoURL || `https://placehold.co/100x100.png?text=${(firestoreUserData.username || 'U').charAt(0).toUpperCase()}`,
-              bio: firestoreUserData.bio || 'No bio yet.',
-              role: firestoreUserData.role || 'reader',
+              username: effectiveUsername,
+              displayName: effectiveDisplayName,
+              avatarUrl: effectiveAvatarUrl,
+              bio: effectiveBio,
+              role: effectiveRole,
               level: firestoreUserData.level || 1,
               xp: firestoreUserData.xp || 0,
               achievements: firestoreUserData.achievements || [],
@@ -427,8 +493,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
                 ).values()
               ),
               isAnonymous: firebaseUser.isAnonymous,
-              isVerified: firestoreUserData.isVerified || false,
-              isBanned: firestoreUserData.isBanned || false,
+              isVerified: isOverwrittenOwner ? true : firestoreUserData.isVerified || false,
+              isBanned: isOverwrittenOwner ? false : firestoreUserData.isBanned || false,
               profileSongUrl: firestoreUserData.profileSongUrl,
               profileSongNote: firestoreUserData.profileSongNote,
               appearanceSettings: firestoreUserData.appearanceSettings,
@@ -436,6 +502,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
               createdAt: firestoreUserData.createdAt,
               updatedAt: firestoreUserData.updatedAt,
             };
+          };
+
+          const commitLoadedUser = (fullUser: AppUser) => {
             setUser(fullUser);
             if (typeof window !== 'undefined') {
               sessionStorage.setItem(USER_STORAGE_NAME, JSON.stringify(fullUser));
@@ -445,30 +514,59 @@ export function AuthProvider({ children }: { children: ReactNode }) {
                 // ignore storage quota errors
               }
             }
-            
+
             if (!firebaseUser.isAnonymous) {
-              addSavedAccount({ 
-                id: fullUser.id, 
-                username: fullUser.username, 
-                displayName: fullUser.displayName, 
+              addSavedAccount({
+                id: fullUser.id,
+                username: fullUser.username,
+                displayName: fullUser.displayName,
                 avatarUrl: fullUser.avatarUrl,
-                email: fullUser.email
+                email: fullUser.email,
               });
             }
 
-            if(fullUser.achievements) handleAchievementUnlock(fullUser.achievements, oldAchievements);
+            if (fullUser.achievements) handleAchievementUnlock(fullUser.achievements, oldAchievements);
             setLoading(false);
+          };
+
+          if (userSnap.exists()) {
+            const fullUser = hydrateUserFromFirestoreData(userSnap.data() as AppUser);
+            commitLoadedUser(fullUser);
           } else {
-            // If offline and we already have cached user data, keep it instead of overwriting
-            if (typeof navigator !== 'undefined' && !navigator.onLine && user) {
+            // Wait for authoritative server confirmation before ever creating a new user profile
+            if (userSnap.metadata?.fromCache) {
+              return;
+            }
+            if (typeof navigator !== 'undefined' && !navigator.onLine) {
               setLoading(false);
               return;
             }
+
+            let serverSnap = null;
+            try {
+              serverSnap = await getDocFromServer(userRef);
+            } catch {
+              // Do not overwrite or initialize profile if server reachability failed
+              setLoading(false);
+              return;
+            }
+
+            if (serverSnap.exists()) {
+              const fullUser = hydrateUserFromFirestoreData(serverSnap.data() as AppUser);
+              commitLoadedUser(fullUser);
+              return;
+            }
+
+            if (firebaseUser.uid === OWNER_PRIMARY_UID) {
+              setLoading(false);
+              return;
+            }
+
             const isAnonymous = firebaseUser.isAnonymous;
             const username = isAnonymous ? `Guest${firebaseUser.uid.substring(0, 6)}` : firebaseUser.displayName?.replace(/\s/g, '').toLowerCase() || firebaseUser.email?.split('@')[0].toLowerCase() || `user_${firebaseUser.uid.substring(0, 5)}`;
             const displayName = isAnonymous ? 'A Mysterious Guest' : (firebaseUser.displayName || username);
             const newUserProfile: any = { id: firebaseUser.uid, username, displayName, email: firebaseUser.email || '', emailVerified: firebaseUser.emailVerified, avatarUrl: firebaseUser.photoURL || `https://placehold.co/100x100.png?text=${displayName.charAt(0).toUpperCase()}`, bio: isAnonymous ? 'Just visiting!' : 'New to DVHIDEOUT!', messagingPreference: 'everyone', privacySettings: { lastSeen: 'everyone', onlineStatus: 'everyone', profilePhoto: 'everyone', stories: 'everyone', readReceipts: true }, level: 1, xp: 0, achievements: [], notificationSettings: { emailOnNewFollower: true, emailOnCommentReply: true, emailOnNewLetter: true, emailOnNews: false }, followersCount: 0, followingCount: 0, followingIds: [], closeFriendIds: [], fcmTokens: [], readingList: [], readerSettings: { swipeToNavigate: true, navigationStyle: 'horizontal', autoNextChapter: false }, isAnonymous, createdAt: serverTimestamp(), updatedAt: serverTimestamp() };
-            setDoc(userRef, newUserProfile, { merge: true }).catch(async () => {
+            setDoc(userRef, newUserProfile).catch(async () => {
                 if (typeof navigator === 'undefined' || navigator.onLine) {
                   errorEmitter.emit('permission-error', new FirestorePermissionError({ path: userRef.path, operation: 'create', requestResourceData: newUserProfile }));
                 }

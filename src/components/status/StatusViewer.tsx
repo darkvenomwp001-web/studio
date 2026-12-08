@@ -45,8 +45,7 @@ import { Input } from '@/components/ui/input';
 import { useRouter } from 'next/navigation';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { parseSafeTimestamp } from '@/lib/offline-db';
-
-const OWNER_HANDLES = ['arnv'];
+import { isAppOwner } from '@/lib/ownership';
 
 type StatusReactionKey = 'love' | 'like' | 'haha' | 'wow' | 'sad' | 'angry';
 
@@ -612,7 +611,7 @@ export default function StatusViewer({
 
   const isMyStatus = Boolean(user && user.id === selectedUser.id);
   const canDelete = Boolean(
-    user && (OWNER_HANDLES.includes(user.username) || user.id === selectedUser.id)
+    user && (isAppOwner(user) || user.id === selectedUser.id)
   );
   const isNoteStatus = !!currentStatus.note || !!currentStatus.songUrl;
   const isVideo = currentStatus.mediaType === 'video';

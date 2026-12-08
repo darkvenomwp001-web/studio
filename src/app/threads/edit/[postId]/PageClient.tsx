@@ -12,8 +12,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { useToast } from '@/hooks/use-toast';
 import Header from '@/components/layout/Header';
 import BottomNavigationBar from '@/components/layout/BottomNavigationBar';
-
-const OWNER_HANDLES = ['arnv'];
+import { isAppOwner } from '@/lib/ownership';
 
 export default function EditThreadPostPage() {
   const params = useParams();
@@ -40,7 +39,7 @@ export default function EditThreadPostPage() {
         const postSnap = await getDoc(doc(db, 'feedPosts', postId));
         if (postSnap.exists()) {
           const postData = { id: postSnap.id, ...postSnap.data() } as ThreadPost;
-          const isOwner = Boolean(user && OWNER_HANDLES.includes(user.username));
+          const isOwner = isAppOwner(user);
           if (postData.author.id !== user?.id && !isOwner) {
             toast({
               title: 'Access Denied',

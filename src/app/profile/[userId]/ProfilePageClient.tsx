@@ -82,8 +82,7 @@ import { Carousel, CarouselContent, CarouselItem, CarouselPrevious, CarouselNext
 import { errorEmitter } from '@/firebase/error-emitter';
 import { FirestorePermissionError, type SecurityRuleContext } from '@/firebase/errors';
 import BottomNavigationBar from '@/components/layout/BottomNavigationBar';
-
-const OWNER_HANDLES = ['arnv'];
+import { isAppOwner as checkAppOwner, isOwnerHandleOrId } from '@/lib/ownership';
 
 function ShareToMootsDialog({ post, currentUser }: { post: ThreadPost, currentUser: AppUser | null }) {
     const [moots, setMoots] = useState<UserSummary[]>([]);
@@ -590,7 +589,7 @@ function UpdatesTab({ profileUser, isOwnProfile }: { profileUser: AppUser, isOwn
   const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState(false);
   const [isEditDialogOpen, setIsEditDialogOpen] = useState(false);
 
-  const isAppOwner = user && OWNER_HANDLES.includes(user.username);
+  const isAppOwner = checkAppOwner(user);
 
   useEffect(() => {
     setIsLoading(true);
@@ -729,7 +728,7 @@ function UpdatesTab({ profileUser, isOwnProfile }: { profileUser: AppUser, isOwn
                         <div className="flex-1 min-w-0">
                           <div className="flex items-center gap-2 truncate">
                               <Link href={`/profile/${post.author.id}`} className="font-bold text-sm hover:underline truncate">@{post.author.username}</Link>
-                              {OWNER_HANDLES.includes(post.author.username) && <VerifiedBadge className="h-3 w-3" />}
+                              {isOwnerHandleOrId(post.author.id, post.author.username) && <VerifiedBadge className="h-3 w-3" />}
                           </div>
                           <p className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground/60">
                             {post.timestamp?.toDate ? formatDistanceToNow(post.timestamp.toDate(), { addSuffix: true }) : 'now'}

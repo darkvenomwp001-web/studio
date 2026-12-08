@@ -12,7 +12,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { useToast } from '@/hooks/use-toast';
 import { Loader2, Send, PenSquare, Sparkles, BookOpen, X } from 'lucide-react';
 import type { Story, Chapter, ReadingListItem } from '@/types';
-import { addDoc, collection, serverTimestamp, doc, getDoc, query, where, getDocs, documentId } from 'firebase/firestore';
+import { addDoc, collection, serverTimestamp, doc, getDoc } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
 import { errorEmitter } from '@/firebase/error-emitter';
 import { FirestorePermissionError, type SecurityRuleContext } from '@/firebase/errors';
@@ -46,34 +46,46 @@ export default function ComposeLetterDialog() {
       return;
     }
 
+    let cancelled = false;
     const verifyStories = async () => {
       setIsVerifying(true);
-      // Null safety for reading list entries
-      const ids = readingList.filter(s => s && s.id).map(s => s.id);
-      const storiesRef = collection(db, 'stories');
-      
+      const ids = Array.from(
+        new Set(
+          readingList
+            .filter(s => s && s.id)
+            .map(s => String(s.id).trim())
+            .filter(Boolean)
+        )
+      );
+
       try {
         if (ids.length > 0) {
+          const settled = await Promise.allSettled(
+            ids.map(id => getDoc(doc(db, 'stories', id)))
+          );
+          if (cancelled) return;
+
           const verifiedIds = new Set<string>();
-          // Process in chunks of 30 (Firestore 'in' limit)
-          for (let i = 0; i < ids.length; i += 30) {
-            const chunk = ids.slice(i, i + 30);
-            const q = query(storiesRef, where(documentId(), 'in', chunk));
-            const snap = await getDocs(q);
-            snap.docs.forEach(d => verifiedIds.add(d.id));
-          }
-          setVerifiedReadingList(readingList.filter(s => s && verifiedIds.has(s.id)));
-        } else {
+          settled.forEach(res => {
+            if (res.status === 'fulfilled' && res.value.exists()) {
+              verifiedIds.add(res.value.id);
+            }
+          });
+          setVerifiedReadingList(readingList.filter(s => s && verifiedIds.has(String(s.id).trim())));
+        } else if (!cancelled) {
           setVerifiedReadingList([]);
         }
-      } catch (err) {
-        console.error("Mailbox verification error:", err);
+      } catch {
+        if (!cancelled) setVerifiedReadingList([]);
       } finally {
-        setIsVerifying(false);
+        if (!cancelled) setIsVerifying(false);
       }
     };
 
     verifyStories();
+    return () => {
+      cancelled = true;
+    };
   }, [isOpen, readingList]);
 
   useEffect(() => {
