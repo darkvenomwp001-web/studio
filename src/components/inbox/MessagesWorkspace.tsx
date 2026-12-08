@@ -558,7 +558,7 @@ export default function MessagesWorkspace() {
                   (id) => id !== currentUser.id && !conv?.mutedBy?.includes(id) && !conv?.ignoredBy?.includes(id)
                 );
                 if (recipients.length > 0) {
-                  sendRemotePush({
+                  void sendRemotePush({
                     recipientIds: recipients,
                     title: currentUser.displayName || `@${currentUser.username}`,
                     body:
@@ -566,7 +566,7 @@ export default function MessagesWorkspace() {
                         ? 'Sent a secret message'
                         : item.content?.slice(0, 120) || 'Sent an attachment',
                     url: `/notifications?conversationId=${cid}`,
-                    tag: `chat-${cid}`,
+                    tag: `chat-${cid}-${item.id || Date.now()}`,
                     icon: currentUser.avatarUrl,
                   });
                 }
@@ -918,12 +918,12 @@ export default function MessagesWorkspace() {
           !targetConv?.ignoredBy?.includes(id)
       );
       if (pushRecipients.length > 0) {
-        sendRemotePush({
+        await sendRemotePush({
           recipientIds: pushRecipients,
           title: currentUser.displayName || `@${currentUser.username}`,
           body: isVanishActive ? 'Sent a disappearing message' : summaryContent.slice(0, 140),
           url: `/notifications?conversationId=${targetId}`,
-          tag: `chat-${targetId}`,
+          tag: `chat-${targetId}-${Date.now()}`,
           icon: currentUser.avatarUrl,
         });
       }

@@ -110,8 +110,10 @@ export default function NotificationsSettingsPage() {
   };
 
   const handleEnableOrRefresh = async () => {
-    await refreshNotificationPermission();
-    const result = await enablePushNotifications();
+    const livePerm = await refreshNotificationPermission();
+    const result = await enablePushNotifications({
+      forceResubscribe: livePerm === 'granted',
+    });
     const cfg = await fetchPushServerConfig();
     setServerConfig(cfg);
     if (result && !result.ok && result.reason === 'ios_install_required') {

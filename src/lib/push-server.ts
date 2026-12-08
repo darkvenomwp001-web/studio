@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import * as webpush from 'web-push';
 import { getApps, initializeApp, cert, type App } from 'firebase-admin/app';
 import { getAuth as getAdminAuth } from 'firebase-admin/auth';
+import { getFirestore as getAdminFirestore } from 'firebase-admin/firestore';
 import { getMessaging as getAdminMessaging } from 'firebase-admin/messaging';
 import { doc, getDoc } from 'firebase/firestore';
 import firebaseServerApp, { db as serverDb } from '@/lib/firebase-server';
@@ -240,6 +241,7 @@ export async function dispatchPushToRecipients(input: DispatchPushInput): Promis
       : '/pwa-192x192.png';
 
   const subscriptions: PushSubscriptionRecord[] = [];
+  const endpointToUids = new Map<string, Set<string>>();
   const fcmTokens: string[] = [];
 
   await Promise.all(
@@ -255,6 +257,10 @@ export async function dispatchPushToRecipients(input: DispatchPushInput): Promis
           data.pushSubscriptions.forEach((sub: unknown) => {
             if (isValidPushSubscription(sub)) {
               subscriptions.push(sub);
+              if (!endpointToUids.has(sub.endpoint)) {
+                endpointToUids.set(sub.endpoint, new Set());
+              }
+              endpointToUids.get(sub.endpoint)!.add(uid);
             }
           });
         }
@@ -312,15 +318,54 @@ export async function dispatchPushToRecipients(input: DispatchPushInput): Promis
           failedCount++;
           const status = err?.statusCode;
           const bodyMsg = typeof err?.body === 'string' ? err.body.slice(0, 120) : '';
-          const reason = `${status || 'ERR'}: ${bodyMsg || err?.message || 'Push send failed'}`;
-          failureReasons.push(reason);
-          console.warn('Web Push sendNotification error:', reason);
-          if (status === 404 || status === 410) {
+          const isGone =
+            status === 404 ||
+            status === 410 ||
+            (vapidKeyPairValid && (status === 401 || status === 403));
+
+          if (isGone) {
             expiredEndpoints.push(sub.endpoint);
+            failureReasons.push(
+              status === 410 || status === 404
+                ? 'Device push subscription expired and needs re-registration.'
+                : `${status}: Subscription key mismatch; refreshing device registration fixes this.`
+            );
+          } else {
+            const reason = `${status || 'ERR'}: ${bodyMsg || err?.message || 'Push send failed'}`;
+            failureReasons.push(reason);
+            console.warn('Web Push unexpected delivery failure:', reason);
           }
         }
       })
     );
+  }
+
+  if (expiredEndpoints.length > 0) {
+    const adminApp = getAdminApp();
+    if (adminApp) {
+      const expiredSet = new Set(expiredEndpoints);
+      const affectedUids = new Set<string>();
+      for (const ep of expiredEndpoints) {
+        endpointToUids.get(ep)?.forEach((uid) => affectedUids.add(uid));
+      }
+      const adminDb = getAdminFirestore(adminApp);
+      await Promise.allSettled(
+        Array.from(affectedUids).map(async (uid) => {
+          const ref = adminDb.collection('users').doc(uid);
+          const snap = await ref.get();
+          if (!snap.exists) return;
+          const existing = Array.isArray(snap.data()?.pushSubscriptions)
+            ? snap.data()!.pushSubscriptions
+            : [];
+          const cleaned = existing.filter(
+            (s: any) => s && typeof s.endpoint === 'string' && !expiredSet.has(s.endpoint)
+          );
+          if (cleaned.length !== existing.length) {
+            await ref.update({ pushSubscriptions: cleaned });
+          }
+        })
+      );
+    }
   }
 
   if (fcmConfigured && fcmTokens.length > 0) {

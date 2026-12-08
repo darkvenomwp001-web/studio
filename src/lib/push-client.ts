@@ -54,6 +54,23 @@ function uint8ArraysEqual(a: Uint8Array, b: Uint8Array): boolean {
   return true;
 }
 
+function getOrCreatePushDeviceId(): string {
+  if (typeof window === 'undefined') return 'server';
+  const key = 'dvhideout_push_device_id';
+  try {
+    const existing = window.localStorage.getItem(key);
+    if (existing && existing.length >= 8) return existing;
+    const next =
+      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? crypto.randomUUID()
+        : `dev_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+    window.localStorage.setItem(key, next);
+    return next;
+  } catch {
+    return `dev_${navigator.userAgent.length}`;
+  }
+}
+
 export function isIOSDevice(): boolean {
   if (typeof window === 'undefined') return false;
   return (
@@ -327,13 +344,16 @@ export async function registerDeviceForPush(
 
       const desiredKey = urlBase64ToUint8Array(config.vapidPublicKey);
       let subscription = await reg.pushManager.getSubscription();
+      const removedEndpoints = new Set<string>();
 
       if (options?.forceResubscribe && subscription) {
+        removedEndpoints.add(subscription.endpoint);
         await subscription.unsubscribe().catch(() => {});
         subscription = null;
       } else if (subscription?.options?.applicationServerKey) {
         const existingKey = new Uint8Array(subscription.options.applicationServerKey);
         if (!uint8ArraysEqual(existingKey, desiredKey)) {
+          removedEndpoints.add(subscription.endpoint);
           await subscription.unsubscribe().catch(() => {});
           subscription = null;
         }
@@ -349,6 +369,7 @@ export async function registerDeviceForPush(
           if (err?.name === 'InvalidStateError') {
             const stale = await reg.pushManager.getSubscription();
             if (stale) {
+              removedEndpoints.add(stale.endpoint);
               await stale.unsubscribe().catch(() => {});
             }
             subscription = await reg.pushManager.subscribe({
@@ -363,12 +384,14 @@ export async function registerDeviceForPush(
 
       const jsonSub = subscription.toJSON();
       if (jsonSub.endpoint && jsonSub.keys?.p256dh && jsonSub.keys?.auth && db) {
+        const deviceId = getOrCreatePushDeviceId();
         const subRecord: PushSubscriptionRecord = {
           endpoint: jsonSub.endpoint,
           keys: {
             p256dh: jsonSub.keys.p256dh,
             auth: jsonSub.keys.auth,
           },
+          deviceId,
           userAgent: navigator.userAgent.slice(0, 180),
           createdAt: new Date().toISOString(),
         };
@@ -380,13 +403,34 @@ export async function registerDeviceForPush(
         )
           ? userSnap.data()!.pushSubscriptions
           : [];
-        const filtered = existingSubs.filter((s) => s.endpoint !== subRecord.endpoint);
-        const updatedSubs = [...filtered.slice(-9), subRecord];
+        const latestExisting = existingSubs[existingSubs.length - 1];
+        const hasSameDeviceStaleEntries = existingSubs.some(
+          (s) =>
+            removedEndpoints.has(s.endpoint) ||
+            (s.deviceId && s.deviceId === deviceId && s.endpoint !== subRecord.endpoint)
+        );
+        const isAlreadyLatestMatch =
+          !options?.forceResubscribe &&
+          !hasSameDeviceStaleEntries &&
+          latestExisting?.endpoint === subRecord.endpoint &&
+          latestExisting?.deviceId === deviceId &&
+          latestExisting?.keys?.p256dh === subRecord.keys.p256dh &&
+          latestExisting?.keys?.auth === subRecord.keys.auth;
 
-        if (userSnap.exists()) {
-          await updateDoc(userRef, { pushSubscriptions: updatedSubs });
-        } else {
-          await setDoc(userRef, { pushSubscriptions: updatedSubs }, { merge: true });
+        if (!isAlreadyLatestMatch) {
+          const filtered = existingSubs.filter(
+            (s) =>
+              s.endpoint !== subRecord.endpoint &&
+              !removedEndpoints.has(s.endpoint) &&
+              !(s.deviceId && s.deviceId === deviceId)
+          );
+          const updatedSubs = [...filtered.slice(-9), subRecord];
+
+          if (userSnap.exists()) {
+            await updateDoc(userRef, { pushSubscriptions: updatedSubs });
+          } else {
+            await setDoc(userRef, { pushSubscriptions: updatedSubs }, { merge: true });
+          }
         }
 
         const idToken = await auth?.currentUser?.getIdToken().catch(() => null);
@@ -509,25 +553,59 @@ export async function sendSelfTestPush(fallbackIcon?: string): Promise<{
   try {
     const currentUser = auth?.currentUser;
     const idToken = await currentUser?.getIdToken().catch(() => null);
-    if (idToken) {
-      const res = await fetch('/api/push/test', {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${idToken}`,
-        },
-      });
-      if (res.ok) {
-        const data = await res.json();
+    if (idToken && currentUser?.uid) {
+      const runServerTest = async () => {
+        const res = await fetch('/api/push/test', {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${idToken}`,
+          },
+        });
+        if (!res.ok) return null;
+        return await res.json();
+      };
+
+      let data = await runServerTest();
+      if (data) {
+        if (Array.isArray(data?.expiredEndpoints) && data.expiredEndpoints.length > 0) {
+          await pruneExpiredEndpoints(currentUser.uid, data.expiredEndpoints);
+        }
+
+        // Auto-heal: if server VAPID is valid and permission is granted, but no subscriptions
+        // succeeded (e.g. stale keypair or unlinked browser), force-resubscribe and retry once.
+        const needsAutoRecover =
+          (data?.sentCount || 0) === 0 &&
+          Boolean(data?.webPushConfigured) &&
+          Boolean(data?.vapidKeyPairValid) &&
+          typeof Notification !== 'undefined' &&
+          Notification.permission === 'granted' &&
+          ((data?.matchedSubscriptions || 0) === 0 || (data?.failedCount || 0) > 0);
+
+        if (needsAutoRecover) {
+          const reReg = await registerDeviceForPush(currentUser.uid, {
+            silent: true,
+            forceResubscribe: (data?.failedCount || 0) > 0,
+          }).catch(() => null);
+          if (reReg?.hasSubscription) {
+            const retriedData = await runServerTest();
+            if (retriedData) {
+              data = retriedData;
+              if (
+                Array.isArray(data?.expiredEndpoints) &&
+                data.expiredEndpoints.length > 0
+              ) {
+                await pruneExpiredEndpoints(currentUser.uid, data.expiredEndpoints);
+              }
+            }
+          }
+        }
+
         remoteSentCount = data?.sentCount || 0;
         failedCount = data?.failedCount || 0;
         matchedSubscriptions = data?.matchedSubscriptions || 0;
         webPushConfigured = Boolean(data?.webPushConfigured);
         vapidKeyPairValid = Boolean(data?.vapidKeyPairValid);
         failureReasons = Array.isArray(data?.failureReasons) ? data.failureReasons : [];
-
-        if (currentUser?.uid && Array.isArray(data?.expiredEndpoints) && data.expiredEndpoints.length > 0) {
-          await pruneExpiredEndpoints(currentUser.uid, data.expiredEndpoints);
-        }
       }
     }
   } catch {

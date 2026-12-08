@@ -91,12 +91,12 @@ export async function notifyFollowersOnPublish({
       await batch.commit();
     }
 
-    sendRemotePush({
+    await sendRemotePush({
       recipientIds: recipientDocs.map((d) => d.id),
       title: author.displayName || `@${author.username}`,
       body: message,
       url: link,
-      tag: `story-${storyId}`,
+      tag: `story-${storyId}-${Date.now()}`,
       icon: author.avatarUrl,
     });
 
@@ -181,12 +181,12 @@ export async function notifyMentionedUsers({
         .map((d) => d.id);
 
       if (mentionedIds.length > 0) {
-        sendRemotePush({
+        await sendRemotePush({
           recipientIds: mentionedIds,
           title: actor.displayName || `@${actor.username}`,
           body: `mentioned you ${contextLabel}.`,
           url: link,
-          tag: 'mention-alert',
+          tag: `mention-${Date.now()}`,
           icon: actor.avatarUrl,
         });
       }

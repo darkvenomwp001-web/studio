@@ -26,7 +26,7 @@ export async function addNotification(notificationData: Omit<NotificationType, '
       title: actorLabel,
       body: notificationData.message || 'You have a new notification.',
       url: notificationData.link || '/notifications',
-      tag: `notif-${notificationData.type || 'general'}`,
+      tag: `notif-${notificationData.type || 'general'}-${Date.now()}`,
       icon: notificationData.actor?.avatarUrl,
     }).catch(() => {});
   } catch (error) {

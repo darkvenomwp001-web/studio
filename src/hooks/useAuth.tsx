@@ -132,7 +132,7 @@ interface AuthContextType {
   markAllNotificationsAsRead: () => Promise<void>;
   deleteNotification: (notificationId: string) => Promise<void>;
   clearReadNotifications: () => Promise<void>;
-  enablePushNotifications: () => Promise<RegisterPushResult | void>;
+  enablePushNotifications: (options?: { forceResubscribe?: boolean }) => Promise<RegisterPushResult | void>;
   refreshNotificationPermission: () => Promise<NotificationPermission>;
   sendVerificationEmail: () => Promise<void>;
   reloadUser: () => Promise<void>;
@@ -810,7 +810,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, [user?.id, user?.isAnonymous]);
 
-  const enablePushNotifications = useCallback(async (): Promise<RegisterPushResult | void> => {
+  const enablePushNotifications = useCallback(async (options?: { forceResubscribe?: boolean }): Promise<RegisterPushResult | void> => {
     if (!user) {
       toast({
         title: 'Sign in required',
@@ -820,7 +820,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       return;
     }
 
-    const result = await registerDeviceForPush(user.id, { silent: false });
+    const result = await registerDeviceForPush(user.id, {
+      silent: false,
+      forceResubscribe: Boolean(options?.forceResubscribe),
+    });
     setNotificationPermission(result.permission);
 
     if (result.reason === 'embedded_iframe') {

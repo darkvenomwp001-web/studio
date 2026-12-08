@@ -117,16 +117,26 @@ self.addEventListener('message', (event) => {
 
   if (data.type === 'SHOW_NOTIFICATION' && data.payload) {
     const p = data.payload;
+    const opts = {
+      body: p.body || '',
+      icon: p.icon || '/pwa-192x192.png',
+      badge: '/badge-72x72.png',
+      tag: p.tag || `dvhideout-alert-${Date.now()}`,
+      renotify: true,
+      silent: false,
+      timestamp: Date.now(),
+      vibrate: [160, 60, 160],
+      data: { url: p.url || '/notifications' },
+    };
     event.waitUntil(
-      self.registration.showNotification(p.title || 'DVHIDEOUT', {
-        body: p.body || '',
-        icon: p.icon || '/pwa-192x192.png',
-        badge: '/badge-72x72.png',
-        tag: p.tag || 'dvhideout-alert',
-        renotify: true,
-        vibrate: [110, 50, 110],
-        data: { url: p.url || '/notifications' },
-      })
+      self.registration
+        .showNotification(p.title || 'DVHIDEOUT', opts)
+        .catch(() =>
+          self.registration.showNotification(p.title || 'DVHIDEOUT', {
+            ...opts,
+            icon: '/pwa-192x192.png',
+          })
+        )
     );
     return;
   }
@@ -146,6 +156,17 @@ self.addEventListener('message', (event) => {
   );
 });
 
+function urlBase64ToUint8Array(base64String) {
+  const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
+  const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
+  const rawData = atob(base64);
+  const outputArray = new Uint8Array(rawData.length);
+  for (let i = 0; i < rawData.length; ++i) {
+    outputArray[i] = rawData.charCodeAt(i);
+  }
+  return outputArray;
+}
+
 self.addEventListener('push', (event) => {
   let payload = {
     title: 'DVHIDEOUT',
@@ -153,7 +174,7 @@ self.addEventListener('push', (event) => {
     icon: '/pwa-192x192.png',
     badge: '/badge-72x72.png',
     url: '/notifications',
-    tag: 'dvhideout-push',
+    tag: `dvhideout-push-${Date.now()}`,
   };
 
   if (event.data) {
@@ -178,9 +199,11 @@ self.addEventListener('push', (event) => {
     body: payload.body,
     icon: payload.icon || '/pwa-192x192.png',
     badge: payload.badge || '/badge-72x72.png',
-    tag: payload.tag || 'dvhideout-push',
+    tag: payload.tag || `dvhideout-push-${Date.now()}`,
     renotify: true,
-    vibrate: [120, 60, 120],
+    silent: false,
+    timestamp: Date.now(),
+    vibrate: [180, 70, 180],
     data: {
       url: payload.url || '/notifications',
     },
@@ -188,11 +211,45 @@ self.addEventListener('push', (event) => {
 
   event.waitUntil(
     Promise.allSettled([
-      self.registration.showNotification(payload.title || 'DVHIDEOUT', options),
+      self.registration
+        .showNotification(payload.title || 'DVHIDEOUT', options)
+        .catch(() =>
+          self.registration.showNotification(payload.title || 'DVHIDEOUT', {
+            ...options,
+            icon: '/pwa-192x192.png',
+          })
+        ),
       typeof payload.badgeCount === 'number' && self.navigator?.setAppBadge
         ? self.navigator.setAppBadge(payload.badgeCount)
         : Promise.resolve(),
     ])
+  );
+});
+
+self.addEventListener('pushsubscriptionchange', (event) => {
+  event.waitUntil(
+    (async () => {
+      try {
+        let applicationServerKey = event.oldSubscription?.options?.applicationServerKey || null;
+        if (!applicationServerKey) {
+          const res = await fetch('/api/push/config', { cache: 'no-store' });
+          if (res.ok) {
+            const cfg = await res.json();
+            if (cfg?.vapidPublicKey && cfg?.vapidKeyPairValid !== false) {
+              applicationServerKey = urlBase64ToUint8Array(cfg.vapidPublicKey);
+            }
+          }
+        }
+        if (applicationServerKey) {
+          await self.registration.pushManager.subscribe({
+            userVisibleOnly: true,
+            applicationServerKey,
+          });
+        }
+      } catch {
+        // Client app re-syncs subscription on next open
+      }
+    })()
   );
 });
 

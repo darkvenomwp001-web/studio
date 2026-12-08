@@ -24,6 +24,7 @@ export interface PushSubscriptionRecord {
     p256dh: string;
     auth: string;
   };
+  deviceId?: string;
   userAgent?: string;
   createdAt?: string;
 }
