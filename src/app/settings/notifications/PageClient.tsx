@@ -18,12 +18,16 @@ import {
   Smartphone,
   ShieldAlert,
   RefreshCw,
+  ExternalLink,
+  Copy,
 } from 'lucide-react';
 import { Separator } from '@/components/ui/separator';
 import { useToast } from '@/hooks/use-toast';
 import { Input } from '@/components/ui/input';
 import {
   fetchPushServerConfig,
+  isEmbeddedFrame,
+  isInAppBrowser,
   sendSelfTestPush,
   type PushServerConfig,
 } from '@/lib/push-client';
@@ -35,6 +39,7 @@ export default function NotificationsSettingsPage() {
     user,
     loading,
     enablePushNotifications,
+    refreshNotificationPermission,
     notificationPermission,
     authLoading,
     fcmToken,
@@ -48,8 +53,18 @@ export default function NotificationsSettingsPage() {
   const [serverConfig, setServerConfig] = useState<PushServerConfig | null>(null);
   const [loadingConfig, setLoadingConfig] = useState(true);
   const [testingPush, setTestingPush] = useState(false);
+  const [embedded, setEmbedded] = useState(false);
+  const [inAppBrowser, setInAppBrowser] = useState(false);
+  const [directUrl, setDirectUrl] = useState('/settings/notifications');
 
   useEffect(() => {
+    setEmbedded(isEmbeddedFrame());
+    setInAppBrowser(isInAppBrowser());
+    if (typeof window !== 'undefined') {
+      setDirectUrl(window.location.href);
+    }
+    void refreshNotificationPermission();
+
     let active = true;
     fetchPushServerConfig()
       .then((cfg) => {
@@ -61,7 +76,7 @@ export default function NotificationsSettingsPage() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [refreshNotificationPermission]);
 
   if (loading || !user) {
     return (
@@ -78,6 +93,16 @@ export default function NotificationsSettingsPage() {
     }
   };
 
+  const copyDirectLink = () => {
+    if (typeof navigator !== 'undefined' && navigator.clipboard) {
+      navigator.clipboard.writeText(directUrl);
+      toast({
+        title: 'App link copied',
+        description: 'Paste it into Chrome or Safari on your phone to enable alerts.',
+      });
+    }
+  };
+
   const handleSettingChange = async (key: string, value: boolean) => {
     if (!user) return;
     const newSettings = { ...user.notificationSettings, [key]: value };
@@ -85,6 +110,7 @@ export default function NotificationsSettingsPage() {
   };
 
   const handleEnableOrRefresh = async () => {
+    await refreshNotificationPermission();
     const result = await enablePushNotifications();
     const cfg = await fetchPushServerConfig();
     setServerConfig(cfg);
@@ -98,10 +124,21 @@ export default function NotificationsSettingsPage() {
   };
 
   const handleSendTest = async () => {
-    if (notificationPermission === 'denied') {
+    const livePerm = await refreshNotificationPermission();
+    if (embedded && livePerm !== 'granted') {
       toast({
-        title: 'Notifications are blocked',
-        description: 'Allow notifications for this site in your phone or browser settings first.',
+        title: 'Open in your phone browser first',
+        description:
+          'Browsers block notifications inside preview windows. Tap Open in Phone Browser below.',
+      });
+      return;
+    }
+
+    if (livePerm === 'denied') {
+      toast({
+        title: 'Browser still reports blocked',
+        description:
+          'Tap the Tune/Lock icon next to the website address bar -> Permissions -> Notifications -> Allow, then retry.',
         variant: 'destructive',
       });
       return;
@@ -109,7 +146,7 @@ export default function NotificationsSettingsPage() {
 
     setTestingPush(true);
     try {
-      if (notificationPermission === 'default') {
+      if (livePerm === 'default') {
         await enablePushNotifications();
       }
 
@@ -134,7 +171,7 @@ export default function NotificationsSettingsPage() {
           description:
             isIOS && !isInstalled
               ? 'Add DVHIDEOUT to your iPhone Home Screen and grant notification permission first.'
-              : 'Ensure notification permission is allowed on this device.',
+              : 'Ensure notification permission is allowed on this site address.',
           variant: 'destructive',
         });
       }
@@ -146,9 +183,11 @@ export default function NotificationsSettingsPage() {
   const permissionLabel =
     notificationPermission === 'granted'
       ? 'Granted'
-      : notificationPermission === 'denied'
-        ? 'Blocked'
-        : 'Not enabled';
+      : embedded
+        ? 'Preview Frame'
+        : notificationPermission === 'denied'
+          ? 'Blocked'
+          : 'Not enabled';
 
   return (
     <div className="w-full min-w-0 max-w-2xl mx-auto space-y-6 sm:space-y-8 py-6 sm:py-8 px-3.5 sm:px-6 pb-28">
@@ -226,14 +265,63 @@ export default function NotificationsSettingsPage() {
             </div>
           </div>
 
-          {notificationPermission === 'denied' && (
-            <div className="rounded-xl border border-destructive/30 bg-destructive/10 p-3.5 text-xs sm:text-sm text-destructive">
-              Notifications are currently blocked by your browser or phone settings. Open Site Settings in
-              your browser address bar or phone app settings and set Notifications to Allow.
+          {embedded && notificationPermission !== 'granted' && (
+            <div className="rounded-xl border border-primary/30 bg-primary/10 p-3.5 sm:p-4 space-y-3 text-xs sm:text-sm">
+              <div className="space-y-1">
+                <p className="font-semibold text-foreground">
+                  Why it shows blocked here: Preview Frame Restriction
+                </p>
+                <p className="text-muted-foreground leading-relaxed">
+                  Even when phone and site notifications are allowed, browsers automatically block
+                  notification prompts inside embedded preview windows. Open DVHIDEOUT directly in
+                  Chrome or Safari on your phone to grant notifications and install it.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <Button asChild size="sm" className="min-h-[40px] rounded-xl gap-2">
+                  <a href={directUrl} target="_blank" rel="noopener noreferrer">
+                    <ExternalLink className="h-4 w-4" />
+                    <span>Open in Phone Browser</span>
+                  </a>
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={copyDirectLink}
+                  className="min-h-[40px] rounded-xl gap-2"
+                >
+                  <Copy className="h-4 w-4" />
+                  <span>Copy Link</span>
+                </Button>
+              </div>
             </div>
           )}
 
-          {isIOS && !isInstalled && (
+          {inAppBrowser && (
+            <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3.5 text-xs sm:text-sm space-y-1">
+              <p className="font-semibold text-foreground">In-app browser detected</p>
+              <p className="text-muted-foreground">
+                In-app browsers (Messenger, Instagram, Facebook, TikTok) block push alerts. Open this
+                page in Chrome or Safari instead.
+              </p>
+            </div>
+          )}
+
+          {!embedded && notificationPermission === 'denied' && (
+            <div className="rounded-xl border border-destructive/30 bg-destructive/10 p-3.5 text-xs sm:text-sm text-destructive space-y-1.5">
+              <p className="font-semibold">
+                This exact website address is currently set to Blocked in your browser
+              </p>
+              <p className="opacity-90 leading-relaxed">
+                Even if phone OS notifications are enabled, check Chrome/Safari permissions for this
+                exact site URL (tap the tune/lock icon in the address bar → Permissions → Notifications
+                → Allow), then tap Re-check &amp; Enable below.
+              </p>
+            </div>
+          )}
+
+          {isIOS && !isInstalled && !embedded && (
             <div className="rounded-xl border border-primary/25 bg-primary/5 p-3.5 space-y-2">
               <p className="text-xs sm:text-sm font-semibold text-foreground">
                 iPhone / iPad step required
@@ -268,10 +356,16 @@ export default function NotificationsSettingsPage() {
               >
                 {authLoading ? (
                   <Loader2 className="h-4 w-4 animate-spin" />
+                ) : notificationPermission === 'denied' ? (
+                  <RefreshCw className="h-4 w-4" />
                 ) : (
                   <BellRing className="h-4 w-4" />
                 )}
-                <span>Enable Phone Notifications</span>
+                <span>
+                  {notificationPermission === 'denied'
+                    ? 'Re-check & Enable Phone Notifications'
+                    : 'Enable Phone Notifications'}
+                </span>
               </Button>
             ) : (
               <Button

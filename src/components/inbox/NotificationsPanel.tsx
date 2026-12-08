@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useEffect } from 'react';
 import { useAuth } from '@/hooks/useAuth';
 import { useRouter } from 'next/navigation';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
@@ -11,6 +11,7 @@ import {
   BookOpenText,
   Check,
   CheckCheck,
+  ExternalLink,
   Heart,
   Mail,
   MailCheck,
@@ -31,6 +32,7 @@ import { cn } from '@/lib/utils';
 import { parseSafeDate } from './chatHelpers';
 import { usePWAInstall } from '@/hooks/usePWAInstall';
 import { PWAInstallButton } from '@/components/pwa/PWAInstallButton';
+import { isEmbeddedFrame } from '@/lib/push-client';
 
 type FilterCategory = 'all' | 'unread' | 'stories' | 'social' | 'letters';
 
@@ -42,6 +44,7 @@ export default function NotificationsPanel() {
     deleteNotification,
     clearReadNotifications,
     enablePushNotifications,
+    refreshNotificationPermission,
     notificationPermission,
     hasDevicePushSubscription,
   } = useAuth();
@@ -52,6 +55,16 @@ export default function NotificationsPanel() {
   const [searchTerm, setSearchTerm] = useState('');
   const [category, setCategory] = useState<FilterCategory>('all');
   const [isClearing, setIsClearing] = useState(false);
+  const [embedded, setEmbedded] = useState(false);
+  const [directUrl, setDirectUrl] = useState('/settings/notifications');
+
+  useEffect(() => {
+    setEmbedded(isEmbeddedFrame());
+    if (typeof window !== 'undefined') {
+      setDirectUrl(`${window.location.origin}/settings/notifications`);
+    }
+    void refreshNotificationPermission();
+  }, [refreshNotificationPermission]);
 
   const unreadCount = useMemo(
     () => notifications.filter((n) => !n.isRead).length,
@@ -286,38 +299,51 @@ export default function NotificationsPanel() {
               </div>
               <div className="min-w-0 flex-1">
                 <p className="text-xs font-semibold text-foreground">
-                  {isIOS && !isInstalled
-                    ? 'Install app for iPhone alerts'
-                    : notificationPermission === 'denied'
-                      ? 'Phone alerts blocked'
-                      : 'Get notifications on your phone'}
+                  {embedded && notificationPermission !== 'granted'
+                    ? 'Open in browser to enable phone alerts'
+                    : isIOS && !isInstalled
+                      ? 'Install app for iPhone alerts'
+                      : notificationPermission === 'denied'
+                        ? 'Allow alerts for this site address'
+                        : 'Get notifications on your phone'}
                 </p>
                 <p className="text-[11px] text-muted-foreground leading-snug">
-                  {isIOS && !isInstalled
-                    ? 'Tap Share -> Add to Home Screen, then enable lock-screen alerts.'
-                    : notificationPermission === 'denied'
-                      ? 'Unblock notifications in your browser or phone settings to receive live alerts.'
-                      : 'Receive real-time alerts for messages, chapters, mentions, and letters.'}
+                  {embedded && notificationPermission !== 'granted'
+                    ? 'Browsers block notifications inside embedded previews. Launch directly in Chrome or Safari.'
+                    : isIOS && !isInstalled
+                      ? 'Tap Share -> Add to Home Screen, then enable lock-screen alerts.'
+                      : notificationPermission === 'denied'
+                        ? 'Set Notifications to Allow in your address bar Site Settings, then tap Re-check.'
+                        : 'Receive real-time alerts for messages, chapters, mentions, and letters.'}
                 </p>
               </div>
             </div>
             <div className="flex flex-wrap items-center gap-2 shrink-0">
-              {isIOS && !isInstalled ? (
+              {embedded && notificationPermission !== 'granted' ? (
+                <Button asChild size="sm" className="min-h-[40px] rounded-xl px-4 text-xs font-semibold gap-1.5 shrink-0 whitespace-nowrap">
+                  <a href={directUrl} target="_blank" rel="noopener noreferrer">
+                    <ExternalLink className="h-3.5 w-3.5" />
+                    <span>Open Browser</span>
+                  </a>
+                </Button>
+              ) : isIOS && !isInstalled ? (
                 <PWAInstallButton compact />
               ) : (
                 <>
                   {canInstallNative && <PWAInstallButton compact />}
-                  {notificationPermission !== 'denied' && (
-                    <Button
-                      size="sm"
-                      onClick={() => {
-                        void enablePushNotifications();
-                      }}
-                      className="min-h-[40px] rounded-xl px-4 text-xs font-semibold shrink-0 whitespace-nowrap"
-                    >
-                      {notificationPermission === 'granted' ? 'Sync Device' : 'Enable'}
-                    </Button>
-                  )}
+                  <Button
+                    size="sm"
+                    onClick={() => {
+                      void enablePushNotifications();
+                    }}
+                    className="min-h-[40px] rounded-xl px-4 text-xs font-semibold shrink-0 whitespace-nowrap"
+                  >
+                    {notificationPermission === 'granted'
+                      ? 'Sync Device'
+                      : notificationPermission === 'denied'
+                        ? 'Re-check'
+                        : 'Enable'}
+                  </Button>
                 </>
               )}
               <Button

@@ -11,16 +11,23 @@ export interface PushServerConfig {
   vapidPublicKey: string | null;
 }
 
+export type RegisterPushReason =
+  | 'unsupported'
+  | 'insecure_context'
+  | 'embedded_iframe'
+  | 'in_app_browser'
+  | 'ios_install_required'
+  | 'permission_denied'
+  | 'permission_dismissed'
+  | 'subscribe_failed'
+  | 'no_server_vapid'
+  | 'subscribed';
+
 export interface RegisterPushResult {
   ok: boolean;
   permission: NotificationPermission;
-  reason?:
-    | 'unsupported'
-    | 'ios_install_required'
-    | 'permission_denied'
-    | 'permission_dismissed'
-    | 'no_server_vapid'
-    | 'subscribed';
+  reason?: RegisterPushReason;
+  errorMessage?: string;
   webPushConfigured?: boolean;
   hasSubscription?: boolean;
 }
@@ -36,9 +43,20 @@ function urlBase64ToUint8Array(base64String: string): Uint8Array {
   return outputArray;
 }
 
+function uint8ArraysEqual(a: Uint8Array, b: Uint8Array): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
+}
+
 export function isIOSDevice(): boolean {
   if (typeof window === 'undefined') return false;
-  return /iphone|ipad|ipod/.test(window.navigator.userAgent.toLowerCase());
+  return (
+    /iphone|ipad|ipod/.test(window.navigator.userAgent.toLowerCase()) ||
+    (window.navigator.platform === 'MacIntel' && window.navigator.maxTouchPoints > 1)
+  );
 }
 
 export function isStandalonePWA(): boolean {
@@ -47,6 +65,41 @@ export function isStandalonePWA(): boolean {
     window.matchMedia('(display-mode: standalone)').matches ||
     (window.navigator as unknown as { standalone?: boolean }).standalone === true
   );
+}
+
+export function isEmbeddedFrame(): boolean {
+  if (typeof window === 'undefined') return false;
+  try {
+    return window.self !== window.top;
+  } catch {
+    return true;
+  }
+}
+
+export function isInAppBrowser(): boolean {
+  if (typeof window === 'undefined') return false;
+  const ua = window.navigator.userAgent || '';
+  return /FBAN|FBAV|Instagram|Line\/|MicroMessenger|TikTok|Snapchat|; wv\)/i.test(ua);
+}
+
+export async function getEffectiveNotificationPermission(): Promise<NotificationPermission> {
+  if (typeof window === 'undefined' || !('Notification' in window)) {
+    return 'default';
+  }
+  let permission = Notification.permission;
+  if ('permissions' in navigator && typeof navigator.permissions?.query === 'function') {
+    try {
+      const status = await navigator.permissions.query({
+        name: 'notifications' as PermissionName,
+      });
+      if (status.state === 'granted') permission = 'granted';
+      else if (status.state === 'prompt' && permission === 'default') permission = 'default';
+      else if (status.state === 'denied') permission = 'denied';
+    } catch {
+      // Some browsers (including iOS Safari PWAs) reject permissions.query for 'notifications'
+    }
+  }
+  return permission;
 }
 
 export async function fetchPushServerConfig(): Promise<PushServerConfig> {
@@ -113,7 +166,34 @@ export async function registerDeviceForPush(
   userId: string,
   options?: { silent?: boolean }
 ): Promise<RegisterPushResult> {
-  if (typeof window === 'undefined' || !('Notification' in window)) {
+  if (typeof window === 'undefined') {
+    return { ok: false, permission: 'default', reason: 'unsupported' };
+  }
+
+  if (!window.isSecureContext) {
+    return { ok: false, permission: 'default', reason: 'insecure_context' };
+  }
+
+  if (isInAppBrowser() && !options?.silent) {
+    return {
+      ok: false,
+      permission: 'Notification' in window ? Notification.permission : 'denied',
+      reason: 'in_app_browser',
+    };
+  }
+
+  if (isEmbeddedFrame() && (!('Notification' in window) || Notification.permission !== 'granted')) {
+    return {
+      ok: false,
+      permission: 'Notification' in window ? Notification.permission : 'denied',
+      reason: 'embedded_iframe',
+    };
+  }
+
+  if (!('Notification' in window)) {
+    if (isIOSDevice() && !isStandalonePWA() && !options?.silent) {
+      return { ok: false, permission: 'default', reason: 'ios_install_required' };
+    }
     return { ok: false, permission: 'default', reason: 'unsupported' };
   }
 
@@ -125,15 +205,28 @@ export async function registerDeviceForPush(
     };
   }
 
-  let permission = Notification.permission;
-  if (!options?.silent || permission === 'default') {
-    if (options?.silent && permission !== 'granted') {
-      return { ok: false, permission, reason: 'permission_dismissed' };
+  let permission = await getEffectiveNotificationPermission();
+
+  if (!options?.silent) {
+    if (permission === 'default') {
+      permission = await Notification.requestPermission();
+    } else if (permission === 'denied') {
+      // Re-check directly in case browser/OS setting just changed; some browsers still return 'denied'
+      try {
+        const retried = await Notification.requestPermission();
+        if (retried) permission = retried;
+      } catch {
+        // ignore if requestPermission rejects in restricted contexts
+      }
     }
-    permission = await Notification.requestPermission();
+  } else if (permission !== 'granted') {
+    return { ok: false, permission, reason: 'permission_dismissed' };
   }
 
   if (permission === 'denied') {
+    if (isEmbeddedFrame()) {
+      return { ok: false, permission, reason: 'embedded_iframe' };
+    }
     return { ok: false, permission, reason: 'permission_denied' };
   }
   if (permission !== 'granted') {
@@ -142,6 +235,7 @@ export async function registerDeviceForPush(
 
   const config = await fetchPushServerConfig();
   let hasSubscription = false;
+  let subscribeError: string | undefined;
 
   // 1. Standard Web Push API (Android Chrome, iOS 16.4+ PWA, Desktop)
   if ('serviceWorker' in navigator && 'PushManager' in window && config.vapidPublicKey) {
@@ -151,13 +245,37 @@ export async function registerDeviceForPush(
         (await navigator.serviceWorker.register('/sw.js', { scope: '/' }));
       await navigator.serviceWorker.ready;
 
+      const desiredKey = urlBase64ToUint8Array(config.vapidPublicKey);
       let subscription = await reg.pushManager.getSubscription();
+
+      if (subscription?.options?.applicationServerKey) {
+        const existingKey = new Uint8Array(subscription.options.applicationServerKey);
+        if (!uint8ArraysEqual(existingKey, desiredKey)) {
+          await subscription.unsubscribe().catch(() => {});
+          subscription = null;
+        }
+      }
+
       if (!subscription) {
-        const keyBytes = urlBase64ToUint8Array(config.vapidPublicKey);
-        subscription = await reg.pushManager.subscribe({
-          userVisibleOnly: true,
-          applicationServerKey: keyBytes as BufferSource,
-        });
+        try {
+          subscription = await reg.pushManager.subscribe({
+            userVisibleOnly: true,
+            applicationServerKey: desiredKey as BufferSource,
+          });
+        } catch (err: any) {
+          if (err?.name === 'InvalidStateError') {
+            const stale = await reg.pushManager.getSubscription();
+            if (stale) {
+              await stale.unsubscribe().catch(() => {});
+            }
+            subscription = await reg.pushManager.subscribe({
+              userVisibleOnly: true,
+              applicationServerKey: desiredKey as BufferSource,
+            });
+          } else {
+            throw err;
+          }
+        }
       }
 
       const jsonSub = subscription.toJSON();
@@ -197,8 +315,8 @@ export async function registerDeviceForPush(
         }
         hasSubscription = true;
       }
-    } catch {
-      // Non-fatal; fallback to FCM or local SW alerts
+    } catch (err: any) {
+      subscribeError = err?.message || 'Push subscription failed on this device.';
     }
   }
 
@@ -219,6 +337,17 @@ export async function registerDeviceForPush(
     } catch {
       // ignore optional FCM errors
     }
+  }
+
+  if (!hasSubscription && subscribeError && config.webPushConfigured) {
+    return {
+      ok: true,
+      permission,
+      reason: 'subscribe_failed',
+      errorMessage: subscribeError,
+      webPushConfigured: config.webPushConfigured,
+      hasSubscription: false,
+    };
   }
 
   return {

@@ -47,6 +47,7 @@ import { useDynamicIsland } from '@/context/DynamicIslandContext';
 import { errorEmitter } from '@/firebase/error-emitter';
 import { FirestorePermissionError, type SecurityRuleContext } from '@/firebase/errors';
 import {
+  getEffectiveNotificationPermission,
   registerDeviceForPush,
   sendRemotePush,
   showServiceWorkerNotification,
@@ -91,6 +92,7 @@ interface AuthContextType {
   deleteNotification: (notificationId: string) => Promise<void>;
   clearReadNotifications: () => Promise<void>;
   enablePushNotifications: () => Promise<RegisterPushResult | void>;
+  refreshNotificationPermission: () => Promise<NotificationPermission>;
   sendVerificationEmail: () => Promise<void>;
   reloadUser: () => Promise<void>;
   signInWithGoogle: () => Promise<void>;
@@ -256,11 +258,55 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
   }, [showIsland]);
 
-  useEffect(() => {
-    if (typeof window !== 'undefined' && 'Notification' in window) {
-        setNotificationPermission(Notification.permission);
-    }
+  const refreshNotificationPermission = useCallback(async (): Promise<NotificationPermission> => {
+    const nextPerm = await getEffectiveNotificationPermission();
+    setNotificationPermission(nextPerm);
+    return nextPerm;
   }, []);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+
+    let permissionStatus: PermissionStatus | null = null;
+    const syncPermission = async () => {
+      const nextPerm = await getEffectiveNotificationPermission();
+      setNotificationPermission(nextPerm);
+      if (nextPerm === 'granted' && user?.id && !user.isAnonymous) {
+        registerDeviceForPush(user.id, { silent: true }).catch(() => {});
+      }
+    };
+
+    void syncPermission();
+
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        void syncPermission();
+      }
+    };
+
+    window.addEventListener('focus', syncPermission);
+    document.addEventListener('visibilitychange', handleVisibility);
+
+    if ('permissions' in navigator && typeof navigator.permissions?.query === 'function') {
+      navigator.permissions
+        .query({ name: 'notifications' as PermissionName })
+        .then((status) => {
+          permissionStatus = status;
+          status.onchange = () => {
+            void syncPermission();
+          };
+        })
+        .catch(() => {});
+    }
+
+    return () => {
+      window.removeEventListener('focus', syncPermission);
+      document.removeEventListener('visibilitychange', handleVisibility);
+      if (permissionStatus) {
+        permissionStatus.onchange = null;
+      }
+    };
+  }, [user?.id, user?.isAnonymous]);
 
   const userBlockedIdsRef = useRef<string[]>([]);
 
@@ -636,23 +682,68 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [user?.id, user?.isAnonymous]);
 
   const enablePushNotifications = useCallback(async (): Promise<RegisterPushResult | void> => {
-    if (!user) return;
+    if (!user) {
+      toast({
+        title: 'Sign in required',
+        description: 'Please sign in first to link this device for phone notifications.',
+        variant: 'destructive',
+      });
+      return;
+    }
+
     const result = await registerDeviceForPush(user.id, { silent: false });
     setNotificationPermission(result.permission);
+
+    if (result.reason === 'embedded_iframe') {
+      showIsland({
+        title: 'Open in Phone Browser',
+        description: 'Embedded previews block notifications. Open the app directly in Chrome or Safari.',
+        type: 'info',
+      });
+      return result;
+    }
+
+    if (result.reason === 'in_app_browser') {
+      showIsland({
+        title: 'Open in Chrome or Safari',
+        description: 'In-app browsers do not support phone push alerts. Open this link in your browser.',
+        type: 'info',
+      });
+      return result;
+    }
 
     if (result.reason === 'ios_install_required') {
       showIsland({
         title: 'Install App for iPhone Alerts',
-        description: 'Tap Share → Add to Home Screen in Safari to unlock phone notifications.',
+        description: 'Tap Share -> Add to Home Screen in Safari to unlock phone notifications.',
         type: 'info',
+      });
+      return result;
+    }
+
+    if (result.reason === 'insecure_context' || result.reason === 'unsupported') {
+      toast({
+        title: 'Unsupported browser context',
+        description: 'Notifications require HTTPS in Chrome, Safari (Home Screen app), Edge, or Firefox.',
+        variant: 'destructive',
       });
       return result;
     }
 
     if (result.reason === 'permission_denied') {
       toast({
-        title: 'Notifications blocked',
-        description: 'Allow notifications in your browser or phone Settings for this site.',
+        title: 'Notifications still blocked by browser',
+        description:
+          'Check Site Settings for this exact site address (not just the preview host) and set Notifications to Allow.',
+        variant: 'destructive',
+      });
+      return result;
+    }
+
+    if (result.reason === 'subscribe_failed') {
+      toast({
+        title: 'Device push registration failed',
+        description: result.errorMessage || 'Could not register push subscription on this device.',
         variant: 'destructive',
       });
       return result;
@@ -958,6 +1049,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     deleteNotification,
     clearReadNotifications,
     enablePushNotifications,
+    refreshNotificationPermission,
     sendVerificationEmail,
     reloadUser,
     signInWithGoogle,
@@ -980,7 +1072,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }), [
     user, loading, authLoading, notifications, unreadLettersCount, unreadConversationsCount, requiresPasswordSetup, 
     notificationPermission, fcmToken, hasDevicePushSubscription, savedAccounts, addNotification, markNotificationAsRead, 
-    markAllNotificationsAsRead, deleteNotification, clearReadNotifications, enablePushNotifications, sendVerificationEmail, 
+    markAllNotificationsAsRead, deleteNotification, clearReadNotifications, enablePushNotifications, refreshNotificationPermission, sendVerificationEmail, 
     reloadUser, signInWithGoogle, signUpWithEmailPassword, 
     signInWithEmailAndPassword, signOutFirebase, updateUserProfile, 
     updateUserEmailFirebase, updateUserPasswordFirebase, sendPasswordResetFirebase, 
