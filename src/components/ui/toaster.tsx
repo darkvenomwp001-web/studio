@@ -1,5 +1,6 @@
 "use client"
 
+import { useRouter } from "next/navigation"
 import { useToast } from "@/hooks/use-toast"
 import {
   Toast,
@@ -14,7 +15,8 @@ import { cn } from "@/lib/utils"
 import { Sparkles, Bell, CheckCircle2, AlertCircle } from "lucide-react"
 
 export function Toaster() {
-  const { toasts } = useToast()
+  const { toasts, dismiss } = useToast()
+  const router = useRouter()
   const activeToasts = toasts.slice(0, 1)
 
   return (
@@ -27,6 +29,8 @@ export function Toaster() {
         image,
         icon,
         islandType,
+        href,
+        className,
         ...props
       }) {
         const toastDuration = props.duration ?? 3600
@@ -89,7 +93,18 @@ export function Toaster() {
         }
 
         return (
-          <Toast key={id} {...props} duration={toastDuration}>
+          <Toast
+            key={id}
+            {...props}
+            duration={toastDuration}
+            className={cn(href ? "cursor-pointer" : "", className)}
+            onClick={() => {
+              if (href) {
+                dismiss(id)
+                router.push(href)
+              }
+            }}
+          >
             <div className="relative z-10 flex items-center gap-3 min-w-0 flex-1">
               {renderVisualNode()}
               <div className="flex flex-col min-w-0 flex-1 py-0.5 pr-1">
@@ -102,7 +117,12 @@ export function Toaster() {
               </div>
             </div>
 
-            <div className="relative z-10 flex items-center gap-1.5 shrink-0">
+            <div
+              className="relative z-10 flex items-center gap-1.5 shrink-0"
+              onClick={(e) => {
+                if (href) e.stopPropagation()
+              }}
+            >
               {action}
               <ToastClose />
             </div>

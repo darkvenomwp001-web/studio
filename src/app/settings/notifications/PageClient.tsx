@@ -168,12 +168,12 @@ export default function NotificationsSettingsPage() {
         });
       } else if (res.localShown) {
         toast({
-          title: 'Local device test shown',
+          title: 'Phone notification displayed',
           description: res.webPushConfigured
             ? res.vapidKeyPairValid
-              ? 'No active device subscription found yet for this account—tap Refresh Device Registration above.'
-              : 'VAPID_PUBLIC_KEY and VAPID_PRIVATE_KEY in Secrets do not match each other.'
-            : 'Shown via your browser service worker. Add VAPID keys in Secrets for closed-app delivery.',
+              ? 'Live phone bar & in-app alerts are working! Tap Refresh Device Registration to also link background delivery.'
+              : 'Live phone bar & in-app alerts are working! (Closed-app background push needs matching VAPID keys in Secrets.)'
+            : 'Live phone bar & in-app alerts are working! Add VAPID keys in Secrets if you also want closed-app push.',
         });
       } else {
         toast({
@@ -236,17 +236,22 @@ export default function NotificationsSettingsPage() {
           {/* Device & Server Status Grid */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="rounded-xl border border-border/60 bg-muted/30 p-3.5 space-y-1 min-w-0">
-              <p className="text-xs font-medium text-muted-foreground">Device Registration</p>
+              <p className="text-xs font-medium text-muted-foreground">Phone &amp; In-App Delivery</p>
               <div className="flex items-center gap-2 text-sm font-semibold">
                 {hasDevicePushSubscription ? (
                   <>
                     <CheckCircle2 className="h-4 w-4 text-emerald-500 shrink-0" />
                     <span>Subscribed on account</span>
                   </>
+                ) : notificationPermission === 'granted' ? (
+                  <>
+                    <CheckCircle2 className="h-4 w-4 text-emerald-500 shrink-0" />
+                    <span>Active (In-App &amp; Phone Bar)</span>
+                  </>
                 ) : (
                   <>
                     <BellRing className="h-4 w-4 text-amber-500 shrink-0" />
-                    <span>Not registered yet</span>
+                    <span>Not enabled yet</span>
                   </>
                 )}
               </div>

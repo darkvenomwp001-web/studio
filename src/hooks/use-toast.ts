@@ -22,6 +22,7 @@ type ToasterToast = ToastProps & {
   image?: string
   icon?: React.ReactNode
   islandType?: ToastVisualType
+  href?: string
 }
 
 const actionTypes = {

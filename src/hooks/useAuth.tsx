@@ -57,6 +57,47 @@ import {
 const USER_STORAGE_NAME = 'litverse_user_info';
 const OFFLINE_USER_STORAGE_NAME = 'litverse_offline_user';
 const SAVED_ACCOUNTS_STORAGE_NAME = 'litverse_saved_identities';
+const PHONE_PUSHED_PREFIX = 'dvhideout_phone_pushed_';
+
+function getPhonePushedSet(userId: string): Set<string> {
+  if (typeof window === 'undefined' || !userId) return new Set();
+  try {
+    const raw = localStorage.getItem(`${PHONE_PUSHED_PREFIX}${userId}`);
+    if (!raw) return new Set();
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? new Set(parsed.filter((x) => typeof x === 'string')) : new Set();
+  } catch {
+    return new Set();
+  }
+}
+
+function markPhonePushedIds(userId: string, ids: string[]): void {
+  if (typeof window === 'undefined' || !userId || ids.length === 0) return;
+  try {
+    const set = getPhonePushedSet(userId);
+    ids.forEach((id) => set.add(id));
+    const trimmed = Array.from(set).slice(-150);
+    localStorage.setItem(`${PHONE_PUSHED_PREFIX}${userId}`, JSON.stringify(trimmed));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+function isRecentNotificationTimestamp(ts: any, maxAgeMs = 15 * 60 * 1000): boolean {
+  if (!ts) return true;
+  let ms = 0;
+  if (typeof ts?.toMillis === 'function') {
+    ms = ts.toMillis();
+  } else if (typeof ts?.seconds === 'number') {
+    ms = ts.seconds * 1000;
+  } else if (ts instanceof Date) {
+    ms = ts.getTime();
+  } else if (typeof ts === 'string' || typeof ts === 'number') {
+    ms = new Date(ts).getTime();
+  }
+  if (!ms || Number.isNaN(ms)) return false;
+  return Date.now() - ms <= maxAgeMs;
+}
 
 interface AppUser extends AppUserType {
   email?: string;
@@ -455,22 +496,45 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         let initialNotifsLoaded = false;
         unsubscribeNotifs = onSnapshot(notifsQuery, (snapshot) => {
             const fetchedNotifs = snapshot.docs.map(docSnap => ({ id: docSnap.id, ...docSnap.data() } as NotificationType));
+            const pushedSet = getPhonePushedSet(firebaseUser.uid);
+
             if (!initialNotifsLoaded) {
               initialNotifsLoaded = true;
-              if (fetchedNotifs.length > 0) {
-                const latest = fetchedNotifs[0];
-                const cacheKey = `island_seen_${latest.id}`;
-                if (!latest.isRead && !sessionStorage.getItem(cacheKey)) {
+              const recentUnseen = fetchedNotifs
+                .filter((n) => !n.isRead && !pushedSet.has(n.id) && isRecentNotificationTimestamp(n.timestamp))
+                .slice(0, 3);
+
+              // Mark all fetched IDs as seen so old backlog never floods the phone later
+              markPhonePushedIds(
+                firebaseUser.uid,
+                fetchedNotifs.map((n) => n.id)
+              );
+
+              if (recentUnseen.length > 0) {
+                const newest = recentUnseen[0];
+                const cacheKey = `island_seen_${newest.id}`;
+                if (!sessionStorage.getItem(cacheKey)) {
                   showIsland({
-                    title: latest.actor?.displayName || latest.actor?.username || 'Alert',
-                    description: latest.message,
+                    title: newest.actor?.displayName || newest.actor?.username || 'Alert',
+                    description: newest.message,
                     type: 'notification',
-                    image: latest.actor?.avatarUrl
+                    image: newest.actor?.avatarUrl,
+                    href: newest.link || '/notifications',
                   });
                   sessionStorage.setItem(cacheKey, 'true');
                 }
+                recentUnseen.forEach((n) => {
+                  showServiceWorkerNotification({
+                    title: n.actor?.displayName || `@${n.actor?.username || 'DVHIDEOUT'}`,
+                    body: n.message,
+                    icon: n.actor?.avatarUrl || '/pwa-192x192.png',
+                    url: n.link || '/notifications',
+                    tag: `notif-${n.id}`,
+                  }).catch(() => {});
+                });
               }
             } else {
+              const newlyPushedIds: string[] = [];
               snapshot.docChanges().forEach((change) => {
                 if (change.type === 'added') {
                   const notif = { id: change.doc.id, ...change.doc.data() } as NotificationType;
@@ -480,21 +544,26 @@ export function AuthProvider({ children }: { children: ReactNode }) {
                       title: notif.actor?.displayName || notif.actor?.username || 'New Alert',
                       description: notif.message,
                       type: 'notification',
-                      image: notif.actor?.avatarUrl
+                      image: notif.actor?.avatarUrl,
+                      href: notif.link || '/notifications',
                     });
                     sessionStorage.setItem(cacheKey, 'true');
-                    if (typeof document !== 'undefined' && (document.hidden || !document.hasFocus())) {
-                      showServiceWorkerNotification({
-                        title: notif.actor?.displayName || `@${notif.actor?.username || 'DVHIDEOUT'}`,
-                        body: notif.message,
-                        icon: notif.actor?.avatarUrl || '/pwa-192x192.png',
-                        url: notif.link || '/notifications',
-                        tag: `notif-${notif.id}`,
-                      }).catch(() => {});
-                    }
+                  }
+                  if (!notif.isRead && !pushedSet.has(notif.id)) {
+                    newlyPushedIds.push(notif.id);
+                    showServiceWorkerNotification({
+                      title: notif.actor?.displayName || `@${notif.actor?.username || 'DVHIDEOUT'}`,
+                      body: notif.message,
+                      icon: notif.actor?.avatarUrl || '/pwa-192x192.png',
+                      url: notif.link || '/notifications',
+                      tag: `notif-${notif.id}`,
+                    }).catch(() => {});
                   }
                 }
               });
+              if (newlyPushedIds.length > 0) {
+                markPhonePushedIds(firebaseUser.uid, newlyPushedIds);
+              }
             }
             setNotifications(fetchedNotifs);
         }, async (error) => {
@@ -515,6 +584,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
         unsubscribeConvs = onSnapshot(convsQuery, (snapshot) => {
           const blocked = userBlockedIdsRef.current;
+          const pushedSet = getPhonePushedSet(firebaseUser.uid);
           const unread = snapshot.docs.filter(d => {
             const data = d.data() as Conversation;
             const isMuted = data.mutedBy?.includes(firebaseUser.uid);
@@ -535,13 +605,55 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
           if (!initialConvsLoaded) {
             initialConvsLoaded = true;
+            const initMsgKeys: string[] = [];
+            const recentUnreadConvs: Array<{ id: string; data: Conversation }> = [];
+
             snapshot.docs.forEach(d => {
               const data = d.data() as Conversation;
-              if (data.lastMessage?.id) {
-                lastSeenMessageIds.set(d.id, data.lastMessage.id);
+              const msgId = data.lastMessage?.id;
+              if (msgId) {
+                lastSeenMessageIds.set(d.id, msgId);
+                const msgPushKey = `msg_${msgId}`;
+                initMsgKeys.push(msgPushKey);
+                const senderId = data.lastMessage?.senderId;
+                const isMuted = data.mutedBy?.includes(firebaseUser.uid);
+                const isIgnored = data.ignoredBy?.includes(firebaseUser.uid);
+                const isArchived = data.archivedBy?.includes(firebaseUser.uid);
+                const isBlocked = senderId ? blocked.includes(senderId) : false;
+                if (
+                  senderId &&
+                  senderId !== firebaseUser.uid &&
+                  data.lastMessage?.isRead === false &&
+                  !isMuted &&
+                  !isIgnored &&
+                  !isArchived &&
+                  !isBlocked &&
+                  !pushedSet.has(msgPushKey) &&
+                  isRecentNotificationTimestamp(data.lastMessage?.timestamp)
+                ) {
+                  recentUnreadConvs.push({ id: d.id, data });
+                }
               }
             });
+
+            if (initMsgKeys.length > 0) {
+              markPhonePushedIds(firebaseUser.uid, initMsgKeys);
+            }
+
+            recentUnreadConvs.slice(0, 2).forEach(({ id: convId, data }) => {
+              const senderId = data.lastMessage!.senderId!;
+              const senderInfo = data.participantInfo?.[senderId];
+              const senderTitle = data.nicknames?.[senderId] || senderInfo?.displayName || `@${senderInfo?.username || 'message'}`;
+              showServiceWorkerNotification({
+                title: senderTitle,
+                body: data.lastMessage?.content || 'Sent an attachment',
+                icon: senderInfo?.avatarUrl || '/pwa-192x192.png',
+                url: `/notifications?conversationId=${convId}`,
+                tag: `chat-${convId}-${data.lastMessage?.id || 'msg'}`,
+              }).catch(() => {});
+            });
           } else {
+            const newlyPushedMsgs: string[] = [];
             snapshot.docChanges().forEach((change) => {
               if (change.type === 'added' || change.type === 'modified') {
                 const data = change.doc.data() as Conversation;
@@ -550,33 +662,41 @@ export function AuthProvider({ children }: { children: ReactNode }) {
                 const prevMsgId = lastSeenMessageIds.get(change.doc.id);
                 if (msgId && msgId !== prevMsgId) {
                   lastSeenMessageIds.set(change.doc.id, msgId);
+                  const msgPushKey = `msg_${msgId}`;
                   const isMuted = data.mutedBy?.includes(firebaseUser.uid);
                   const isIgnored = data.ignoredBy?.includes(firebaseUser.uid);
                   const isArchived = data.archivedBy?.includes(firebaseUser.uid);
                   const isBlocked = senderId ? blocked.includes(senderId) : false;
                   const onInboxScreen = typeof window !== 'undefined' && window.location.pathname.startsWith('/notifications');
-                  if (senderId && senderId !== firebaseUser.uid && data.lastMessage?.isRead === false && !isMuted && !isIgnored && !isArchived && !isBlocked && !onInboxScreen) {
+                  if (senderId && senderId !== firebaseUser.uid && data.lastMessage?.isRead === false && !isMuted && !isIgnored && !isArchived && !isBlocked) {
                     const senderInfo = data.participantInfo?.[senderId];
                     const senderTitle = data.nicknames?.[senderId] || senderInfo?.displayName || `@${senderInfo?.username || 'message'}`;
-                    showIsland({
-                      title: senderTitle,
-                      description: data.lastMessage.content || 'Sent an attachment',
-                      type: 'notification',
-                      image: senderInfo?.avatarUrl,
-                    });
-                    if (typeof document !== 'undefined' && document.hidden) {
+                    if (!onInboxScreen) {
+                      showIsland({
+                        title: senderTitle,
+                        description: data.lastMessage.content || 'Sent an attachment',
+                        type: 'notification',
+                        image: senderInfo?.avatarUrl,
+                        href: `/notifications?conversationId=${change.doc.id}`,
+                      });
+                    }
+                    if (!pushedSet.has(msgPushKey)) {
+                      newlyPushedMsgs.push(msgPushKey);
                       showServiceWorkerNotification({
                         title: senderTitle,
                         body: data.lastMessage.content || 'Sent an attachment',
                         icon: senderInfo?.avatarUrl || '/pwa-192x192.png',
                         url: `/notifications?conversationId=${change.doc.id}`,
-                        tag: `chat-${change.doc.id}`,
+                        tag: `chat-${change.doc.id}-${msgId}`,
                       }).catch(() => {});
                     }
                   }
                 }
               }
             });
+            if (newlyPushedMsgs.length > 0) {
+              markPhonePushedIds(firebaseUser.uid, newlyPushedMsgs);
+            }
           }
         }, () => {});
 
@@ -749,17 +869,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       return result;
     }
 
-    if (result.reason === 'invalid_vapid_pair') {
-      toast({
-        title: 'VAPID keys mismatch',
-        description:
-          result.errorMessage ||
-          'VAPID_PUBLIC_KEY and VAPID_PRIVATE_KEY in Secrets do not match each other.',
-        variant: 'destructive',
-      });
-      return result;
-    }
-
     if (result.reason === 'subscribe_failed') {
       toast({
         title: 'Device push registration failed',
@@ -770,11 +879,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
 
     if (result.ok) {
+      const description =
+        result.reason === 'invalid_vapid_pair'
+          ? 'In-app & active phone bar alerts are ON. Update matching VAPID keys in Secrets for closed-app delivery.'
+          : result.webPushConfigured
+            ? 'All app alerts will now appear on your phone.'
+            : 'In-app & active phone bar alerts are ON. Add VAPID keys to Secrets for closed-app delivery.';
+
       showIsland({
         title: 'Phone Notifications Enabled',
-        description: result.webPushConfigured
-          ? 'This device will now receive background alerts.'
-          : 'Device notifications enabled. Add VAPID keys to Secrets for closed-app delivery.',
+        description,
         type: 'success',
       });
       showServiceWorkerNotification({

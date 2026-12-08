@@ -138,18 +138,44 @@ export async function showServiceWorkerNotification(payload: {
   url?: string;
   tag?: string;
 }): Promise<boolean> {
-  if (typeof window === 'undefined' || !('Notification' in window)) return false;
-  if (Notification.permission !== 'granted') return false;
+  if (typeof window === 'undefined') return false;
 
   const safeIcon =
     payload.icon && !payload.icon.includes('placehold.co')
       ? payload.icon
       : '/pwa-192x192.png';
 
+  const capacitorLocal = (window as any).Capacitor?.Plugins?.LocalNotifications;
+  if ((window as any).Capacitor?.isNativePlatform?.() && capacitorLocal) {
+    try {
+      const perm = await capacitorLocal.checkPermissions?.();
+      if (perm?.display !== 'granted') {
+        await capacitorLocal.requestPermissions?.();
+      }
+      await capacitorLocal.schedule({
+        notifications: [
+          {
+            id: Math.floor(Date.now() % 2147483000),
+            title: payload.title || 'DVHIDEOUT',
+            body: payload.body || '',
+            extra: { url: payload.url || '/notifications' },
+          },
+        ],
+      });
+      return true;
+    } catch {
+      // Fallback to Web Notification / SW below
+    }
+  }
+
+  if (!('Notification' in window)) return false;
+  if (Notification.permission !== 'granted') return false;
+
   try {
     if ('serviceWorker' in navigator) {
       const reg =
         (await navigator.serviceWorker.getRegistration('/')) ||
+        (await navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(() => undefined)) ||
         (await navigator.serviceWorker.ready);
 
       if (reg && typeof reg.showNotification === 'function') {
@@ -162,6 +188,20 @@ export async function showServiceWorkerNotification(payload: {
           vibrate: [110, 50, 110],
           data: { url: payload.url || '/notifications' },
         } as NotificationOptions);
+        return true;
+      }
+
+      if (reg?.active) {
+        reg.active.postMessage({
+          type: 'SHOW_NOTIFICATION',
+          payload: {
+            title: payload.title || 'DVHIDEOUT',
+            body: payload.body || '',
+            icon: safeIcon,
+            url: payload.url || '/notifications',
+            tag: payload.tag || 'dvhideout-alert',
+          },
+        });
         return true;
       }
     }
@@ -270,23 +310,17 @@ export async function registerDeviceForPush(
   }
 
   const config = await fetchPushServerConfig();
-  if (config.webPushConfigured && config.vapidKeyPairValid === false) {
-    return {
-      ok: false,
-      permission,
-      reason: 'invalid_vapid_pair',
-      errorMessage:
-        'VAPID_PUBLIC_KEY and VAPID_PRIVATE_KEY in Secrets do not belong to the same key pair.',
-      webPushConfigured: config.webPushConfigured,
-      vapidKeyPairValid: false,
-    };
-  }
 
   let hasSubscription = false;
   let subscribeError: string | undefined;
 
   // 1. Standard Web Push API (Android Chrome, iOS 16.4+ PWA, Desktop)
-  if ('serviceWorker' in navigator && 'PushManager' in window && config.vapidPublicKey) {
+  if (
+    'serviceWorker' in navigator &&
+    'PushManager' in window &&
+    config.vapidPublicKey &&
+    config.vapidKeyPairValid !== false
+  ) {
     try {
       await navigator.serviceWorker.register('/sw.js', { scope: '/' });
       const reg = await navigator.serviceWorker.ready;
@@ -408,7 +442,12 @@ export async function registerDeviceForPush(
   return {
     ok: true,
     permission,
-    reason: config.webPushConfigured ? 'subscribed' : 'no_server_vapid',
+    reason:
+      config.webPushConfigured && config.vapidKeyPairValid === false
+        ? 'invalid_vapid_pair'
+        : config.webPushConfigured
+          ? 'subscribed'
+          : 'no_server_vapid',
     webPushConfigured: config.webPushConfigured,
     vapidKeyPairValid: config.vapidKeyPairValid,
     hasSubscription,

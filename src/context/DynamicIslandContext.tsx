@@ -12,6 +12,7 @@ export interface DynamicIslandMessage {
   icon?: React.ReactNode;
   type?: DynamicIslandType;
   image?: string;
+  href?: string;
 }
 
 interface DynamicIslandContextType {
@@ -33,6 +34,7 @@ export function DynamicIslandProvider({ children }: { children: ReactNode }) {
       image: message.image,
       icon: message.icon,
       islandType: message.type,
+      href: message.href,
       variant: message.type === 'error' ? 'destructive' : 'default',
       duration: 3600,
     });
