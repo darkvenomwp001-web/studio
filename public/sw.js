@@ -1,5 +1,5 @@
-const PAGES_CACHE = 'd4rkv3nom-pages-v2';
-const STATIC_CACHE = 'd4rkv3nom-static-v2';
+const PAGES_CACHE = 'd4rkv3nom-pages-v3';
+const STATIC_CACHE = 'd4rkv3nom-static-v3';
 const MEDIA_CACHE = 'd4rkv3nom-media-v2';
 
 const PRECACHE_URLS = ['/library'];
@@ -262,6 +262,17 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
+  // Never intercept Next.js dev/HMR/query-versioned runtime scripts (prevents ChunkLoadError in dev)
+  if (
+    url.pathname.startsWith('/_next/webpack') ||
+    url.pathname.includes('hot-update') ||
+    url.searchParams.has('v') ||
+    url.pathname === '/_next/static/chunks/webpack.js' ||
+    url.pathname === '/_next/static/chunks/app-pages-internals.js'
+  ) {
+    return;
+  }
+
   // Next.js static assets (JS/CSS/fonts/media): NetworkFirst with cache fallback so dev/updated bundles are never stale
   if (
     url.pathname.startsWith('/_next/static/') ||
@@ -270,11 +281,17 @@ self.addEventListener('fetch', (event) => {
     request.destination === 'style' ||
     request.destination === 'font'
   ) {
+    // Only cache production content-hashed or static font/asset URLs; let browser load unhashed dev chunks directly
+    const isHashedProductionAsset = /\.[0-9a-f]{8,}\./i.test(url.pathname) || request.destination === 'font';
+    if (!isHashedProductionAsset && url.pathname.startsWith('/_next/static/')) {
+      return;
+    }
+
     event.respondWith(
       caches.open(STATIC_CACHE).then(async (cache) => {
         try {
           const response = await fetch(request);
-          if (response && response.ok) {
+          if (response && response.ok && isHashedProductionAsset) {
             cache.put(request, response.clone()).catch(() => {});
           }
           return response;

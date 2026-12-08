@@ -77,8 +77,8 @@ function serializeForStorage<T>(value: T): T {
   return value;
 }
 
-const PAGES_CACHE_NAME = 'd4rkv3nom-pages-v2';
-const STATIC_CACHE_NAME = 'd4rkv3nom-static-v2';
+const PAGES_CACHE_NAME = 'd4rkv3nom-pages-v3';
+const STATIC_CACHE_NAME = 'd4rkv3nom-static-v3';
 
 let dbOpenPromise: Promise<IDBDatabase> | null = null;
 

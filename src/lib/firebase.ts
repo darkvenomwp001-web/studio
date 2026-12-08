@@ -3,11 +3,9 @@ import { getAuth } from 'firebase/auth';
 import {
   getFirestore,
   initializeFirestore,
-  persistentLocalCache,
-  persistentMultipleTabManager,
+  memoryLocalCache,
   clearIndexedDbPersistence,
-  doc,
-  getDocFromServer,
+  terminate,
   type Firestore,
 } from 'firebase/firestore';
 import { getStorage } from 'firebase/storage';
@@ -37,13 +35,7 @@ const createFirestoreInstance = (firebaseApp: FirebaseApp): Firestore => {
   try {
     return initializeFirestore(firebaseApp, {
       experimentalForceLongPolling: true,
-      ...(typeof window !== 'undefined'
-        ? {
-            localCache: persistentLocalCache({
-              tabManager: persistentMultipleTabManager(),
-            }),
-          }
-        : {}),
+      localCache: memoryLocalCache(),
     });
   } catch {
     // Already initialized (e.g., HMR or repeated module evaluation)
@@ -58,17 +50,11 @@ export const db = app ? createFirestoreInstance(app) : null;
 export const storage = app ? getStorage(app) : null;
 export const rtdb = app ? getDatabase(app) : null;
 
-// Non-blocking connection warm-up check in the browser
-if (db && typeof window !== 'undefined' && typeof navigator !== 'undefined' && navigator.onLine) {
-  getDocFromServer(doc(db, '_health', 'ping')).catch(() => {
-    // Expected when offline or when rules reject _health reads; proves transport reached backend
-  });
-}
-
 export const clearFirestoreCache = async () => {
   if (db && typeof window !== 'undefined') {
     try {
-      await clearIndexedDbPersistence(db);
+      await terminate(db).catch(() => {});
+      await clearIndexedDbPersistence(db).catch(() => {});
       return true;
     } catch (e) {
       console.error("Failed to clear Firestore persistence:", e);

@@ -16,6 +16,7 @@ import NativePermissionGuard from '@/components/layout/NativePermissionGuard';
 import OfflineOverlay from '@/components/layout/OfflineOverlay';
 import ServiceWorkerRegistrar from '@/components/layout/ServiceWorkerRegistrar';
 import AutoNightModeManager from '@/components/layout/AutoNightModeManager';
+import ChunkRecoveryGuard from '@/components/layout/ChunkRecoveryGuard';
 import { Loader2 } from 'lucide-react';
 
 export default function ClientRootProviders({
@@ -32,6 +33,7 @@ export default function ClientRootProviders({
     >
       <DynamicIslandProvider>
         <AuthProvider>
+          <ChunkRecoveryGuard />
           <ServiceWorkerRegistrar />
           <AutoNightModeManager />
           <AppearanceManager />
