@@ -22,12 +22,15 @@ import {
   UserPlus,
   X,
   BellRing,
+  Settings,
 } from 'lucide-react';
 import { formatDistanceToNow, isToday, isThisWeek } from 'date-fns';
 import type { NotificationType } from '@/types';
 import { useToast } from '@/hooks/use-toast';
 import { cn } from '@/lib/utils';
 import { parseSafeDate } from './chatHelpers';
+import { usePWAInstall } from '@/hooks/usePWAInstall';
+import { PWAInstallButton } from '@/components/pwa/PWAInstallButton';
 
 type FilterCategory = 'all' | 'unread' | 'stories' | 'social' | 'letters';
 
@@ -40,9 +43,11 @@ export default function NotificationsPanel() {
     clearReadNotifications,
     enablePushNotifications,
     notificationPermission,
+    hasDevicePushSubscription,
   } = useAuth();
   const router = useRouter();
   const { toast } = useToast();
+  const { isIOS, isInstalled, canInstallNative } = usePWAInstall();
 
   const [searchTerm, setSearchTerm] = useState('');
   const [category, setCategory] = useState<FilterCategory>('all');
@@ -273,26 +278,59 @@ export default function NotificationsPanel() {
           })}
         </div>
 
-        {notificationPermission === 'default' && (
-          <div className="flex flex-wrap sm:flex-nowrap items-center justify-between gap-3 rounded-2xl border border-primary/20 bg-primary/5 px-3.5 sm:px-4 py-3">
-            <div className="flex items-center gap-3 min-w-0">
+        {(notificationPermission !== 'granted' || !hasDevicePushSubscription || (isIOS && !isInstalled)) && (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-primary/20 bg-primary/5 px-3.5 sm:px-4 py-3 min-w-0">
+            <div className="flex items-center gap-3 min-w-0 flex-1">
               <div className="h-9 w-9 rounded-xl bg-primary/15 text-primary flex items-center justify-center shrink-0">
                 <BellRing className="h-4 w-4" />
               </div>
-              <div className="min-w-0">
-                <p className="text-xs font-semibold text-foreground">Enable browser alerts</p>
-                <p className="text-[11px] text-muted-foreground truncate">
-                  Get instant alerts for new chapters and direct messages.
+              <div className="min-w-0 flex-1">
+                <p className="text-xs font-semibold text-foreground">
+                  {isIOS && !isInstalled
+                    ? 'Install app for iPhone alerts'
+                    : notificationPermission === 'denied'
+                      ? 'Phone alerts blocked'
+                      : 'Get notifications on your phone'}
+                </p>
+                <p className="text-[11px] text-muted-foreground leading-snug">
+                  {isIOS && !isInstalled
+                    ? 'Tap Share -> Add to Home Screen, then enable lock-screen alerts.'
+                    : notificationPermission === 'denied'
+                      ? 'Unblock notifications in your browser or phone settings to receive live alerts.'
+                      : 'Receive real-time alerts for messages, chapters, mentions, and letters.'}
                 </p>
               </div>
             </div>
-            <Button
-              size="sm"
-              onClick={enablePushNotifications}
-              className="min-h-[40px] rounded-xl px-4 text-xs font-semibold shrink-0 whitespace-nowrap"
-            >
-              Enable
-            </Button>
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              {isIOS && !isInstalled ? (
+                <PWAInstallButton compact />
+              ) : (
+                <>
+                  {canInstallNative && <PWAInstallButton compact />}
+                  {notificationPermission !== 'denied' && (
+                    <Button
+                      size="sm"
+                      onClick={() => {
+                        void enablePushNotifications();
+                      }}
+                      className="min-h-[40px] rounded-xl px-4 text-xs font-semibold shrink-0 whitespace-nowrap"
+                    >
+                      {notificationPermission === 'granted' ? 'Sync Device' : 'Enable'}
+                    </Button>
+                  )}
+                </>
+              )}
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                aria-label="Notification settings"
+                onClick={() => router.push('/settings/notifications')}
+                className="h-10 w-10 rounded-xl shrink-0"
+              >
+                <Settings className="h-4 w-4" />
+              </Button>
+            </div>
           </div>
         )}
       </div>

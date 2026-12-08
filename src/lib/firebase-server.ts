@@ -27,3 +27,4 @@ const getServerFirestore = (firebaseApp: FirebaseApp): Firestore => {
 
 export const db = getServerFirestore(app);
 export const rtdb = getDatabase(app);
+export default app;

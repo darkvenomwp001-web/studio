@@ -34,7 +34,7 @@ export function DynamicIslandProvider({ children }: { children: ReactNode }) {
       icon: message.icon,
       islandType: message.type,
       variant: message.type === 'error' ? 'destructive' : 'default',
-      duration: 3800,
+      duration: 3600,
     });
   }, []);
 

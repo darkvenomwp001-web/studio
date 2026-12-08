@@ -309,6 +309,13 @@ export default function CreateStatusPage() {
                 if (selectedSong.previewUrl) {
                   statusData.songUrl = selectedSong.previewUrl;
                 }
+                statusData.songMeta = {
+                  id: selectedSong.id,
+                  title: selectedSong.title,
+                  artist: selectedSong.artist,
+                  cover: selectedSong.cover,
+                  previewUrl: selectedSong.previewUrl || null,
+                };
             }
 
             await addDoc(collection(db, 'statusUpdates'), statusData);
@@ -891,17 +898,17 @@ export default function CreateStatusPage() {
                         </div>
                         <Button variant="ghost" size="icon" className="text-white h-10 w-10 bg-white/10 rounded-full" onClick={() => setIsMusicToolActive(false)}><X className="h-5 w-5"/></Button>
                     </div>
-                    <SongSearch onSongSelect={(song) => { setSelectedSong(song); setIsMusicToolActive(false); }} />
+                    <SongSearch theme="dark" onSongSelect={(song) => { setSelectedSong(song); setIsMusicToolActive(false); }} />
                     {selectedSong && (
                         <div className="mt-6 p-4 bg-white/5 rounded-2xl border border-white/10 flex items-center gap-3 animate-in zoom-in-95">
-                            <Avatar className="h-12 w-12 rounded-xl">
+                            <Avatar className="h-12 w-12 rounded-full">
                                 <AvatarImage src={selectedSong.cover} />
                             </Avatar>
-                            <div className="flex-1">
-                                <p className="font-bold text-white text-sm">{selectedSong.title}</p>
-                                <p className="text-[10px] text-white/50">{selectedSong.artist}</p>
+                            <div className="flex-1 min-w-0">
+                                <p className="font-bold text-white text-sm truncate">{selectedSong.title}</p>
+                                <p className="text-xs text-white/60 truncate">{selectedSong.artist}</p>
                             </div>
-                            <Button variant="ghost" size="icon" className="text-white/40 h-8 w-8" onClick={() => setSelectedSong(null)}><X className="h-4 w-4"/></Button>
+                            <Button variant="ghost" size="icon" className="text-white/40 h-8 w-8 rounded-full" onClick={() => setSelectedSong(null)}><X className="h-4 w-4"/></Button>
                         </div>
                     )}
                 </div>

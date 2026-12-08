@@ -11,7 +11,7 @@ import {
 } from '@/lib/offline-db';
 
 export default function ServiceWorkerRegistrar() {
-  const { user } = useAuth();
+  const { user, notifications, unreadConversationsCount, unreadLettersCount } = useAuth();
   const isOnline = useOnlineStatus();
 
   useEffect(() => {
@@ -22,6 +22,26 @@ export default function ServiceWorkerRegistrar() {
         const reg = await navigator.serviceWorker.register('/sw.js', { scope: '/' });
         reg.update().catch(() => {});
         await navigator.serviceWorker.ready;
+
+        // Also register FCM worker on its isolated scope when FCM VAPID key is present
+        if (process.env.NEXT_PUBLIC_FIREBASE_VAPID_KEY) {
+          const params = new URLSearchParams({
+            apiKey: process.env.NEXT_PUBLIC_FIREBASE_API_KEY || '',
+            authDomain: process.env.NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN || '',
+            projectId: process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID || '',
+            storageBucket: process.env.NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET || '',
+            messagingSenderId: process.env.NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID || '183243030955',
+            appId: process.env.NEXT_PUBLIC_FIREBASE_APP_ID || '',
+          });
+          if (params.get('apiKey')) {
+            navigator.serviceWorker
+              .register(`/firebase-messaging-sw.js?${params.toString()}`, {
+                scope: '/firebase-cloud-messaging-push-scope',
+              })
+              .catch(() => {});
+          }
+        }
+
         // Proactively warm /library in cache if online
         if (navigator.onLine && 'caches' in window) {
           const res = await fetch('/library', { credentials: 'same-origin' });
@@ -41,6 +61,22 @@ export default function ServiceWorkerRegistrar() {
       window.addEventListener('load', registerSW, { once: true });
     }
   }, []);
+
+  // Keep phone home-screen app icon badge synced with unread notifications + DMs + letters
+  useEffect(() => {
+    if (typeof navigator === 'undefined') return;
+    const unreadAlerts = notifications.filter((n) => !n.isRead).length;
+    const totalUnread = unreadAlerts + unreadConversationsCount + unreadLettersCount;
+    const nav = navigator as Navigator & {
+      setAppBadge?: (count?: number) => Promise<void>;
+      clearAppBadge?: () => Promise<void>;
+    };
+    if (totalUnread > 0 && typeof nav.setAppBadge === 'function') {
+      nav.setAppBadge(totalUnread).catch(() => {});
+    } else if (totalUnread === 0 && typeof nav.clearAppBadge === 'function') {
+      nav.clearAppBadge().catch(() => {});
+    }
+  }, [notifications, unreadConversationsCount, unreadLettersCount]);
 
   // Background Service Worker prefetching of the next chapter for stories in the user's library
   useEffect(() => {

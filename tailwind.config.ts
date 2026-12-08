@@ -130,6 +130,35 @@ export default {
           '50%': { opacity: '0' },
           '100%': { opacity: '1' },
         },
+        'capsule-in': {
+          '0%': {
+            opacity: '0',
+            transform: 'translate3d(0, -26px, 0) scale(0.84)',
+            filter: 'blur(6px)',
+          },
+          '65%': {
+            opacity: '1',
+            transform: 'translate3d(0, 3px, 0) scale(1.015)',
+            filter: 'blur(0px)',
+          },
+          '100%': {
+            opacity: '1',
+            transform: 'translate3d(0, 0, 0) scale(1)',
+            filter: 'blur(0px)',
+          },
+        },
+        'capsule-out': {
+          '0%': {
+            opacity: '1',
+            transform: 'translate3d(0, 0, 0) scale(1)',
+            filter: 'blur(0px)',
+          },
+          '100%': {
+            opacity: '0',
+            transform: 'translate3d(0, -26px, 0) scale(0.84)',
+            filter: 'blur(6px)',
+          },
+        },
         'capsule-shrink': {
           '0%': { transform: 'scaleX(1)' },
           '100%': { transform: 'scaleX(0)' },
@@ -144,7 +173,9 @@ export default {
         'splash-fade-out': 'splash-fade-out 2s ease-in-out forwards',
         'splash-logo-pulse': 'splash-logo-pulse 2s cubic-bezier(0.5, 0, 0.1, 1) forwards',
         'splash-text-fade-in': 'splash-text-fade-in 2s ease-in-out forwards',
-        'capsule-shrink': 'capsule-shrink 3.8s linear forwards',
+        'capsule-in': 'capsule-in 0.42s cubic-bezier(0.22, 1, 0.36, 1) both',
+        'capsule-out': 'capsule-out 0.3s cubic-bezier(0.4, 0, 0.2, 1) forwards',
+        'capsule-shrink': 'capsule-shrink 3.6s linear forwards',
       },
     },
   },

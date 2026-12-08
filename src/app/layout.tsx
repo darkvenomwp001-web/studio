@@ -8,6 +8,7 @@ const inter = Inter({ subsets: ['latin'], variable: '--font-inter' });
 const spaceGrotesk = Space_Grotesk({ subsets: ['latin'], variable: '--font-space-grotesk' });
 
 export const viewport: Viewport = {
+  themeColor: '#090d16',
   width: 'device-width',
   initialScale: 1,
   viewportFit: 'cover',
@@ -16,6 +17,19 @@ export const viewport: Viewport = {
 export const metadata: Metadata = {
   title: 'D4RKV3NOM',
   description: 'A community reading and writing platform with AI assistance, real-time messaging, stories, and custom themes.',
+  manifest: '/manifest.webmanifest',
+  appleWebApp: {
+    capable: true,
+    statusBarStyle: 'black-translucent',
+    title: 'DVHIDEOUT',
+  },
+  icons: {
+    icon: [
+      { url: '/icon.svg', type: 'image/svg+xml' },
+      { url: '/pwa-192x192.png', sizes: '192x192', type: 'image/png' },
+    ],
+    apple: '/apple-touch-icon.png',
+  },
   openGraph: {
     title: 'D4RKV3NOM',
     description: 'A community reading and writing platform with AI assistance, real-time messaging, stories, and custom themes.',

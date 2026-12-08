@@ -3,8 +3,10 @@
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/hooks/useAuth';
 import { Card, CardContent } from '@/components/ui/card';
-import { Loader2, ChevronRight, UserCog, KeyRound, Sparkles, Bell, MessageCircle, Settings, Palette, Users, FileText, ShieldCheck, Info } from 'lucide-react';
+import { Loader2, ChevronRight, UserCog, KeyRound, Sparkles, Bell, MessageCircle, Settings, Palette, Users, FileText, ShieldCheck, Info, Smartphone } from 'lucide-react';
 import Link from 'next/link';
+import { PWAInstallButton } from '@/components/pwa/PWAInstallButton';
+import { usePWAInstall } from '@/hooks/usePWAInstall';
 
 interface SettingsLinkProps {
   href: string;
@@ -32,6 +34,7 @@ const SettingsLink: React.FC<SettingsLinkProps> = ({ href, icon: Icon, title, de
 export default function SettingsHubPage() {
   const { user, loading } = useAuth();
   const router = useRouter();
+  const { isInstalled, isIOS, canInstallNative } = usePWAInstall();
   
   if (loading && !user) {
     return (
@@ -47,13 +50,32 @@ export default function SettingsHubPage() {
   }
 
   return (
-    <div className="max-w-3xl mx-auto space-y-10 py-8">
+    <div className="max-w-3xl mx-auto space-y-8 sm:space-y-10 py-6 sm:py-8 px-3.5 sm:px-6 pb-28">
       <header className="text-center">
-        <h1 className="text-4xl font-headline font-bold text-primary mb-2 flex items-center justify-center gap-3">
-          <Settings className="h-10 w-10" /> Settings
+        <h1 className="text-3xl sm:text-4xl font-headline font-bold text-primary mb-2 flex items-center justify-center gap-3">
+          <Settings className="h-8 w-8 sm:h-10 sm:w-10" /> Settings
         </h1>
-        <p className="text-muted-foreground">Manage your account, content, and preferences.</p>
+        <p className="text-sm sm:text-base text-muted-foreground">Manage your account, content, and preferences.</p>
       </header>
+
+      {!isInstalled && (canInstallNative || isIOS) && (
+        <Card className="border-primary/25 bg-primary/5">
+          <CardContent className="p-4 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="p-2.5 rounded-xl bg-primary/15 text-primary shrink-0">
+                <Smartphone className="h-5 w-5" />
+              </div>
+              <div className="min-w-0">
+                <h2 className="text-sm font-semibold">Install DVHIDEOUT on your phone</h2>
+                <p className="text-xs text-muted-foreground">
+                  Get app-style navigation and lock-screen push notifications.
+                </p>
+              </div>
+            </div>
+            <PWAInstallButton compact />
+          </CardContent>
+        </Card>
+      )}
 
       <div className="space-y-8">
         {/* Account Section */}
@@ -82,7 +104,7 @@ export default function SettingsHubPage() {
             <h2 className="text-lg font-headline font-semibold mb-2 px-4">Preferences</h2>
             <Card>
                  <CardContent className="p-2">
-                    <SettingsLink href="/settings/notifications" icon={Bell} title="Notifications" description="Choose how you're notified." />
+                    <SettingsLink href="/settings/notifications" icon={Bell} title="Notifications" description="Manage phone push alerts and email updates." />
                     <SettingsLink href="/settings/messaging" icon={MessageCircle} title="Messaging" description="Control who can message you." />
                     <SettingsLink href="/settings/close-friends" icon={Users} title="Close Friends" description="Manage your list for private statuses." />
                      <SettingsLink href="/settings/appearance" icon={Palette} title="Appearance" description="Customize the look and feel." />

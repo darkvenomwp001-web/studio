@@ -15,10 +15,11 @@ import { Sparkles, Bell, CheckCircle2, AlertCircle } from "lucide-react"
 
 export function Toaster() {
   const { toasts } = useToast()
+  const activeToasts = toasts.slice(0, 1)
 
   return (
-    <ToastProvider duration={3800} swipeDirection="up">
-      {toasts.map(function ({
+    <ToastProvider duration={3600} swipeDirection="up">
+      {activeToasts.map(function ({
         id,
         title,
         description,
@@ -28,6 +29,7 @@ export function Toaster() {
         islandType,
         ...props
       }) {
+        const toastDuration = props.duration ?? 3600
         const isError = props.variant === "destructive" || islandType === "error"
         const isSuccess = islandType === "success"
         const isNotification = islandType === "notification"
@@ -41,12 +43,12 @@ export function Toaster() {
               : "bg-primary/15 text-primary border-primary/25 dark:bg-primary/20 dark:border-primary/35"
 
         const railToneClass = isError
-          ? "bg-red-500/60 dark:bg-red-400/60"
+          ? "bg-red-500/65 dark:bg-red-400/65"
           : isSuccess
-            ? "bg-emerald-500/60 dark:bg-emerald-400/60"
+            ? "bg-emerald-500/65 dark:bg-emerald-400/65"
             : isNotification
-              ? "bg-sky-500/60 dark:bg-sky-400/60"
-              : "bg-primary/50 dark:bg-primary/60"
+              ? "bg-sky-500/65 dark:bg-sky-400/65"
+              : "bg-primary/55 dark:bg-primary/65"
 
         const renderVisualNode = () => {
           if (image) {
@@ -87,7 +89,7 @@ export function Toaster() {
         }
 
         return (
-          <Toast key={id} {...props}>
+          <Toast key={id} {...props} duration={toastDuration}>
             <div className="relative z-10 flex items-center gap-3 min-w-0 flex-1">
               {renderVisualNode()}
               <div className="flex flex-col min-w-0 flex-1 py-0.5 pr-1">
@@ -105,13 +107,17 @@ export function Toaster() {
               <ToastClose />
             </div>
 
-            <span
-              aria-hidden="true"
-              className={cn(
-                "pointer-events-none absolute inset-x-5 bottom-0 h-[2px] origin-left rounded-full opacity-70 motion-safe:animate-capsule-shrink",
-                railToneClass
-              )}
-            />
+            {props.open !== false && (
+              <span
+                key={`rail-${id}`}
+                aria-hidden="true"
+                style={{ animationDuration: `${toastDuration}ms` }}
+                className={cn(
+                  "pointer-events-none absolute inset-x-5 bottom-0 h-[2px] origin-left rounded-full opacity-75 motion-safe:animate-capsule-shrink group-hover:[animation-play-state:paused]",
+                  railToneClass
+                )}
+              />
+            )}
           </Toast>
         )
       })}

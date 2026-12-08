@@ -46,6 +46,12 @@ import { useToast } from '@/hooks/use-toast';
 import { useDynamicIsland } from '@/context/DynamicIslandContext';
 import { errorEmitter } from '@/firebase/error-emitter';
 import { FirestorePermissionError, type SecurityRuleContext } from '@/firebase/errors';
+import {
+  registerDeviceForPush,
+  sendRemotePush,
+  showServiceWorkerNotification,
+  type RegisterPushResult,
+} from '@/lib/push-client';
 
 const USER_STORAGE_NAME = 'litverse_user_info';
 const OFFLINE_USER_STORAGE_NAME = 'litverse_offline_user';
@@ -77,13 +83,14 @@ interface AuthContextType {
   requiresPasswordSetup: boolean;
   notificationPermission: NotificationPermission;
   fcmToken: string | null;
+  hasDevicePushSubscription: boolean;
   savedAccounts: SavedIdentity[];
   addNotification: (notificationData: Omit<NotificationType, 'id' | 'timestamp' | 'isRead'>) => Promise<void>;
   markNotificationAsRead: (notificationId: string) => Promise<void>;
   markAllNotificationsAsRead: () => Promise<void>;
   deleteNotification: (notificationId: string) => Promise<void>;
   clearReadNotifications: () => Promise<void>;
-  enablePushNotifications: () => Promise<void>;
+  enablePushNotifications: () => Promise<RegisterPushResult | void>;
   sendVerificationEmail: () => Promise<void>;
   reloadUser: () => Promise<void>;
   signInWithGoogle: () => Promise<void>;
@@ -324,6 +331,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
               closeFriendIds: firestoreUserData.closeFriendIds || [],
               blockedUserIds: firestoreUserData.blockedUserIds || [],
               fcmTokens: firestoreUserData.fcmTokens || [],
+              pushSubscriptions: firestoreUserData.pushSubscriptions || [],
               readingList: Array.from(
                 new Map(
                   (firestoreUserData.readingList || [])
@@ -429,13 +437,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
                       image: notif.actor?.avatarUrl
                     });
                     sessionStorage.setItem(cacheKey, 'true');
-                    if (typeof window !== 'undefined' && typeof document !== 'undefined' && document.hidden && 'Notification' in window && Notification.permission === 'granted') {
-                      try {
-                        new Notification(notif.actor?.displayName || `@${notif.actor?.username || 'DVHIDEOUT'}`, {
-                          body: notif.message,
-                          icon: notif.actor?.avatarUrl || '/icon-192x192.png'
-                        });
-                      } catch {}
+                    if (typeof document !== 'undefined' && document.hidden) {
+                      showServiceWorkerNotification({
+                        title: notif.actor?.displayName || `@${notif.actor?.username || 'DVHIDEOUT'}`,
+                        body: notif.message,
+                        icon: notif.actor?.avatarUrl || '/pwa-192x192.png',
+                        url: notif.link || '/notifications',
+                        tag: `notif-${notif.id}`,
+                      }).catch(() => {});
                     }
                   }
                 }
@@ -509,13 +518,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
                       type: 'notification',
                       image: senderInfo?.avatarUrl,
                     });
-                    if (typeof window !== 'undefined' && typeof document !== 'undefined' && document.hidden && 'Notification' in window && Notification.permission === 'granted') {
-                      try {
-                        new Notification(senderTitle, {
-                          body: data.lastMessage.content || 'Sent an attachment',
-                          icon: senderInfo?.avatarUrl || '/icon-192x192.png'
-                        });
-                      } catch {}
+                    if (typeof document !== 'undefined' && document.hidden) {
+                      showServiceWorkerNotification({
+                        title: senderTitle,
+                        body: data.lastMessage.content || 'Sent an attachment',
+                        icon: senderInfo?.avatarUrl || '/pwa-192x192.png',
+                        url: `/notifications?conversationId=${change.doc.id}`,
+                        tag: `chat-${change.doc.id}`,
+                      }).catch(() => {});
                     }
                   }
                 }
@@ -560,10 +570,26 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const addNotification = useCallback(async (notificationData: Omit<NotificationType, 'id' | 'timestamp' | 'isRead'>) => {
     const newNotifData = { ...notificationData, timestamp: serverTimestamp(), isRead: false };
-    addDoc(collection(db, 'notifications'), newNotifData).catch(async (serverError) => {
+    addDoc(collection(db, 'notifications'), newNotifData)
+      .then(() => {
+        if (notificationData.userId && notificationData.userId !== user?.id) {
+          const actorName =
+            notificationData.actor?.displayName ||
+            (notificationData.actor?.username ? `@${notificationData.actor.username}` : 'DVHIDEOUT');
+          sendRemotePush({
+            recipientIds: [notificationData.userId],
+            title: actorName,
+            body: notificationData.message || 'You have a new update.',
+            url: notificationData.link || '/notifications',
+            tag: `notif-${notificationData.type || 'general'}`,
+            icon: notificationData.actor?.avatarUrl,
+          });
+        }
+      })
+      .catch(async (serverError) => {
         errorEmitter.emit('permission-error', new FirestorePermissionError({ path: 'notifications', operation: 'create', requestResourceData: newNotifData }));
     });
-  }, []);
+  }, [user?.id]);
 
   const markNotificationAsRead = useCallback(async (notificationId: string) => {
     updateDoc(doc(db, 'notifications', notificationId), { isRead: true }).catch(async (error) => {
@@ -600,27 +626,57 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     });
   }, [user]);
 
-  const enablePushNotifications = useCallback(async () => {
+  // Silently ensure device Web Push subscription stays registered when permission is already granted
+  useEffect(() => {
+    if (!user?.id || user.isAnonymous) return;
     if (typeof window === 'undefined' || !('Notification' in window)) return;
-    try {
-      const permission = await Notification.requestPermission();
-      setNotificationPermission(permission);
-      if (permission === 'granted' && user) {
-        const vapidKey = process.env.NEXT_PUBLIC_FIREBASE_VAPID_KEY;
-        if (!vapidKey) return;
-        const messaging = await getMessagingInstance();
-        if (messaging) {
-          const token = await getToken(messaging, { vapidKey }).catch(() => null);
-          if (token && db) {
-            setFcmToken(token);
-            updateDoc(doc(db, 'users', user.id), { fcmTokens: arrayUnion(token) }).catch(() => {});
-          }
-        }
-      }
-    } catch {
-      // Browser notification permission request declined or unavailable
+    if (Notification.permission === 'granted') {
+      registerDeviceForPush(user.id, { silent: true }).catch(() => {});
     }
-  }, [user]);
+  }, [user?.id, user?.isAnonymous]);
+
+  const enablePushNotifications = useCallback(async (): Promise<RegisterPushResult | void> => {
+    if (!user) return;
+    const result = await registerDeviceForPush(user.id, { silent: false });
+    setNotificationPermission(result.permission);
+
+    if (result.reason === 'ios_install_required') {
+      showIsland({
+        title: 'Install App for iPhone Alerts',
+        description: 'Tap Share → Add to Home Screen in Safari to unlock phone notifications.',
+        type: 'info',
+      });
+      return result;
+    }
+
+    if (result.reason === 'permission_denied') {
+      toast({
+        title: 'Notifications blocked',
+        description: 'Allow notifications in your browser or phone Settings for this site.',
+        variant: 'destructive',
+      });
+      return result;
+    }
+
+    if (result.ok) {
+      showIsland({
+        title: 'Phone Notifications Enabled',
+        description: result.webPushConfigured
+          ? 'This device will now receive background alerts.'
+          : 'Device notifications enabled. Add VAPID keys to Secrets for closed-app delivery.',
+        type: 'success',
+      });
+      showServiceWorkerNotification({
+        title: 'DVHIDEOUT Alerts Active',
+        body: 'You will now receive notifications on this phone.',
+        icon: '/pwa-192x192.png',
+        url: '/settings/notifications',
+        tag: 'dvhideout-enabled',
+      }).catch(() => {});
+    }
+
+    return result;
+  }, [user, showIsland, toast]);
 
   const sendVerificationEmail = useCallback(async () => {
     toast({ title: "Email verification is managed internally." });
@@ -878,6 +934,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  const hasDevicePushSubscription = Boolean(
+    (user?.pushSubscriptions && user.pushSubscriptions.length > 0) ||
+    fcmToken ||
+    (user?.fcmTokens && user.fcmTokens.length > 0)
+  );
+
   const contextValue = useMemo(() => ({
     user,
     loading,
@@ -888,6 +950,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     requiresPasswordSetup,
     notificationPermission,
     fcmToken,
+    hasDevicePushSubscription,
     savedAccounts,
     addNotification,
     markNotificationAsRead,
@@ -916,7 +979,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     removeSavedAccount
   }), [
     user, loading, authLoading, notifications, unreadLettersCount, unreadConversationsCount, requiresPasswordSetup, 
-    notificationPermission, fcmToken, savedAccounts, addNotification, markNotificationAsRead, 
+    notificationPermission, fcmToken, hasDevicePushSubscription, savedAccounts, addNotification, markNotificationAsRead, 
     markAllNotificationsAsRead, deleteNotification, clearReadNotifications, enablePushNotifications, sendVerificationEmail, 
     reloadUser, signInWithGoogle, signUpWithEmailPassword, 
     signInWithEmailAndPassword, signOutFirebase, updateUserProfile, 

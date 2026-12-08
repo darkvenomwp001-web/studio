@@ -16,7 +16,7 @@ import {
   Timestamp,
 } from 'firebase/firestore';
 import { format, isThisWeek, isToday, isYesterday } from 'date-fns';
-import type { Conversation, Message, ScheduledMessage, User } from '@/types';
+import type { Conversation, Message, ScheduledMessage, SongMeta, User } from '@/types';
 
 export const CHAT_THEMES = [
   { name: 'Electric Blue', color: 'hsl(var(--primary))' },
@@ -259,6 +259,7 @@ export async function clientScheduleMessage(
     content: string;
     type: Message['type'];
     mediaUrl?: string | null;
+    songMeta?: SongMeta | null;
     scheduledFor: Date;
     replyTo?: Message['replyTo'];
     revealMode?: Message['revealMode'];
@@ -275,6 +276,7 @@ export async function clientScheduleMessage(
       content: payload.content.trim(),
       type: payload.type || 'text',
       mediaUrl: payload.mediaUrl || null,
+      songMeta: payload.songMeta || null,
       scheduledFor: Timestamp.fromDate(payload.scheduledFor),
       createdAt: serverTimestamp(),
       status: 'pending',
@@ -322,14 +324,16 @@ export async function clientDispatchScheduledMessage(
           ? 'Sent a view-once secret'
           : data.revealMode === 'tap_reveal'
             ? 'Sent a secret message'
-            : data.content ||
-              (data.type === 'audio'
-                ? 'Sent a voice note'
-                : data.type === 'video'
-                  ? 'Sent a video'
-                  : data.type === 'music'
-                    ? 'Shared a track'
-                    : 'Sent a photo');
+            : data.type === 'music' && data.songMeta?.title
+              ? `🎵 ${data.songMeta.title} · ${data.songMeta.artist || 'Music'}`
+              : data.content ||
+                (data.type === 'audio'
+                  ? 'Sent a voice note'
+                  : data.type === 'video'
+                    ? 'Sent a video'
+                    : data.type === 'music'
+                      ? 'Shared a track'
+                      : 'Sent a photo');
 
       tx.delete(schedRef);
       tx.set(newMsgRef, {
@@ -338,6 +342,7 @@ export async function clientDispatchScheduledMessage(
         timestamp: serverTimestamp(),
         type: data.type || 'text',
         mediaUrl: data.mediaUrl || null,
+        songMeta: data.songMeta || null,
         replyTo: data.replyTo || null,
         revealMode: data.revealMode || 'none',
         revealedBy: [],

@@ -446,6 +446,7 @@ export default function StatusViewer({
       if (currentStatus.backgroundStyle) repostData.backgroundStyle = currentStatus.backgroundStyle;
       if (currentStatus.spotifyUrl) repostData.spotifyUrl = currentStatus.spotifyUrl;
       if (currentStatus.songUrl) repostData.songUrl = currentStatus.songUrl;
+      if (currentStatus.songMeta) repostData.songMeta = currentStatus.songMeta;
       if (currentStatus.stickers) repostData.stickers = currentStatus.stickers;
       if (currentStatus.mentions) repostData.mentions = currentStatus.mentions;
       if (currentStatus.textOverlay) {
@@ -846,18 +847,45 @@ export default function StatusViewer({
             </div>
           </div>
 
-          {currentStatus.songUrl && (
-            <div className="flex items-center gap-1.5 px-1 animate-in slide-in-from-left-2 duration-700">
-              <div className="bg-black/35 backdrop-blur-md px-2.5 py-1 rounded-full border border-white/15 flex items-center gap-1.5 pointer-events-auto">
-                <Music
-                  className={cn(
-                    'h-3 w-3 text-white',
-                    !effectivelyPaused && !isMuted && 'animate-pulse'
-                  )}
-                />
-                <span className="text-[9px] font-black uppercase tracking-widest text-white">
-                  Now Playing
-                </span>
+          {(currentStatus.songUrl || currentStatus.songMeta) && (
+            <div className="flex items-center gap-1.5 px-1 animate-in slide-in-from-left-2 duration-700 max-w-full">
+              <div className="bg-black/45 backdrop-blur-md p-1.5 pr-3 rounded-full border border-white/15 flex items-center gap-2 pointer-events-auto max-w-[260px]">
+                {currentStatus.songMeta?.cover ? (
+                  <div className="relative h-7 w-7 rounded-full overflow-hidden shrink-0 border border-white/25">
+                    <NextImage
+                      src={currentStatus.songMeta.cover}
+                      alt={currentStatus.songMeta.title}
+                      fill
+                      className={cn(
+                        'object-cover',
+                        !effectivelyPaused && !isMuted && 'animate-[spin_6s_linear_infinite]'
+                      )}
+                    />
+                  </div>
+                ) : (
+                  <div className="h-6 w-6 rounded-full bg-white/15 flex items-center justify-center shrink-0">
+                    <Music
+                      className={cn(
+                        'h-3 w-3 text-white',
+                        !effectivelyPaused && !isMuted && 'animate-pulse'
+                      )}
+                    />
+                  </div>
+                )}
+                {currentStatus.songMeta?.title ? (
+                  <div className="min-w-0">
+                    <p className="text-[11px] font-bold text-white truncate leading-tight">
+                      {currentStatus.songMeta.title}
+                    </p>
+                    <p className="text-[9px] text-white/70 truncate leading-tight">
+                      {currentStatus.songMeta.artist}
+                    </p>
+                  </div>
+                ) : (
+                  <span className="text-[9px] font-black uppercase tracking-widest text-white px-1">
+                    Now Playing
+                  </span>
+                )}
               </div>
             </div>
           )}

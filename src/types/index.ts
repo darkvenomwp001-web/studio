@@ -18,6 +18,16 @@ export interface Achievement {
   unlockedAt: string;
 }
 
+export interface PushSubscriptionRecord {
+  endpoint: string;
+  keys: {
+    p256dh: string;
+    auth: string;
+  };
+  userAgent?: string;
+  createdAt?: string;
+}
+
 export interface User {
   id: string; 
   username: string;
@@ -35,6 +45,7 @@ export interface User {
   closeFriendIds?: string[]; 
   blockedUserIds?: string[]; 
   fcmTokens?: string[]; 
+  pushSubscriptions?: PushSubscriptionRecord[];
   readingList?: ReadingListItem[];
   level?: number;
   xp?: number;
@@ -42,6 +53,12 @@ export interface User {
   writingStatus?: WritingStatus;
   profilePrivacy?: 'public' | 'private' | 'locked';
   messagingPreference?: 'everyone' | 'following' | 'none';
+  notificationSettings?: {
+    emailOnNewFollower?: boolean;
+    emailOnCommentReply?: boolean;
+    emailOnNewLetter?: boolean;
+    emailOnNews?: boolean;
+  };
   privacySettings?: {
       lastSeen?: 'everyone' | 'following' | 'none';
       onlineStatus?: 'everyone' | 'following' | 'none';
@@ -252,6 +269,7 @@ export interface Message {
         note?: string;
     };
     poll?: MessagePoll | null;
+    songMeta?: SongMeta | null;
     revealMode?: 'none' | 'tap_reveal' | 'view_once';
     revealedBy?: string[];
     viewedBy?: string[];
@@ -270,6 +288,7 @@ export interface ScheduledMessage {
     content: string;
     type: Message['type'];
     mediaUrl?: string | null;
+    songMeta?: SongMeta | null;
     scheduledFor: any;
     createdAt: any;
     status: 'pending' | 'sent' | 'cancelled';
@@ -304,6 +323,7 @@ export interface ThreadPost {
     isHidden?: boolean;
     type: 'original' | 'repost' | 'studio_journal' | 'identity_visual';
     songUrl?: string | null;
+    songMeta?: SongMeta | null;
     originalPost?: ThreadPost;
     updatedAt?: any;
 }
@@ -321,6 +341,14 @@ export interface Broadcast {
   reactionsCount: number;
   reactionCounts?: Record<ReactionType, number>;
   commentsCount: number;
+}
+
+export interface SongMeta {
+    id?: string;
+    title: string;
+    artist: string;
+    cover?: string | null;
+    previewUrl?: string | null;
 }
 
 export interface Song {
@@ -366,6 +394,7 @@ export interface StatusUpdate {
     textOverlayTransform?: { scale: number, rotation: number };
     songUrl?: string;
     spotifyUrl?: string;
+    songMeta?: SongMeta | null;
 }
 
 export interface CarouselSlide {

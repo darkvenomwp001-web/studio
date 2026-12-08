@@ -28,26 +28,44 @@ if (firebaseConfig.apiKey) {
   const messaging = firebase.messaging();
 
   messaging.onBackgroundMessage((payload) => {
-    console.log('[firebase-messaging-sw.js] Received background message ', payload);
-    
-    const notificationTitle = payload.notification.title || 'New Notification';
+    const notificationTitle = payload.notification?.title || payload.data?.title || 'DVHIDEOUT';
     const notificationOptions = {
-      body: payload.notification.body || 'You have a new message.',
-      icon: payload.notification.icon || '/favicon.ico',
+      body: payload.notification?.body || payload.data?.body || 'You have a new update.',
+      icon: payload.notification?.icon || payload.data?.icon || '/pwa-192x192.png',
+      badge: '/badge-72x72.png',
+      tag: payload.data?.tag || 'dvhideout-fcm',
+      renotify: true,
+      vibrate: [120, 60, 120],
       data: {
-          url: payload.fcmOptions?.link || '/'
-      }
+        url: payload.data?.url || payload.fcmOptions?.link || '/notifications',
+      },
     };
 
     self.registration.showNotification(notificationTitle, notificationOptions);
   });
-  
+
   self.addEventListener('notificationclick', (event) => {
     event.notification.close();
-    const urlToOpen = event.notification.data.url;
-    if (urlToOpen) {
-       event.waitUntil(clients.openWindow(urlToOpen));
-    }
+    const rawUrl = event.notification.data?.url || '/notifications';
+    const targetUrl = new URL(rawUrl, self.location.origin).href;
+    event.waitUntil(
+      clients.matchAll({ type: 'window', includeUncontrolled: true }).then(async (clientList) => {
+        for (const client of clientList) {
+          if (client.url.startsWith(self.location.origin) && 'focus' in client) {
+            await client.focus();
+            if ('navigate' in client && client.url !== targetUrl) {
+              try {
+                await client.navigate(targetUrl);
+              } catch {}
+            }
+            return;
+          }
+        }
+        if (clients.openWindow) {
+          return clients.openWindow(targetUrl);
+        }
+      })
+    );
   });
 
 } else {

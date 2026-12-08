@@ -192,6 +192,7 @@ export default function ThreadPostCard({
           repostOriginalData.storyCoverUrl = originalData.storyCoverUrl;
         if (originalData.imageUrl) repostOriginalData.imageUrl = originalData.imageUrl;
         if (originalData.songUrl) repostOriginalData.songUrl = originalData.songUrl;
+        if (originalData.songMeta) repostOriginalData.songMeta = originalData.songMeta;
 
         transaction.set(newPostRef, {
           author: {
@@ -306,6 +307,7 @@ export default function ThreadPostCard({
   const storyTitleForCard = isRepost ? post.originalPost?.storyTitle : post.storyTitle;
   const storyCoverForCard = isRepost ? post.originalPost?.storyCoverUrl : post.storyCoverUrl;
   const songUrlForCard = isRepost ? post.originalPost?.songUrl : post.songUrl;
+  const songMetaForCard = isRepost ? post.originalPost?.songMeta : post.songMeta;
   const contentText = isRepost ? post.originalPost?.content : post.content;
 
   return (
@@ -489,10 +491,8 @@ export default function ThreadPostCard({
               </div>
             )}
 
-            {songUrlForCard && (
-              <div className="rounded-2xl overflow-hidden border border-border/40">
-                <SpotifyPlayer trackUrl={songUrlForCard} />
-              </div>
+            {(songUrlForCard || songMetaForCard) && (
+              <SpotifyPlayer trackUrl={songUrlForCard} songMeta={songMetaForCard} />
             )}
           </div>
 

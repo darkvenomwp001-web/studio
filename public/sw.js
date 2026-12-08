@@ -113,7 +113,25 @@ async function warmMediaInBackground(mediaUrl) {
 
 self.addEventListener('message', (event) => {
   const data = event.data;
-  if (!data || data.type !== 'PRECACHE_NEXT_CHAPTERS') return;
+  if (!data) return;
+
+  if (data.type === 'SHOW_NOTIFICATION' && data.payload) {
+    const p = data.payload;
+    event.waitUntil(
+      self.registration.showNotification(p.title || 'DVHIDEOUT', {
+        body: p.body || '',
+        icon: p.icon || '/pwa-192x192.png',
+        badge: '/badge-72x72.png',
+        tag: p.tag || 'dvhideout-alert',
+        renotify: true,
+        vibrate: [110, 50, 110],
+        data: { url: p.url || '/notifications' },
+      })
+    );
+    return;
+  }
+
+  if (data.type !== 'PRECACHE_NEXT_CHAPTERS') return;
 
   const routes = Array.isArray(data.routes) ? data.routes : [];
   const mediaUrls = Array.isArray(data.mediaUrls) ? data.mediaUrls : [];
@@ -125,6 +143,83 @@ self.addEventListener('message', (event) => {
       ...routes.map((route) => warmRouteInBackground(route)),
       ...mediaUrls.map((url) => warmMediaInBackground(url)),
     ])
+  );
+});
+
+self.addEventListener('push', (event) => {
+  let payload = {
+    title: 'DVHIDEOUT',
+    body: 'You have a new update.',
+    icon: '/pwa-192x192.png',
+    badge: '/badge-72x72.png',
+    url: '/notifications',
+    tag: 'dvhideout-push',
+  };
+
+  if (event.data) {
+    try {
+      const parsed = event.data.json();
+      payload = {
+        ...payload,
+        ...(parsed.notification || {}),
+        ...parsed,
+        url: parsed.url || parsed.data?.url || parsed.fcmOptions?.link || '/notifications',
+      };
+    } catch {
+      try {
+        payload.body = event.data.text() || payload.body;
+      } catch {
+        // ignore parse fallback
+      }
+    }
+  }
+
+  const options = {
+    body: payload.body,
+    icon: payload.icon || '/pwa-192x192.png',
+    badge: payload.badge || '/badge-72x72.png',
+    tag: payload.tag || 'dvhideout-push',
+    renotify: true,
+    vibrate: [120, 60, 120],
+    data: {
+      url: payload.url || '/notifications',
+    },
+  };
+
+  event.waitUntil(
+    Promise.allSettled([
+      self.registration.showNotification(payload.title || 'DVHIDEOUT', options),
+      typeof payload.badgeCount === 'number' && self.navigator?.setAppBadge
+        ? self.navigator.setAppBadge(payload.badgeCount)
+        : Promise.resolve(),
+    ])
+  );
+});
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close();
+  const rawUrl = event.notification?.data?.url || '/notifications';
+  const targetUrl = new URL(rawUrl, self.location.origin).href;
+
+  event.waitUntil(
+    clients.matchAll({ type: 'window', includeUncontrolled: true }).then(async (clientList) => {
+      for (const client of clientList) {
+        if (client.url.startsWith(self.location.origin) && 'focus' in client) {
+          await client.focus();
+          if ('navigate' in client && client.url !== targetUrl) {
+            try {
+              await client.navigate(targetUrl);
+            } catch {
+              // ignore navigation restrictions on some platforms
+            }
+          }
+          return;
+        }
+      }
+      if (clients.openWindow) {
+        return clients.openWindow(targetUrl);
+      }
+    })
   );
 });
 

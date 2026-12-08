@@ -170,6 +170,13 @@ export default function CreatePostForm() {
     if (attachedSong) {
       postData.songUrl =
         attachedSong.previewUrl || `https://open.spotify.com/track/${attachedSong.id}`;
+      postData.songMeta = {
+        id: attachedSong.id,
+        title: attachedSong.title,
+        artist: attachedSong.artist,
+        cover: attachedSong.cover,
+        previewUrl: attachedSong.previewUrl || null,
+      };
     }
 
     try {
@@ -290,11 +297,24 @@ export default function CreatePostForm() {
 
               {attachedSong && (
                 <div className="p-2.5 px-3 border border-border/50 bg-muted/30 rounded-2xl flex items-center justify-between gap-3">
-                  <div className="flex items-center gap-2.5 min-w-0">
-                    <Music className="h-4 w-4 text-primary shrink-0" />
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="relative h-11 w-11 rounded-full overflow-hidden border border-border/50 bg-primary/10 shrink-0 flex items-center justify-center">
+                      {attachedSong.cover ? (
+                        <Image
+                          src={attachedSong.cover}
+                          alt={attachedSong.title}
+                          fill
+                          className="object-cover"
+                        />
+                      ) : (
+                        <Music className="h-4 w-4 text-primary" />
+                      )}
+                    </div>
                     <div className="min-w-0">
-                      <p className="text-xs font-semibold truncate">{attachedSong.title}</p>
-                      <p className="text-[11px] text-muted-foreground truncate">
+                      <p className="text-sm font-bold truncate leading-tight">
+                        {attachedSong.title}
+                      </p>
+                      <p className="text-xs text-muted-foreground truncate mt-0.5">
                         {attachedSong.artist}
                       </p>
                     </div>

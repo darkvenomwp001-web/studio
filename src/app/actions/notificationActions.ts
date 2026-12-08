@@ -4,10 +4,7 @@
 import { db } from '@/lib/firebase-server';
 import { collection, addDoc, serverTimestamp } from 'firebase/firestore';
 import type { NotificationType } from '@/types';
-
-// This server action triggers a notification document in Firestore.
-// In a full implementation, a Cloud Function would watch this collection
-// and send a real push notification to the user's FCM tokens.
+import { dispatchPushToRecipients } from '@/lib/push-server';
 
 export async function addNotification(notificationData: Omit<NotificationType, 'id' | 'timestamp' | 'isRead'>): Promise<void> {
   const newNotifData = {
@@ -17,12 +14,21 @@ export async function addNotification(notificationData: Omit<NotificationType, '
   };
   try {
     await addDoc(collection(db, 'notifications'), newNotifData);
-    
-    // --- Push Notification Simulation Logic ---
-    // Normally, a Cloud Function would:
-    // 1. Get user's stored fcmTokens from Firestore
-    // 2. Use admin.messaging().sendEachForMulticast(payload)
-    // 3. Payload would include title, body, and the redirect link
+
+    const actorLabel =
+      notificationData.actor?.displayName ||
+      (notificationData.actor?.username ? `@${notificationData.actor.username}` : 'DVHIDEOUT');
+
+    await dispatchPushToRecipients({
+      recipientIds: [notificationData.userId],
+      senderId: notificationData.actor?.id || 'system',
+      allowSelf: false,
+      title: actorLabel,
+      body: notificationData.message || 'You have a new notification.',
+      url: notificationData.link || '/notifications',
+      tag: `notif-${notificationData.type || 'general'}`,
+      icon: notificationData.actor?.avatarUrl,
+    }).catch(() => {});
   } catch (error) {
     console.error("Error adding notification to Firestore:", error);
   }

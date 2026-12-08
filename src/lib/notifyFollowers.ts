@@ -12,6 +12,7 @@ import {
   limit,
 } from 'firebase/firestore';
 import type { UserSummary } from '@/types';
+import { sendRemotePush } from '@/lib/push-client';
 
 interface PublishNotificationParams {
   author: UserSummary;
@@ -90,6 +91,15 @@ export async function notifyFollowersOnPublish({
       await batch.commit();
     }
 
+    sendRemotePush({
+      recipientIds: recipientDocs.map((d) => d.id),
+      title: author.displayName || `@${author.username}`,
+      body: message,
+      url: link,
+      tag: `story-${storyId}`,
+      icon: author.avatarUrl,
+    });
+
     return recipientDocs.length;
   } catch (err) {
     console.warn('Follower notification dispatch failed:', err);
@@ -162,6 +172,24 @@ export async function notifyMentionedUsers({
 
     if (count > 0) {
       await batch.commit();
+      const mentionedIds = snap.docs
+        .filter((d) => {
+          if (d.id === actor.id || excludeUserIds.includes(d.id)) return false;
+          const blocked: string[] = d.data()?.blockedUserIds || [];
+          return !blocked.includes(actor.id);
+        })
+        .map((d) => d.id);
+
+      if (mentionedIds.length > 0) {
+        sendRemotePush({
+          recipientIds: mentionedIds,
+          title: actor.displayName || `@${actor.username}`,
+          body: `mentioned you ${contextLabel}.`,
+          url: link,
+          tag: 'mention-alert',
+          icon: actor.avatarUrl,
+        });
+      }
     }
   } catch (err) {
     console.warn('Mention notification dispatch failed:', err);

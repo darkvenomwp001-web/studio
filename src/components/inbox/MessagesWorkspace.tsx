@@ -86,6 +86,7 @@ import type {
   Conversation,
   Message,
   ScheduledMessage,
+  SongMeta,
   StatusUpdate,
   User as AppUserType,
   UserSummary,
@@ -118,6 +119,7 @@ import { errorEmitter } from '@/firebase/error-emitter';
 import SpotifyPlayer from '@/components/shared/SpotifyPlayer';
 import SongSearch from '@/components/status/SongSearch';
 import StatusViewer from '@/components/status/StatusViewer';
+import { sendRemotePush } from '@/lib/push-client';
 import {
   CHAT_THEMES,
   QUICK_REACT_EMOJIS,
@@ -551,6 +553,23 @@ export default function MessagesWorkspace() {
                   description: item.content?.slice(0, 40) || 'Attachment dispatched',
                   type: 'success',
                 });
+                const conv = conversations.find((c) => c.id === cid);
+                const recipients = (conv?.participantIds || []).filter(
+                  (id) => id !== currentUser.id && !conv?.mutedBy?.includes(id) && !conv?.ignoredBy?.includes(id)
+                );
+                if (recipients.length > 0) {
+                  sendRemotePush({
+                    recipientIds: recipients,
+                    title: currentUser.displayName || `@${currentUser.username}`,
+                    body:
+                      item.revealMode === 'view_once' || item.revealMode === 'tap_reveal'
+                        ? 'Sent a secret message'
+                        : item.content?.slice(0, 120) || 'Sent an attachment',
+                    url: `/notifications?conversationId=${cid}`,
+                    tag: `chat-${cid}`,
+                    icon: currentUser.avatarUrl,
+                  });
+                }
               }
             })
             .finally(() => {
@@ -762,7 +781,8 @@ export default function MessagesWorkspace() {
     contentInput?: string,
     explicitMediaUrl?: string,
     type: Message['type'] = 'text',
-    targetConversationId?: string
+    targetConversationId?: string,
+    songMeta?: SongMeta | null
   ) => {
     const targetId = targetConversationId || activeConversation?.id;
     const finalContent = contentInput !== undefined ? contentInput : newMessageContent;
@@ -829,6 +849,7 @@ export default function MessagesWorkspace() {
       timestamp: serverTimestamp(),
       type: mediaUrl ? (resolvedType === 'text' ? 'image' : resolvedType) : 'text',
       mediaUrl: mediaUrl || null,
+      songMeta: songMeta || null,
       isDisappearing: isVanishActive,
       disappearDuration: isVanishActive ? activeConversation?.vanishMode?.durationSeconds || 30 : null,
       revealMode: activeReveal,
@@ -867,14 +888,16 @@ export default function MessagesWorkspace() {
           ? 'Sent a view-once secret'
           : activeReveal === 'tap_reveal'
             ? 'Sent a secret message'
-            : messageData.content ||
-              (messageData.type === 'audio'
-                ? 'Sent a voice note'
-                : messageData.type === 'video'
-                  ? 'Sent a video'
-                  : messageData.type === 'music'
-                    ? 'Shared a track'
-                    : 'Sent a photo');
+            : messageData.type === 'music' && songMeta?.title
+              ? `🎵 ${songMeta.title} · ${songMeta.artist}`
+              : messageData.content ||
+                (messageData.type === 'audio'
+                  ? 'Sent a voice note'
+                  : messageData.type === 'video'
+                    ? 'Sent a video'
+                    : messageData.type === 'music'
+                      ? 'Shared a track'
+                      : 'Sent a photo');
 
       await updateDoc(convRef, {
         lastMessage: {
@@ -886,6 +909,24 @@ export default function MessagesWorkspace() {
         },
         updatedAt: serverTimestamp(),
       });
+
+      const targetConv = conversations.find((c) => c.id === targetId) || activeConversation;
+      const pushRecipients = (targetConv?.participantIds || []).filter(
+        (id) =>
+          id !== currentUser.id &&
+          !targetConv?.mutedBy?.includes(id) &&
+          !targetConv?.ignoredBy?.includes(id)
+      );
+      if (pushRecipients.length > 0) {
+        sendRemotePush({
+          recipientIds: pushRecipients,
+          title: currentUser.displayName || `@${currentUser.username}`,
+          body: isVanishActive ? 'Sent a disappearing message' : summaryContent.slice(0, 140),
+          url: `/notifications?conversationId=${targetId}`,
+          tag: `chat-${targetId}`,
+          icon: currentUser.avatarUrl,
+        });
+      }
 
       if (!targetConversationId) {
         setNewMessageContent('');
@@ -1189,7 +1230,8 @@ export default function MessagesWorkspace() {
         forwardingMessage.content,
         forwardingMessage.mediaUrl || undefined,
         forwardingMessage.type,
-        targetConv.id
+        targetConv.id,
+        forwardingMessage.songMeta || null
       );
       toast({ title: `Forwarded to @${getOtherParticipant(targetConv)?.username}` });
       setIsForwardDialogOpen(false);
@@ -2473,9 +2515,14 @@ export default function MessagesWorkspace() {
                                         </div>
                                       )}
 
-                                      {!msg.isUnsent && msg.type === 'music' && msg.mediaUrl && (
-                                        <div className="mb-1.5 w-full max-w-[260px] sm:max-w-[300px]">
-                                          <SpotifyPlayer trackUrl={msg.mediaUrl} />
+                                      {!msg.isUnsent && msg.type === 'music' && (msg.mediaUrl || msg.songMeta) && (
+                                        <div className="w-[245px] sm:w-[290px] max-w-full">
+                                          <SpotifyPlayer
+                                            trackUrl={msg.mediaUrl}
+                                            songMeta={msg.songMeta}
+                                            fallbackTitle={msg.content}
+                                            variant={isMe ? 'bubble-sent' : 'bubble-received'}
+                                          />
                                         </div>
                                       )}
 
@@ -2484,7 +2531,8 @@ export default function MessagesWorkspace() {
                                       ) : (
                                         msg.content &&
                                         msg.type !== 'audio' &&
-                                        msg.type !== 'poll' && (
+                                        msg.type !== 'poll' &&
+                                        msg.type !== 'music' && (
                                           <p className="whitespace-pre-line break-words [overflow-wrap:anywhere] leading-relaxed">
                                             {msg.content}
                                           </p>
@@ -3124,8 +3172,12 @@ export default function MessagesWorkspace() {
                               key={m.id}
                               className="rounded-2xl border border-border/40 p-3 bg-muted/30"
                             >
-                              {m.type === 'music' && m.mediaUrl ? (
-                                <SpotifyPlayer trackUrl={m.mediaUrl} />
+                              {m.type === 'music' && (m.mediaUrl || m.songMeta) ? (
+                                <SpotifyPlayer
+                                  trackUrl={m.mediaUrl}
+                                  songMeta={m.songMeta}
+                                  fallbackTitle={m.content}
+                                />
                               ) : (
                                 <audio controls src={m.mediaUrl || ''} className="h-9 w-full" />
                               )}
@@ -3484,9 +3536,17 @@ export default function MessagesWorkspace() {
             onSongSelect={(song) => {
               if (song) {
                 handleSendMessage(
-                  song.title,
+                  `${song.title} - ${song.artist}`,
                   song.previewUrl || `https://open.spotify.com/track/${song.id}`,
-                  'music'
+                  'music',
+                  undefined,
+                  {
+                    id: song.id,
+                    title: song.title,
+                    artist: song.artist,
+                    cover: song.cover,
+                    previewUrl: song.previewUrl || null,
+                  }
                 );
               }
               setIsMusicToolActive(false);
