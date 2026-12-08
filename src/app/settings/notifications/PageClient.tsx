@@ -223,8 +223,9 @@ export default function NotificationsSettingsPage() {
       } else {
         toast({
           title: 'Server config refreshed',
-          description:
-            'If this is a previously shared/published app link, re-share or redeploy after saving Secrets.',
+          description: cfg.isVercelHost
+            ? 'This Vercel deployment is missing VAPID_PUBLIC_KEY / VAPID_PRIVATE_KEY in Vercel Environment Variables (Production).'
+            : 'If this is a previously shared/published app link, re-share or redeploy after saving Secrets.',
         });
       }
     } finally {
@@ -430,12 +431,25 @@ export default function NotificationsSettingsPage() {
             serverConfig?.configLoaded !== false &&
             !serverConfig?.webPushConfigured &&
             !serverConfig?.fcmConfigured && (
-            <div className="rounded-xl border border-amber-500/25 bg-amber-500/5 p-3.5 text-xs text-muted-foreground space-y-1">
+            <div className="rounded-xl border border-amber-500/25 bg-amber-500/5 p-3.5 text-xs text-muted-foreground space-y-2">
               <p className="font-semibold text-foreground">Background push setup note</p>
               <p>
-                Open-app and service-worker alerts are active right now. To wake devices when the app is
-                fully closed, add <code>VAPID_PUBLIC_KEY</code> and <code>VAPID_PRIVATE_KEY</code>{' '}
-                (generated with <code>npx web-push generate-vapid-keys</code>) to your environment Secrets.
+                Open-app and service-worker alerts are active right now. This host (
+                <code>{typeof window !== 'undefined' ? window.location.host : 'server'}</code>) is
+                still missing server push keys:
+              </p>
+              <div className="flex flex-wrap gap-2 pt-0.5">
+                <span className="inline-flex items-center gap-1 rounded-md border border-border/60 bg-background/60 px-2 py-0.5 font-mono text-[11px]">
+                  VAPID_PUBLIC_KEY: {serverConfig?.hasVapidPublicKey ? 'Set' : 'Missing'}
+                </span>
+                <span className="inline-flex items-center gap-1 rounded-md border border-border/60 bg-background/60 px-2 py-0.5 font-mono text-[11px]">
+                  VAPID_PRIVATE_KEY: {serverConfig?.hasVapidPrivateKey ? 'Set' : 'Missing'}
+                </span>
+              </div>
+              <p>
+                {serverConfig?.isVercelHost
+                  ? 'Secrets saved in AI Studio do not automatically sync to Vercel. Add VAPID_PUBLIC_KEY and VAPID_PRIVATE_KEY in Vercel → Project Settings → Environment Variables (Production) and trigger a Redeploy.'
+                  : 'Add VAPID_PUBLIC_KEY and VAPID_PRIVATE_KEY in this host’s Environment Variables / Secrets and redeploy or restart.'}
               </p>
             </div>
           )}

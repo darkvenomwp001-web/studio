@@ -12,6 +12,10 @@ export interface PushServerConfig {
   vapidKeyPairValid?: boolean;
   fcmConfigured: boolean;
   adminSdkConfigured?: boolean;
+  hasVapidPublicKey?: boolean;
+  hasVapidPrivateKey?: boolean;
+  hasFcmVapidKey?: boolean;
+  isVercelHost?: boolean;
   vapidPublicKey: string | null;
   fcmVapidKey?: string | null;
   configLoaded?: boolean;

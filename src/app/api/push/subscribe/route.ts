@@ -1,6 +1,9 @@
 import { NextResponse } from 'next/server';
 import { isValidPushSubscription, verifyFirebaseBearerToken } from '@/lib/push-server';
 
+export const dynamic = 'force-dynamic';
+export const runtime = 'nodejs';
+
 export async function POST(request: Request) {
   const caller = await verifyFirebaseBearerToken(request);
   if (!caller) {

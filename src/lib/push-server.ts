@@ -84,7 +84,12 @@ function getAdminApp(): App | null {
       return cachedAdminApp;
     }
 
-    const parsed = parseServiceAccountJson(process.env.FIREBASE_SERVICE_ACCOUNT_KEY);
+    const parsed = parseServiceAccountJson(
+      process.env.FIREBASE_SERVICE_ACCOUNT_KEY ||
+        process.env.FIREBASE_SERVICE_ACCOUNT ||
+        process.env.FIREBASE_ADMIN_SDK_KEY ||
+        process.env.GOOGLE_SERVICE_ACCOUNT_JSON
+    );
     if (parsed) {
       cachedAdminApp = initializeApp({ credential: cert(parsed) }, 'push-admin');
       adminInitAttempted = true;
@@ -98,22 +103,32 @@ function getAdminApp(): App | null {
 }
 
 export function getWebPushConfig() {
-  const publicKey = cleanEnvSecret(process.env.VAPID_PUBLIC_KEY);
-  const privateKey = cleanEnvSecret(process.env.VAPID_PRIVATE_KEY);
-  const subject = normalizeVapidSubject(process.env.VAPID_SUBJECT);
+  const publicKey =
+    cleanEnvSecret(process.env.VAPID_PUBLIC_KEY) ||
+    cleanEnvSecret(process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY) ||
+    cleanEnvSecret(process.env.WEB_PUSH_PUBLIC_KEY) ||
+    cleanEnvSecret(process.env.NEXT_PUBLIC_WEB_PUSH_PUBLIC_KEY);
+  const privateKey =
+    cleanEnvSecret(process.env.VAPID_PRIVATE_KEY) ||
+    cleanEnvSecret(process.env.WEB_PUSH_PRIVATE_KEY) ||
+    cleanEnvSecret(process.env.VAPID_SECRET_KEY);
+  const subject = normalizeVapidSubject(
+    process.env.VAPID_SUBJECT || process.env.WEB_PUSH_SUBJECT
+  );
   const fcmVapidKey = cleanEnvSecret(process.env.NEXT_PUBLIC_FIREBASE_VAPID_KEY);
+  const effectivePublicKey = publicKey || fcmVapidKey;
   const adminApp = getAdminApp();
 
-  const webPushConfigured = Boolean(publicKey && privateKey);
+  const webPushConfigured = Boolean(effectivePublicKey && privateKey);
   const vapidKeyPairValid = webPushConfigured
-    ? checkVapidKeyPairMatches(publicKey, privateKey)
+    ? checkVapidKeyPairMatches(effectivePublicKey, privateKey)
     : false;
   const adminSdkConfigured = Boolean(adminApp);
   const fcmConfigured = Boolean(fcmVapidKey && adminApp);
 
   if (webPushConfigured) {
     try {
-      webpush.setVapidDetails(subject, publicKey, privateKey);
+      webpush.setVapidDetails(subject, effectivePublicKey, privateKey);
     } catch (err) {
       console.warn('Invalid VAPID configuration:', (err as Error)?.message);
     }
@@ -124,11 +139,15 @@ export function getWebPushConfig() {
     vapidKeyPairValid,
     fcmConfigured,
     adminSdkConfigured,
-    vapidPublicKey: publicKey || fcmVapidKey || null,
+    hasVapidPublicKey: Boolean(effectivePublicKey),
+    hasVapidPrivateKey: Boolean(privateKey),
+    hasFcmVapidKey: Boolean(fcmVapidKey),
+    isVercelHost: Boolean(process.env.VERCEL || process.env.VERCEL_ENV),
+    vapidPublicKey: effectivePublicKey || null,
     fcmVapidKey: fcmVapidKey || null,
     subject,
     privateKey,
-    publicKey,
+    publicKey: effectivePublicKey,
   };
 }
 
