@@ -4,8 +4,10 @@ import { auth, db, getMessagingInstance } from '@/lib/firebase';
 import { getToken } from 'firebase/messaging';
 import { doc, getDoc, setDoc, updateDoc, arrayUnion } from 'firebase/firestore';
 import type { PushSubscriptionRecord } from '@/types';
+import { APP_VERSION } from '@/lib/app-version';
 
 export interface PushServerConfig {
+  appVersion?: string;
   webPushConfigured: boolean;
   vapidKeyPairValid?: boolean;
   fcmConfigured: boolean;
@@ -128,7 +130,10 @@ export async function getEffectiveNotificationPermission(): Promise<Notification
 export async function fetchPushServerConfig(): Promise<PushServerConfig> {
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
-      const res = await fetch('/api/push/config', { cache: 'no-store' });
+      const res = await fetch(
+        `/api/push/config?v=${encodeURIComponent(APP_VERSION)}&t=${Date.now()}`,
+        { cache: 'no-store' }
+      );
       if (res.ok) {
         const data = await res.json();
         return {
@@ -144,6 +149,7 @@ export async function fetchPushServerConfig(): Promise<PushServerConfig> {
     }
   }
   return {
+    appVersion: APP_VERSION,
     webPushConfigured: false,
     vapidKeyPairValid: false,
     fcmConfigured: false,

@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { getWebPushConfig } from '@/lib/push-server';
+import { APP_VERSION } from '@/lib/app-version';
 
 export async function GET() {
   const {
@@ -13,6 +14,7 @@ export async function GET() {
 
   return NextResponse.json(
     {
+      appVersion: APP_VERSION,
       webPushConfigured,
       vapidKeyPairValid,
       fcmConfigured,

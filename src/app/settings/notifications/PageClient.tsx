@@ -33,6 +33,7 @@ import {
 } from '@/lib/push-client';
 import { usePWAInstall } from '@/hooks/usePWAInstall';
 import { PWAInstallButton } from '@/components/pwa/PWAInstallButton';
+import { APP_VERSION_LABEL } from '@/lib/app-version';
 
 export default function NotificationsSettingsPage() {
   const {
@@ -53,6 +54,7 @@ export default function NotificationsSettingsPage() {
   const [serverConfig, setServerConfig] = useState<PushServerConfig | null>(null);
   const [loadingConfig, setLoadingConfig] = useState(true);
   const [testingPush, setTestingPush] = useState(false);
+  const [updatingApp, setUpdatingApp] = useState(false);
   const [embedded, setEmbedded] = useState(false);
   const [inAppBrowser, setInAppBrowser] = useState(false);
   const [directUrl, setDirectUrl] = useState('/settings/notifications');
@@ -192,6 +194,44 @@ export default function NotificationsSettingsPage() {
     }
   };
 
+  const handleUpdateAndRecheckApp = async () => {
+    setUpdatingApp(true);
+    try {
+      if (typeof window !== 'undefined') {
+        if ('caches' in window) {
+          const keys = await caches.keys().catch(() => []);
+          await Promise.all(
+            keys
+              .filter((k) => k.includes('pages') || k.includes('static'))
+              .map((k) => caches.delete(k).catch(() => {}))
+          );
+        }
+        if ('serviceWorker' in navigator) {
+          const reg = await navigator.serviceWorker.getRegistration('/').catch(() => null);
+          if (reg) {
+            await reg.update().catch(() => {});
+          }
+        }
+      }
+      const cfg = await fetchPushServerConfig();
+      setServerConfig(cfg);
+      if (cfg.webPushConfigured && cfg.vapidKeyPairValid !== false) {
+        toast({
+          title: `DVHIDEOUT ${APP_VERSION_LABEL} synced`,
+          description: 'VAPID keys are active and ready for closed-app notifications.',
+        });
+      } else {
+        toast({
+          title: 'Server config refreshed',
+          description:
+            'If this is a previously shared/published app link, re-share or redeploy after saving Secrets.',
+        });
+      }
+    } finally {
+      setUpdatingApp(false);
+    }
+  };
+
   const permissionLabel =
     notificationPermission === 'granted'
       ? 'Granted'
@@ -207,9 +247,14 @@ export default function NotificationsSettingsPage() {
         <Button variant="ghost" onClick={() => router.push('/settings')} className="mb-2 -ml-2">
           <ArrowLeft className="mr-2 h-4 w-4" /> Back to Settings
         </Button>
-        <h1 className="text-2xl sm:text-3xl font-headline font-bold text-primary flex items-center gap-2.5 sm:gap-3">
-          <Bell className="h-7 w-7 sm:h-8 sm:w-8 shrink-0" /> Notification Settings
-        </h1>
+        <div className="flex flex-wrap items-center gap-2.5">
+          <h1 className="text-2xl sm:text-3xl font-headline font-bold text-primary flex items-center gap-2.5 sm:gap-3">
+            <Bell className="h-7 w-7 sm:h-8 sm:w-8 shrink-0" /> Notification Settings
+          </h1>
+          <Badge variant="outline" className="rounded-lg font-semibold text-xs">
+            {APP_VERSION_LABEL}
+          </Badge>
+        </div>
         <p className="text-sm text-muted-foreground">
           Manage phone lock-screen alerts, app installation, and email preferences.
         </p>
@@ -447,6 +492,21 @@ export default function NotificationsSettingsPage() {
                 <Send className="h-4 w-4" />
               )}
               <span>Send Test Phone Notification</span>
+            </Button>
+
+            <Button
+              type="button"
+              variant="ghost"
+              onClick={handleUpdateAndRecheckApp}
+              disabled={updatingApp}
+              className="min-h-[44px] rounded-xl gap-2"
+            >
+              {updatingApp ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <RefreshCw className="h-4 w-4" />
+              )}
+              <span>Sync {APP_VERSION_LABEL}</span>
             </Button>
 
             {isInstalled ? (

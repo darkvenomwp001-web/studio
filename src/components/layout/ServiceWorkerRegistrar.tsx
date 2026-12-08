@@ -9,6 +9,7 @@ import {
   prefetchNextChaptersViaServiceWorker,
   resolveTargetChapterId,
 } from '@/lib/offline-db';
+import { APP_VERSION } from '@/lib/app-version';
 
 export default function ServiceWorkerRegistrar() {
   const { user, notifications, unreadConversationsCount, unreadLettersCount } = useAuth();
@@ -27,7 +28,10 @@ export default function ServiceWorkerRegistrar() {
         let hasFcmVapid = Boolean(process.env.NEXT_PUBLIC_FIREBASE_VAPID_KEY);
         if (!hasFcmVapid) {
           try {
-            const cfgRes = await fetch('/api/push/config', { cache: 'no-store' });
+            const cfgRes = await fetch(
+              `/api/push/config?v=${encodeURIComponent(APP_VERSION)}&t=${Date.now()}`,
+              { cache: 'no-store' }
+            );
             if (cfgRes.ok) {
               const cfg = await cfgRes.json();
               hasFcmVapid = Boolean(cfg?.fcmVapidKey);
@@ -58,7 +62,7 @@ export default function ServiceWorkerRegistrar() {
         if (navigator.onLine && 'caches' in window) {
           const res = await fetch('/library', { credentials: 'same-origin' });
           if (res && res.ok) {
-            const cache = await caches.open('d4rkv3nom-pages-v3');
+            const cache = await caches.open('d4rkv3nom-pages-v4');
             await cache.put('/library', res);
           }
         }

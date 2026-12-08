@@ -1,5 +1,6 @@
-const PAGES_CACHE = 'd4rkv3nom-pages-v3';
-const STATIC_CACHE = 'd4rkv3nom-static-v3';
+// DVHIDEOUT Service Worker v1.2.0
+const PAGES_CACHE = 'd4rkv3nom-pages-v4';
+const STATIC_CACHE = 'd4rkv3nom-static-v4';
 const MEDIA_CACHE = 'd4rkv3nom-media-v2';
 
 const PRECACHE_URLS = ['/library'];

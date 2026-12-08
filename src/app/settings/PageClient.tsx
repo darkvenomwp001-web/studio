@@ -35,6 +35,7 @@ import Link from 'next/link';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/button';
+import { APP_VERSION_LABEL } from '@/lib/app-version';
 
 const OWNER_HANDLES = ['arnv'];
 
@@ -115,7 +116,7 @@ export default function SettingsHubPage() {
             <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2">
               <h1 className="text-2xl sm:text-3xl font-headline font-bold text-foreground">Settings & Control Hub</h1>
               <span className="inline-flex items-center gap-1 text-[10px] font-black uppercase tracking-widest px-2.5 py-1 rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
-                <CheckCircle2 className="h-3 w-3" /> Synced
+                <CheckCircle2 className="h-3 w-3" /> {APP_VERSION_LABEL} Synced
               </span>
             </div>
             <p className="text-muted-foreground text-sm font-medium">
@@ -221,7 +222,9 @@ export default function SettingsHubPage() {
       </div>
       
       <footer className="pt-10 text-center">
-        <p className="text-[10px] text-muted-foreground/40 uppercase tracking-[0.4em] font-black">DVHIDEOUT CORE • SETTINGS HUB</p>
+        <p className="text-[10px] text-muted-foreground/40 uppercase tracking-[0.4em] font-black">
+          DVHIDEOUT {APP_VERSION_LABEL.toUpperCase()} • SETTINGS HUB
+        </p>
       </footer>
     </div>
   );
