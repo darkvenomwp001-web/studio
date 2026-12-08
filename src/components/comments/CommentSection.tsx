@@ -389,8 +389,8 @@ export default function CommentSection({ storyId, chapterId, quote }: CommentSec
         const actorSummary = {
           id: currentUser.id,
           username: currentUser.username,
-          displayName: currentUser.displayName,
-          avatarUrl: currentUser.avatarUrl,
+          displayName: currentUser.displayName || currentUser.username,
+          avatarUrl: currentUser.avatarUrl || '',
         };
 
         if (parentComment && parentComment.user.id && !notified.has(parentComment.user.id)) {
@@ -415,7 +415,7 @@ export default function CommentSection({ storyId, chapterId, quote }: CommentSec
           }).catch(() => {});
         }
 
-        notifyMentionedUsers({
+        await notifyMentionedUsers({
           text: trimmedContent,
           actor: currentUser,
           link: commentLink,

@@ -483,7 +483,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
                       image: notif.actor?.avatarUrl
                     });
                     sessionStorage.setItem(cacheKey, 'true');
-                    if (typeof document !== 'undefined' && document.hidden) {
+                    if (typeof document !== 'undefined' && (document.hidden || !document.hasFocus())) {
                       showServiceWorkerNotification({
                         title: notif.actor?.displayName || `@${notif.actor?.username || 'DVHIDEOUT'}`,
                         body: notif.message,
@@ -615,26 +615,35 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [handleAchievementUnlock, toast, showIsland, addSavedAccount]);
 
   const addNotification = useCallback(async (notificationData: Omit<NotificationType, 'id' | 'timestamp' | 'isRead'>) => {
+    const currentActorId = user?.id || auth?.currentUser?.uid;
     const newNotifData = { ...notificationData, timestamp: serverTimestamp(), isRead: false };
-    addDoc(collection(db, 'notifications'), newNotifData)
-      .then(() => {
-        if (notificationData.userId && notificationData.userId !== user?.id) {
-          const actorName =
-            notificationData.actor?.displayName ||
-            (notificationData.actor?.username ? `@${notificationData.actor.username}` : 'DVHIDEOUT');
-          sendRemotePush({
+
+    const docPromise = addDoc(collection(db, 'notifications'), newNotifData).catch(async () => {
+      errorEmitter.emit(
+        'permission-error',
+        new FirestorePermissionError({
+          path: 'notifications',
+          operation: 'create',
+          requestResourceData: newNotifData,
+        })
+      );
+    });
+
+    const pushPromise =
+      notificationData.userId && notificationData.userId !== currentActorId
+        ? sendRemotePush({
             recipientIds: [notificationData.userId],
-            title: actorName,
+            title:
+              notificationData.actor?.displayName ||
+              (notificationData.actor?.username ? `@${notificationData.actor.username}` : 'DVHIDEOUT'),
             body: notificationData.message || 'You have a new update.',
             url: notificationData.link || '/notifications',
-            tag: `notif-${notificationData.type || 'general'}`,
+            tag: `notif-${notificationData.type || 'general'}-${Date.now()}`,
             icon: notificationData.actor?.avatarUrl,
-          });
-        }
-      })
-      .catch(async (serverError) => {
-        errorEmitter.emit('permission-error', new FirestorePermissionError({ path: 'notifications', operation: 'create', requestResourceData: newNotifData }));
-    });
+          })
+        : Promise.resolve();
+
+    await Promise.allSettled([docPromise, pushPromise]);
   }, [user?.id]);
 
   const markNotificationAsRead = useCallback(async (notificationId: string) => {
@@ -735,6 +744,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         title: 'Notifications still blocked by browser',
         description:
           'Check Site Settings for this exact site address (not just the preview host) and set Notifications to Allow.',
+        variant: 'destructive',
+      });
+      return result;
+    }
+
+    if (result.reason === 'invalid_vapid_pair') {
+      toast({
+        title: 'VAPID keys mismatch',
+        description:
+          result.errorMessage ||
+          'VAPID_PUBLIC_KEY and VAPID_PRIVATE_KEY in Secrets do not match each other.',
         variant: 'destructive',
       });
       return result;

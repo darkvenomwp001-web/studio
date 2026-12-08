@@ -2,11 +2,12 @@
 
 import { auth, db, getMessagingInstance } from '@/lib/firebase';
 import { getToken } from 'firebase/messaging';
-import { doc, getDoc, updateDoc, arrayUnion } from 'firebase/firestore';
+import { doc, getDoc, setDoc, updateDoc, arrayUnion } from 'firebase/firestore';
 import type { PushSubscriptionRecord } from '@/types';
 
 export interface PushServerConfig {
   webPushConfigured: boolean;
+  vapidKeyPairValid?: boolean;
   fcmConfigured: boolean;
   vapidPublicKey: string | null;
 }
@@ -20,6 +21,7 @@ export type RegisterPushReason =
   | 'permission_denied'
   | 'permission_dismissed'
   | 'subscribe_failed'
+  | 'invalid_vapid_pair'
   | 'no_server_vapid'
   | 'subscribed';
 
@@ -29,6 +31,7 @@ export interface RegisterPushResult {
   reason?: RegisterPushReason;
   errorMessage?: string;
   webPushConfigured?: boolean;
+  vapidKeyPairValid?: boolean;
   hasSubscription?: boolean;
 }
 
@@ -106,11 +109,21 @@ export async function fetchPushServerConfig(): Promise<PushServerConfig> {
   try {
     const res = await fetch('/api/push/config', { cache: 'no-store' });
     if (!res.ok) {
-      return { webPushConfigured: false, fcmConfigured: false, vapidPublicKey: null };
+      return {
+        webPushConfigured: false,
+        vapidKeyPairValid: false,
+        fcmConfigured: false,
+        vapidPublicKey: null,
+      };
     }
     return await res.json();
   } catch {
-    return { webPushConfigured: false, fcmConfigured: false, vapidPublicKey: null };
+    return {
+      webPushConfigured: false,
+      vapidKeyPairValid: false,
+      fcmConfigured: false,
+      vapidPublicKey: null,
+    };
   }
 }
 
@@ -128,6 +141,11 @@ export async function showServiceWorkerNotification(payload: {
   if (typeof window === 'undefined' || !('Notification' in window)) return false;
   if (Notification.permission !== 'granted') return false;
 
+  const safeIcon =
+    payload.icon && !payload.icon.includes('placehold.co')
+      ? payload.icon
+      : '/pwa-192x192.png';
+
   try {
     if ('serviceWorker' in navigator) {
       const reg =
@@ -137,7 +155,7 @@ export async function showServiceWorkerNotification(payload: {
       if (reg && typeof reg.showNotification === 'function') {
         await reg.showNotification(payload.title || 'DVHIDEOUT', {
           body: payload.body || '',
-          icon: payload.icon || '/pwa-192x192.png',
+          icon: safeIcon,
           badge: '/badge-72x72.png',
           tag: payload.tag || 'dvhideout-alert',
           renotify: true,
@@ -154,7 +172,7 @@ export async function showServiceWorkerNotification(payload: {
   try {
     new Notification(payload.title || 'DVHIDEOUT', {
       body: payload.body || '',
-      icon: payload.icon || '/pwa-192x192.png',
+      icon: safeIcon,
     });
     return true;
   } catch {
@@ -162,9 +180,28 @@ export async function showServiceWorkerNotification(payload: {
   }
 }
 
+async function pruneExpiredEndpoints(userId: string, expiredEndpoints: string[]): Promise<void> {
+  if (!db || !userId || !expiredEndpoints.length) return;
+  try {
+    const expiredSet = new Set(expiredEndpoints);
+    const userRef = doc(db, 'users', userId);
+    const snap = await getDoc(userRef);
+    if (!snap.exists()) return;
+    const existing: PushSubscriptionRecord[] = Array.isArray(snap.data()?.pushSubscriptions)
+      ? snap.data()!.pushSubscriptions
+      : [];
+    const cleaned = existing.filter((s) => !expiredSet.has(s.endpoint));
+    if (cleaned.length !== existing.length) {
+      await updateDoc(userRef, { pushSubscriptions: cleaned });
+    }
+  } catch {
+    // non-fatal cleanup
+  }
+}
+
 export async function registerDeviceForPush(
   userId: string,
-  options?: { silent?: boolean }
+  options?: { silent?: boolean; forceResubscribe?: boolean }
 ): Promise<RegisterPushResult> {
   if (typeof window === 'undefined') {
     return { ok: false, permission: 'default', reason: 'unsupported' };
@@ -211,7 +248,6 @@ export async function registerDeviceForPush(
     if (permission === 'default') {
       permission = await Notification.requestPermission();
     } else if (permission === 'denied') {
-      // Re-check directly in case browser/OS setting just changed; some browsers still return 'denied'
       try {
         const retried = await Notification.requestPermission();
         if (retried) permission = retried;
@@ -234,21 +270,34 @@ export async function registerDeviceForPush(
   }
 
   const config = await fetchPushServerConfig();
+  if (config.webPushConfigured && config.vapidKeyPairValid === false) {
+    return {
+      ok: false,
+      permission,
+      reason: 'invalid_vapid_pair',
+      errorMessage:
+        'VAPID_PUBLIC_KEY and VAPID_PRIVATE_KEY in Secrets do not belong to the same key pair.',
+      webPushConfigured: config.webPushConfigured,
+      vapidKeyPairValid: false,
+    };
+  }
+
   let hasSubscription = false;
   let subscribeError: string | undefined;
 
   // 1. Standard Web Push API (Android Chrome, iOS 16.4+ PWA, Desktop)
   if ('serviceWorker' in navigator && 'PushManager' in window && config.vapidPublicKey) {
     try {
-      const reg =
-        (await navigator.serviceWorker.getRegistration('/')) ||
-        (await navigator.serviceWorker.register('/sw.js', { scope: '/' }));
-      await navigator.serviceWorker.ready;
+      await navigator.serviceWorker.register('/sw.js', { scope: '/' });
+      const reg = await navigator.serviceWorker.ready;
 
       const desiredKey = urlBase64ToUint8Array(config.vapidPublicKey);
       let subscription = await reg.pushManager.getSubscription();
 
-      if (subscription?.options?.applicationServerKey) {
+      if (options?.forceResubscribe && subscription) {
+        await subscription.unsubscribe().catch(() => {});
+        subscription = null;
+      } else if (subscription?.options?.applicationServerKey) {
         const existingKey = new Uint8Array(subscription.options.applicationServerKey);
         if (!uint8ArraysEqual(existingKey, desiredKey)) {
           await subscription.unsubscribe().catch(() => {});
@@ -290,7 +339,6 @@ export async function registerDeviceForPush(
           createdAt: new Date().toISOString(),
         };
 
-        // Persist subscription cleanly to user's Firestore doc (deduped by endpoint)
         const userRef = doc(db, 'users', userId);
         const userSnap = await getDoc(userRef);
         const existingSubs: PushSubscriptionRecord[] = Array.isArray(
@@ -300,7 +348,12 @@ export async function registerDeviceForPush(
           : [];
         const filtered = existingSubs.filter((s) => s.endpoint !== subRecord.endpoint);
         const updatedSubs = [...filtered.slice(-9), subRecord];
-        await updateDoc(userRef, { pushSubscriptions: updatedSubs }).catch(() => {});
+
+        if (userSnap.exists()) {
+          await updateDoc(userRef, { pushSubscriptions: updatedSubs });
+        } else {
+          await setDoc(userRef, { pushSubscriptions: updatedSubs }, { merge: true });
+        }
 
         const idToken = await auth?.currentUser?.getIdToken().catch(() => null);
         if (idToken) {
@@ -317,6 +370,7 @@ export async function registerDeviceForPush(
       }
     } catch (err: any) {
       subscribeError = err?.message || 'Push subscription failed on this device.';
+      console.warn('Push registration error:', subscribeError);
     }
   }
 
@@ -341,11 +395,12 @@ export async function registerDeviceForPush(
 
   if (!hasSubscription && subscribeError && config.webPushConfigured) {
     return {
-      ok: true,
+      ok: false,
       permission,
       reason: 'subscribe_failed',
       errorMessage: subscribeError,
       webPushConfigured: config.webPushConfigured,
+      vapidKeyPairValid: config.vapidKeyPairValid,
       hasSubscription: false,
     };
   }
@@ -355,6 +410,7 @@ export async function registerDeviceForPush(
     permission,
     reason: config.webPushConfigured ? 'subscribed' : 'no_server_vapid',
     webPushConfigured: config.webPushConfigured,
+    vapidKeyPairValid: config.vapidKeyPairValid,
     hasSubscription,
   };
 }
@@ -372,29 +428,48 @@ export async function sendRemotePush(payload: {
     const idToken = await auth?.currentUser?.getIdToken().catch(() => null);
     if (!idToken) return;
 
-    await fetch('/api/push/send', {
+    const res = await fetch('/api/push/send', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${idToken}`,
       },
       body: JSON.stringify(payload),
-    }).catch(() => {});
-  } catch {
-    // Best-effort non-blocking push dispatch
+    });
+
+    if (!res.ok) {
+      console.warn('Remote push API returned HTTP', res.status);
+      return;
+    }
+
+    const result = await res.json().catch(() => null);
+    if (result && result.failedCount > 0 && result.sentCount === 0 && result.failureReasons?.length) {
+      console.warn('Remote push delivery failed:', result.failureReasons);
+    }
+  } catch (err) {
+    console.warn('Remote push request error:', (err as Error)?.message);
   }
 }
 
 export async function sendSelfTestPush(fallbackIcon?: string): Promise<{
   remoteSentCount: number;
+  failedCount: number;
+  matchedSubscriptions: number;
   webPushConfigured: boolean;
+  vapidKeyPairValid: boolean;
+  failureReasons: string[];
   localShown: boolean;
 }> {
   let remoteSentCount = 0;
+  let failedCount = 0;
+  let matchedSubscriptions = 0;
   let webPushConfigured = false;
+  let vapidKeyPairValid = false;
+  let failureReasons: string[] = [];
 
   try {
-    const idToken = await auth?.currentUser?.getIdToken().catch(() => null);
+    const currentUser = auth?.currentUser;
+    const idToken = await currentUser?.getIdToken().catch(() => null);
     if (idToken) {
       const res = await fetch('/api/push/test', {
         method: 'POST',
@@ -405,7 +480,15 @@ export async function sendSelfTestPush(fallbackIcon?: string): Promise<{
       if (res.ok) {
         const data = await res.json();
         remoteSentCount = data?.sentCount || 0;
+        failedCount = data?.failedCount || 0;
+        matchedSubscriptions = data?.matchedSubscriptions || 0;
         webPushConfigured = Boolean(data?.webPushConfigured);
+        vapidKeyPairValid = Boolean(data?.vapidKeyPairValid);
+        failureReasons = Array.isArray(data?.failureReasons) ? data.failureReasons : [];
+
+        if (currentUser?.uid && Array.isArray(data?.expiredEndpoints) && data.expiredEndpoints.length > 0) {
+          await pruneExpiredEndpoints(currentUser.uid, data.expiredEndpoints);
+        }
       }
     }
   } catch {
@@ -417,7 +500,7 @@ export async function sendSelfTestPush(fallbackIcon?: string): Promise<{
     localShown = await showServiceWorkerNotification({
       title: 'DVHIDEOUT Phone Notification',
       body: webPushConfigured
-        ? 'Device test notification displayed via your Service Worker.'
+        ? 'Local test alert shown. Check Settings -> Notifications if remote background delivery failed.'
         : 'Browser & PWA notifications work! Add VAPID keys in Secrets to receive pushes when the app is closed.',
       icon: fallbackIcon || '/pwa-192x192.png',
       url: '/settings/notifications',
@@ -425,5 +508,13 @@ export async function sendSelfTestPush(fallbackIcon?: string): Promise<{
     });
   }
 
-  return { remoteSentCount, webPushConfigured, localShown };
+  return {
+    remoteSentCount,
+    failedCount,
+    matchedSubscriptions,
+    webPushConfigured,
+    vapidKeyPairValid,
+    failureReasons,
+    localShown,
+  };
 }

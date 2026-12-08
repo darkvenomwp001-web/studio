@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import * as webpush from 'web-push';
 import { getApps, initializeApp, cert, type App } from 'firebase-admin/app';
 import { getAuth as getAdminAuth } from 'firebase-admin/auth';
@@ -11,6 +12,41 @@ const PRIVATE_OR_LOOPBACK_HOST_REGEX =
 
 let cachedAdminApp: App | null = null;
 let adminInitAttempted = false;
+
+function cleanEnvSecret(raw?: string): string {
+  if (!raw) return '';
+  let val = raw.trim();
+  if (
+    (val.startsWith('"') && val.endsWith('"')) ||
+    (val.startsWith("'") && val.endsWith("'"))
+  ) {
+    val = val.slice(1, -1).trim();
+  }
+  return val;
+}
+
+function normalizeVapidSubject(raw?: string): string {
+  const cleaned = cleanEnvSecret(raw);
+  if (cleaned.startsWith('mailto:') || cleaned.startsWith('https://')) {
+    return cleaned;
+  }
+  return 'mailto:notifications@dvhideout.app';
+}
+
+function checkVapidKeyPairMatches(publicKey: string, privateKey: string): boolean {
+  if (!publicKey || !privateKey) return false;
+  try {
+    const privBuf = Buffer.from(privateKey, 'base64url');
+    const pubBuf = Buffer.from(publicKey, 'base64url');
+    if (privBuf.length !== 32 || pubBuf.length !== 65) return false;
+    const ecdh = crypto.createECDH('prime256v1');
+    ecdh.setPrivateKey(privBuf);
+    const derivedPub = ecdh.getPublicKey();
+    return derivedPub.equals(pubBuf);
+  } catch {
+    return false;
+  }
+}
 
 function getAdminApp(): App | null {
   if (adminInitAttempted) return cachedAdminApp;
@@ -35,22 +71,33 @@ function getAdminApp(): App | null {
 }
 
 export function getWebPushConfig() {
-  const publicKey = (process.env.VAPID_PUBLIC_KEY || '').trim();
-  const privateKey = (process.env.VAPID_PRIVATE_KEY || '').trim();
-  const subject = (process.env.VAPID_SUBJECT || 'mailto:notifications@dvhideout.app').trim();
-  const fcmVapidKey = (process.env.NEXT_PUBLIC_FIREBASE_VAPID_KEY || '').trim();
+  const publicKey = cleanEnvSecret(process.env.VAPID_PUBLIC_KEY);
+  const privateKey = cleanEnvSecret(process.env.VAPID_PRIVATE_KEY);
+  const subject = normalizeVapidSubject(process.env.VAPID_SUBJECT);
+  const fcmVapidKey = cleanEnvSecret(process.env.NEXT_PUBLIC_FIREBASE_VAPID_KEY);
 
   const webPushConfigured = Boolean(publicKey && privateKey);
+  const vapidKeyPairValid = webPushConfigured
+    ? checkVapidKeyPairMatches(publicKey, privateKey)
+    : false;
   const fcmConfigured = Boolean(fcmVapidKey && getAdminApp());
 
   if (webPushConfigured) {
-    webpush.setVapidDetails(subject, publicKey, privateKey);
+    try {
+      webpush.setVapidDetails(subject, publicKey, privateKey);
+    } catch (err) {
+      console.warn('Invalid VAPID configuration:', (err as Error)?.message);
+    }
   }
 
   return {
     webPushConfigured,
+    vapidKeyPairValid,
     fcmConfigured,
     vapidPublicKey: publicKey || fcmVapidKey || null,
+    subject,
+    privateKey,
+    publicKey,
   };
 }
 
@@ -143,10 +190,21 @@ export interface DispatchPushInput {
 export async function dispatchPushToRecipients(input: DispatchPushInput): Promise<{
   sentCount: number;
   failedCount: number;
+  matchedSubscriptions: number;
   expiredEndpoints: string[];
   webPushConfigured: boolean;
+  vapidKeyPairValid: boolean;
+  failureReasons: string[];
 }> {
-  const { webPushConfigured, fcmConfigured } = getWebPushConfig();
+  const {
+    webPushConfigured,
+    vapidKeyPairValid,
+    fcmConfigured,
+    subject,
+    publicKey,
+    privateKey,
+  } = getWebPushConfig();
+
   const uniqueRecipients = Array.from(
     new Set(
       (input.recipientIds || []).filter(
@@ -159,7 +217,15 @@ export async function dispatchPushToRecipients(input: DispatchPushInput): Promis
   ).slice(0, 100);
 
   if (uniqueRecipients.length === 0) {
-    return { sentCount: 0, failedCount: 0, expiredEndpoints: [], webPushConfigured };
+    return {
+      sentCount: 0,
+      failedCount: 0,
+      matchedSubscriptions: 0,
+      expiredEndpoints: [],
+      webPushConfigured,
+      vapidKeyPairValid,
+      failureReasons: [],
+    };
   }
 
   const cleanTitle = String(input.title || 'DVHIDEOUT').trim().slice(0, 100);
@@ -167,7 +233,9 @@ export async function dispatchPushToRecipients(input: DispatchPushInput): Promis
   const cleanUrl = sanitizeRelativeUrl(input.url);
   const cleanTag = String(input.tag || 'dvhideout-push').slice(0, 64);
   const cleanIcon =
-    typeof input.icon === 'string' && input.icon.startsWith('https://')
+    typeof input.icon === 'string' &&
+    input.icon.startsWith('https://') &&
+    !input.icon.includes('placehold.co')
       ? input.icon.slice(0, 500)
       : '/pwa-192x192.png';
 
@@ -197,8 +265,8 @@ export async function dispatchPushToRecipients(input: DispatchPushInput): Promis
             }
           });
         }
-      } catch {
-        // Ignore single recipient read failure
+      } catch (err) {
+        console.warn(`Push recipient lookup failed for ${uid}:`, (err as Error)?.message);
       }
     })
   );
@@ -206,9 +274,11 @@ export async function dispatchPushToRecipients(input: DispatchPushInput): Promis
   let sentCount = 0;
   let failedCount = 0;
   const expiredEndpoints: string[] = [];
+  const failureReasons: string[] = [];
 
-  if (webPushConfigured && subscriptions.length > 0) {
-    const dedupSubs = Array.from(new Map(subscriptions.map((s) => [s.endpoint, s])).values());
+  const dedupSubs = Array.from(new Map(subscriptions.map((s) => [s.endpoint, s])).values());
+
+  if (webPushConfigured && dedupSubs.length > 0) {
     const payload = JSON.stringify({
       title: cleanTitle,
       body: cleanBody,
@@ -227,12 +297,24 @@ export async function dispatchPushToRecipients(input: DispatchPushInput): Promis
               keys: { p256dh: sub.keys.p256dh, auth: sub.keys.auth },
             },
             payload,
-            { TTL: 86400 }
+            {
+              TTL: 86400,
+              urgency: 'high',
+              vapidDetails: {
+                subject,
+                publicKey,
+                privateKey,
+              },
+            }
           );
           sentCount++;
         } catch (err: any) {
           failedCount++;
           const status = err?.statusCode;
+          const bodyMsg = typeof err?.body === 'string' ? err.body.slice(0, 120) : '';
+          const reason = `${status || 'ERR'}: ${bodyMsg || err?.message || 'Push send failed'}`;
+          failureReasons.push(reason);
+          console.warn('Web Push sendNotification error:', reason);
           if (status === 404 || status === 410) {
             expiredEndpoints.push(sub.endpoint);
           }
@@ -267,11 +349,20 @@ export async function dispatchPushToRecipients(input: DispatchPushInput): Promis
         });
         sentCount += result.successCount;
         failedCount += result.failureCount;
-      } catch {
+      } catch (err: any) {
         failedCount += fcmTokens.length;
+        failureReasons.push(`FCM: ${err?.message || 'Multicast failed'}`);
       }
     }
   }
 
-  return { sentCount, failedCount, expiredEndpoints, webPushConfigured };
+  return {
+    sentCount,
+    failedCount,
+    matchedSubscriptions: dedupSubs.length,
+    expiredEndpoints,
+    webPushConfigured,
+    vapidKeyPairValid,
+    failureReasons: failureReasons.slice(0, 5),
+  };
 }

@@ -153,16 +153,26 @@ export default function NotificationsSettingsPage() {
       const res = await sendSelfTestPush(user.avatarUrl);
       if (res.remoteSentCount > 0) {
         toast({
-          title: 'Phone push sent',
-          description: `Delivered across ${res.remoteSentCount} registered device${
+          title: 'Phone push delivered',
+          description: `Sent via Push Service to ${res.remoteSentCount} device${
             res.remoteSentCount === 1 ? '' : 's'
           }.`,
         });
+      } else if (res.matchedSubscriptions > 0 && res.failedCount > 0) {
+        toast({
+          title: 'Push service rejected device subscription',
+          description:
+            res.failureReasons[0] ||
+            'Tap Refresh Device Registration to issue a fresh subscription for this phone.',
+          variant: 'destructive',
+        });
       } else if (res.localShown) {
         toast({
-          title: 'Device test displayed',
+          title: 'Local device test shown',
           description: res.webPushConfigured
-            ? 'Shown via your active service worker.'
+            ? res.vapidKeyPairValid
+              ? 'No active device subscription found yet for this account—tap Refresh Device Registration above.'
+              : 'VAPID_PUBLIC_KEY and VAPID_PRIVATE_KEY in Secrets do not match each other.'
             : 'Shown via your browser service worker. Add VAPID keys in Secrets for closed-app delivery.',
         });
       } else {
@@ -250,10 +260,15 @@ export default function NotificationsSettingsPage() {
                     <Loader2 className="h-4 w-4 animate-spin text-muted-foreground shrink-0" />
                     <span>Checking server...</span>
                   </>
-                ) : serverConfig?.webPushConfigured ? (
+                ) : serverConfig?.webPushConfigured && serverConfig?.vapidKeyPairValid !== false ? (
                   <>
                     <CheckCircle2 className="h-4 w-4 text-emerald-500 shrink-0" />
                     <span>Active (VAPID ready)</span>
+                  </>
+                ) : serverConfig?.webPushConfigured && serverConfig?.vapidKeyPairValid === false ? (
+                  <>
+                    <ShieldAlert className="h-4 w-4 text-destructive shrink-0" />
+                    <span>VAPID key mismatch</span>
                   </>
                 ) : (
                   <>
@@ -264,6 +279,17 @@ export default function NotificationsSettingsPage() {
               </div>
             </div>
           </div>
+
+          {!loadingConfig && serverConfig?.webPushConfigured && serverConfig?.vapidKeyPairValid === false && (
+            <div className="rounded-xl border border-destructive/30 bg-destructive/10 p-3.5 text-xs sm:text-sm text-destructive space-y-1">
+              <p className="font-semibold">VAPID Public and Private keys do not match</p>
+              <p className="opacity-90">
+                Run <code>npx web-push generate-vapid-keys</code> once and update both{' '}
+                <code>VAPID_PUBLIC_KEY</code> and <code>VAPID_PRIVATE_KEY</code> in Secrets from the
+                same pair, then tap Refresh Device Registration.
+              </p>
+            </div>
+          )}
 
           {embedded && notificationPermission !== 'granted' && (
             <div className="rounded-xl border border-primary/30 bg-primary/10 p-3.5 sm:p-4 space-y-3 text-xs sm:text-sm">
