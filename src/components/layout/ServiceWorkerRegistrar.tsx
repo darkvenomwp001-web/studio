@@ -20,43 +20,17 @@ export default function ServiceWorkerRegistrar() {
 
     const registerSW = async () => {
       try {
+        // Remove conflicting legacy /firebase-messaging-sw.js registrations so /sw.js is the single unified push worker
+        const regs = await navigator.serviceWorker.getRegistrations().catch(() => []);
+        for (const r of regs) {
+          if (r.active?.scriptURL?.includes('firebase-messaging-sw.js') || r.scope.includes('firebase-cloud-messaging-push-scope')) {
+            await r.unregister().catch(() => {});
+          }
+        }
+
         const reg = await navigator.serviceWorker.register('/sw.js', { scope: '/' });
         reg.update().catch(() => {});
         await navigator.serviceWorker.ready;
-
-        // Also register FCM worker on its isolated scope when FCM VAPID key is present
-        let hasFcmVapid = Boolean(process.env.NEXT_PUBLIC_FIREBASE_VAPID_KEY);
-        if (!hasFcmVapid) {
-          try {
-            const cfgRes = await fetch(
-              `/api/push/config?v=${encodeURIComponent(APP_VERSION)}&t=${Date.now()}`,
-              { cache: 'no-store' }
-            );
-            if (cfgRes.ok) {
-              const cfg = await cfgRes.json();
-              hasFcmVapid = Boolean(cfg?.fcmVapidKey);
-            }
-          } catch {
-            // ignore config fetch error
-          }
-        }
-        if (hasFcmVapid) {
-          const params = new URLSearchParams({
-            apiKey: process.env.NEXT_PUBLIC_FIREBASE_API_KEY || '',
-            authDomain: process.env.NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN || '',
-            projectId: process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID || '',
-            storageBucket: process.env.NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET || '',
-            messagingSenderId: process.env.NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID || '183243030955',
-            appId: process.env.NEXT_PUBLIC_FIREBASE_APP_ID || '',
-          });
-          if (params.get('apiKey')) {
-            navigator.serviceWorker
-              .register(`/firebase-messaging-sw.js?${params.toString()}`, {
-                scope: '/firebase-cloud-messaging-push-scope',
-              })
-              .catch(() => {});
-          }
-        }
 
         // Proactively warm /library in cache if online
         if (navigator.onLine && 'caches' in window) {

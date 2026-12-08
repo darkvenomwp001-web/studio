@@ -120,6 +120,7 @@ import SpotifyPlayer from '@/components/shared/SpotifyPlayer';
 import SongSearch from '@/components/status/SongSearch';
 import StatusViewer from '@/components/status/StatusViewer';
 import { sendRemotePush } from '@/lib/push-client';
+import { getNotificationAdminConfig, resolveNotificationContent } from '@/lib/notification-templates';
 import {
   CHAT_THEMES,
   QUICK_REACT_EMOJIS,
@@ -558,16 +559,25 @@ export default function MessagesWorkspace() {
                   (id) => id !== currentUser.id && !conv?.mutedBy?.includes(id) && !conv?.ignoredBy?.includes(id)
                 );
                 if (recipients.length > 0) {
-                  void sendRemotePush({
-                    recipientIds: recipients,
-                    title: currentUser.displayName || `@${currentUser.username}`,
-                    body:
-                      item.revealMode === 'view_once' || item.revealMode === 'tap_reveal'
-                        ? 'Sent a secret message'
-                        : item.content?.slice(0, 120) || 'Sent an attachment',
-                    url: `/notifications?conversationId=${cid}`,
-                    tag: `chat-${cid}-${item.id || Date.now()}`,
-                    icon: currentUser.avatarUrl,
+                  const rawBody =
+                    item.revealMode === 'view_once' || item.revealMode === 'tap_reveal'
+                      ? 'Sent a secret message'
+                      : item.content?.slice(0, 120) || 'Sent an attachment';
+                  void getNotificationAdminConfig().then((cfg) => {
+                    const resolved = resolveNotificationContent(cfg, 'direct_message', {
+                      actorName: currentUser.displayName || `@${currentUser.username}`,
+                      actorUsername: currentUser.username,
+                      rawMessage: rawBody,
+                    });
+                    if (!resolved.enabled) return;
+                    return sendRemotePush({
+                      recipientIds: recipients,
+                      title: resolved.title,
+                      body: resolved.message,
+                      url: `/notifications?conversationId=${cid}`,
+                      tag: `chat-${cid}-${item.id || Date.now()}`,
+                      icon: currentUser.avatarUrl,
+                    });
                   });
                 }
               }
@@ -918,14 +928,22 @@ export default function MessagesWorkspace() {
           !targetConv?.ignoredBy?.includes(id)
       );
       if (pushRecipients.length > 0) {
-        await sendRemotePush({
-          recipientIds: pushRecipients,
-          title: currentUser.displayName || `@${currentUser.username}`,
-          body: isVanishActive ? 'Sent a disappearing message' : summaryContent.slice(0, 140),
-          url: `/notifications?conversationId=${targetId}`,
-          tag: `chat-${targetId}-${Date.now()}`,
-          icon: currentUser.avatarUrl,
+        const cfg = await getNotificationAdminConfig();
+        const resolved = resolveNotificationContent(cfg, 'direct_message', {
+          actorName: currentUser.displayName || `@${currentUser.username}`,
+          actorUsername: currentUser.username,
+          rawMessage: isVanishActive ? 'Sent a disappearing message' : summaryContent.slice(0, 140),
         });
+        if (resolved.enabled) {
+          await sendRemotePush({
+            recipientIds: pushRecipients,
+            title: resolved.title,
+            body: resolved.message,
+            url: `/notifications?conversationId=${targetId}`,
+            tag: `chat-${targetId}-${Date.now()}`,
+            icon: currentUser.avatarUrl,
+          });
+        }
       }
 
       if (!targetConversationId) {

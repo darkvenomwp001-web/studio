@@ -54,6 +54,7 @@ import {
   showServiceWorkerNotification,
   type RegisterPushResult,
 } from '@/lib/push-client';
+import { getNotificationAdminConfig, resolveNotificationContent } from '@/lib/notification-templates';
 
 const USER_STORAGE_NAME = 'litverse_user_info';
 const OFFLINE_USER_STORAGE_NAME = 'litverse_offline_user';
@@ -833,8 +834,37 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [handleAchievementUnlock, toast, showIsland, addSavedAccount]);
 
   const addNotification = useCallback(async (notificationData: Omit<NotificationType, 'id' | 'timestamp' | 'isRead'>) => {
+    if (!db) return;
     const currentActorId = user?.id || auth?.currentUser?.uid;
-    const newNotifData = { ...notificationData, timestamp: serverTimestamp(), isRead: false };
+    const actorName =
+      notificationData.actor?.displayName ||
+      (notificationData.actor?.username ? `@${notificationData.actor.username}` : 'DVHIDEOUT');
+    const cfg = await Promise.race([
+      getNotificationAdminConfig(),
+      new Promise<null>((resolve) => setTimeout(() => resolve(null), 1500)),
+    ]);
+    const resolved = cfg
+      ? resolveNotificationContent(cfg, notificationData.type, {
+          actorName,
+          actorUsername: notificationData.actor?.username,
+          rawMessage: notificationData.message || 'You have a new update.',
+        })
+      : {
+          enabled: true,
+          title: actorName,
+          message: notificationData.message || 'You have a new update.',
+        };
+
+    if (!resolved.enabled) {
+      return;
+    }
+
+    const newNotifData = {
+      ...notificationData,
+      message: resolved.message,
+      timestamp: serverTimestamp(),
+      isRead: false,
+    };
 
     const docPromise = addDoc(collection(db, 'notifications'), newNotifData).catch(async () => {
       errorEmitter.emit(
@@ -851,10 +881,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       notificationData.userId && notificationData.userId !== currentActorId
         ? sendRemotePush({
             recipientIds: [notificationData.userId],
-            title:
-              notificationData.actor?.displayName ||
-              (notificationData.actor?.username ? `@${notificationData.actor.username}` : 'DVHIDEOUT'),
-            body: notificationData.message || 'You have a new update.',
+            title: resolved.title,
+            body: resolved.message,
             url: notificationData.link || '/notifications',
             tag: `notif-${notificationData.type || 'general'}-${Date.now()}`,
             icon: notificationData.actor?.avatarUrl,
@@ -902,10 +930,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // Silently ensure device Web Push subscription stays registered when permission is already granted
   useEffect(() => {
     if (!user?.id || user.isAnonymous) return;
+    void getNotificationAdminConfig().catch(() => {});
     if (typeof window === 'undefined' || !('Notification' in window)) return;
     if (Notification.permission === 'granted') {
       registerDeviceForPush(user.id, { silent: true }).catch(() => {});
     }
+    if (!('serviceWorker' in navigator)) return;
+    const handleSwMessage = (event: MessageEvent) => {
+      if (event.data?.type === 'PUSH_SUBSCRIPTION_ROTATED' && Notification.permission === 'granted') {
+        registerDeviceForPush(user.id, { silent: true }).catch(() => {});
+      }
+    };
+    navigator.serviceWorker.addEventListener('message', handleSwMessage);
+    return () => {
+      navigator.serviceWorker.removeEventListener('message', handleSwMessage);
+    };
   }, [user?.id, user?.isAnonymous]);
 
   const enablePushNotifications = useCallback(async (options?: { forceResubscribe?: boolean }): Promise<RegisterPushResult | void> => {
@@ -1261,9 +1300,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const hasDevicePushSubscription = Boolean(
-    (user?.pushSubscriptions && user.pushSubscriptions.length > 0) ||
-    fcmToken ||
-    (user?.fcmTokens && user.fcmTokens.length > 0)
+    user?.pushSubscriptions && user.pushSubscriptions.length > 0
   );
 
   const contextValue = useMemo(() => ({

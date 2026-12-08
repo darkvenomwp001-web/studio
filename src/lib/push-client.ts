@@ -164,6 +164,87 @@ export async function fetchPushServerConfig(): Promise<PushServerConfig> {
   };
 }
 
+async function getActiveMainServiceWorker(): Promise<ServiceWorkerRegistration | null> {
+  if (typeof window === 'undefined' || !('serviceWorker' in navigator)) return null;
+  try {
+    const regs = await navigator.serviceWorker.getRegistrations().catch(() => []);
+    for (const r of regs) {
+      if (
+        r.active?.scriptURL?.includes('firebase-messaging-sw.js') ||
+        r.scope.includes('firebase-cloud-messaging-push-scope')
+      ) {
+        await r.unregister().catch(() => {});
+      }
+    }
+
+    let reg = await navigator.serviceWorker.getRegistration('/').catch(() => undefined);
+    if (!reg || !reg.active?.scriptURL?.includes('/sw.js')) {
+      reg = await navigator.serviceWorker.register('/sw.js', { scope: '/' });
+    }
+
+    if (!reg.active) {
+      await Promise.race([
+        navigator.serviceWorker.ready,
+        new Promise((resolve) => setTimeout(resolve, 4000)),
+      ]);
+      reg = (await navigator.serviceWorker.getRegistration('/').catch(() => undefined)) || reg;
+    }
+    return reg || null;
+  } catch {
+    return null;
+  }
+}
+
+export async function getThisDevicePushStatus(
+  accountSubscriptions?: PushSubscriptionRecord[]
+): Promise<{
+  supported: boolean;
+  hasLocalPushSubscription: boolean;
+  syncedWithAccount: boolean;
+  endpoint: string | null;
+}> {
+  if (
+    typeof window === 'undefined' ||
+    !('serviceWorker' in navigator) ||
+    !('PushManager' in window)
+  ) {
+    return {
+      supported: false,
+      hasLocalPushSubscription: false,
+      syncedWithAccount: false,
+      endpoint: null,
+    };
+  }
+  try {
+    const reg = await navigator.serviceWorker.getRegistration('/');
+    const sub = reg ? await reg.pushManager.getSubscription() : null;
+    if (!sub?.endpoint) {
+      return {
+        supported: true,
+        hasLocalPushSubscription: false,
+        syncedWithAccount: false,
+        endpoint: null,
+      };
+    }
+    const synced = Array.isArray(accountSubscriptions)
+      ? accountSubscriptions.some((s) => s?.endpoint === sub.endpoint)
+      : false;
+    return {
+      supported: true,
+      hasLocalPushSubscription: true,
+      syncedWithAccount: synced,
+      endpoint: sub.endpoint,
+    };
+  } catch {
+    return {
+      supported: true,
+      hasLocalPushSubscription: false,
+      syncedWithAccount: false,
+      endpoint: null,
+    };
+  }
+}
+
 /**
  * Displays a notification safely through the active Service Worker.
  * Required on Android Chrome & mobile PWAs where `new Notification()` throws an error.
@@ -209,38 +290,32 @@ export async function showServiceWorkerNotification(payload: {
   if (Notification.permission !== 'granted') return false;
 
   try {
-    if ('serviceWorker' in navigator) {
-      const reg =
-        (await navigator.serviceWorker.getRegistration('/')) ||
-        (await navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(() => undefined)) ||
-        (await navigator.serviceWorker.ready);
+    const reg = await getActiveMainServiceWorker();
+    if (reg && typeof reg.showNotification === 'function') {
+      await reg.showNotification(payload.title || 'DVHIDEOUT', {
+        body: payload.body || '',
+        icon: safeIcon,
+        badge: '/badge-72x72.png',
+        tag: payload.tag || 'dvhideout-alert',
+        renotify: true,
+        vibrate: [110, 50, 110],
+        data: { url: payload.url || '/notifications' },
+      } as NotificationOptions);
+      return true;
+    }
 
-      if (reg && typeof reg.showNotification === 'function') {
-        await reg.showNotification(payload.title || 'DVHIDEOUT', {
+    if (reg?.active) {
+      reg.active.postMessage({
+        type: 'SHOW_NOTIFICATION',
+        payload: {
+          title: payload.title || 'DVHIDEOUT',
           body: payload.body || '',
           icon: safeIcon,
-          badge: '/badge-72x72.png',
+          url: payload.url || '/notifications',
           tag: payload.tag || 'dvhideout-alert',
-          renotify: true,
-          vibrate: [110, 50, 110],
-          data: { url: payload.url || '/notifications' },
-        } as NotificationOptions);
-        return true;
-      }
-
-      if (reg?.active) {
-        reg.active.postMessage({
-          type: 'SHOW_NOTIFICATION',
-          payload: {
-            title: payload.title || 'DVHIDEOUT',
-            body: payload.body || '',
-            icon: safeIcon,
-            url: payload.url || '/notifications',
-            tag: payload.tag || 'dvhideout-alert',
-          },
-        });
-        return true;
-      }
+        },
+      });
+      return true;
     }
   } catch {
     // Fallback below for desktop browsers without active SW
@@ -351,6 +426,8 @@ export async function registerDeviceForPush(
   let hasSubscription = false;
   let subscribeError: string | undefined;
 
+  let activeSwReg: ServiceWorkerRegistration | null = null;
+
   // 1. Standard Web Push API (Android Chrome, iOS 16.4+ PWA, Desktop)
   if (
     'serviceWorker' in navigator &&
@@ -359,11 +436,13 @@ export async function registerDeviceForPush(
     config.vapidKeyPairValid !== false
   ) {
     try {
-      await navigator.serviceWorker.register('/sw.js', { scope: '/' });
-      const reg = await navigator.serviceWorker.ready;
+      activeSwReg = await getActiveMainServiceWorker();
+      if (!activeSwReg) {
+        throw new Error('Service Worker did not activate in time.');
+      }
 
       const desiredKey = urlBase64ToUint8Array(config.vapidPublicKey);
-      let subscription = await reg.pushManager.getSubscription();
+      let subscription = await activeSwReg.pushManager.getSubscription();
       const removedEndpoints = new Set<string>();
 
       if (options?.forceResubscribe && subscription) {
@@ -381,18 +460,18 @@ export async function registerDeviceForPush(
 
       if (!subscription) {
         try {
-          subscription = await reg.pushManager.subscribe({
+          subscription = await activeSwReg.pushManager.subscribe({
             userVisibleOnly: true,
             applicationServerKey: desiredKey as BufferSource,
           });
         } catch (err: any) {
           if (err?.name === 'InvalidStateError') {
-            const stale = await reg.pushManager.getSubscription();
+            const stale = await activeSwReg.pushManager.getSubscription();
             if (stale) {
               removedEndpoints.add(stale.endpoint);
               await stale.unsubscribe().catch(() => {});
             }
-            subscription = await reg.pushManager.subscribe({
+            subscription = await activeSwReg.pushManager.subscribe({
               userVisibleOnly: true,
               applicationServerKey: desiredKey as BufferSource,
             });
@@ -470,13 +549,17 @@ export async function registerDeviceForPush(
     }
   }
 
-  // 2. Optional Firebase Cloud Messaging token registration
+  // 2. Firebase Cloud Messaging token registration (unified onto /sw.js, only counted when server FCM Admin SDK is configured)
   const fcmVapidKey = config.fcmVapidKey || process.env.NEXT_PUBLIC_FIREBASE_VAPID_KEY;
-  if (fcmVapidKey) {
+  if (fcmVapidKey && config.fcmConfigured) {
     try {
       const messaging = await getMessagingInstance();
-      if (messaging && db) {
-        const token = await getToken(messaging, { vapidKey: fcmVapidKey }).catch(() => null);
+      const swForFcm = activeSwReg || (await getActiveMainServiceWorker());
+      if (messaging && db && swForFcm) {
+        const token = await getToken(messaging, {
+          vapidKey: fcmVapidKey,
+          serviceWorkerRegistration: swForFcm,
+        }).catch(() => null);
         if (token) {
           await updateDoc(doc(db, 'users', userId), { fcmTokens: arrayUnion(token) }).catch(
             () => {}
@@ -531,6 +614,7 @@ export async function sendRemotePush(payload: {
 
     const res = await fetch('/api/push/send', {
       method: 'POST',
+      keepalive: true,
       headers: {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${idToken}`,
@@ -552,7 +636,10 @@ export async function sendRemotePush(payload: {
   }
 }
 
-export async function sendSelfTestPush(fallbackIcon?: string): Promise<{
+export async function sendSelfTestPush(
+  fallbackIcon?: string,
+  customPayload?: { title?: string; body?: string; url?: string; tag?: string; delayMs?: number }
+): Promise<{
   remoteSentCount: number;
   failedCount: number;
   matchedSubscriptions: number;
@@ -575,9 +662,23 @@ export async function sendSelfTestPush(fallbackIcon?: string): Promise<{
       const runServerTest = async () => {
         const res = await fetch('/api/push/test', {
           method: 'POST',
+          keepalive: true,
           headers: {
+            'Content-Type': 'application/json',
             Authorization: `Bearer ${idToken}`,
           },
+          body: JSON.stringify(
+            customPayload
+              ? {
+                  title: customPayload.title,
+                  body: customPayload.body,
+                  url: customPayload.url,
+                  tag: customPayload.tag,
+                  delayMs: customPayload.delayMs,
+                  icon: fallbackIcon,
+                }
+              : {}
+          ),
         });
         if (!res.ok) return null;
         return await res.json();
@@ -592,6 +693,7 @@ export async function sendSelfTestPush(fallbackIcon?: string): Promise<{
         // Auto-heal: if server VAPID is valid and permission is granted, but no subscriptions
         // succeeded (e.g. stale keypair or unlinked browser), force-resubscribe and retry once.
         const needsAutoRecover =
+          !customPayload?.delayMs &&
           (data?.sentCount || 0) === 0 &&
           Boolean(data?.webPushConfigured) &&
           Boolean(data?.vapidKeyPairValid) &&
@@ -631,15 +733,17 @@ export async function sendSelfTestPush(fallbackIcon?: string): Promise<{
   }
 
   let localShown = false;
-  if (remoteSentCount === 0) {
+  if (remoteSentCount === 0 && !customPayload?.delayMs) {
     localShown = await showServiceWorkerNotification({
-      title: 'DVHIDEOUT Phone Notification',
-      body: webPushConfigured
-        ? 'Local test alert shown. Check Settings -> Notifications if remote background delivery failed.'
-        : 'Browser & PWA notifications work! Add VAPID keys in Secrets to receive pushes when the app is closed.',
+      title: customPayload?.title || 'DVHIDEOUT Phone Notification',
+      body:
+        customPayload?.body ||
+        (webPushConfigured
+          ? 'Local test alert shown. Check Settings -> Notifications if remote background delivery failed.'
+          : 'Browser & PWA notifications work! Add VAPID keys in Secrets to receive pushes when the app is closed.'),
       icon: fallbackIcon || '/pwa-192x192.png',
-      url: '/settings/notifications',
-      tag: 'dvhideout-test-local',
+      url: customPayload?.url || '/settings/notifications',
+      tag: customPayload?.tag || 'dvhideout-test-local',
     });
   }
 

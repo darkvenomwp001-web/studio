@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/hooks/useAuth';
 import { Button } from '@/components/ui/button';
@@ -20,12 +21,17 @@ import {
   RefreshCw,
   ExternalLink,
   Copy,
+  Crown,
+  SlidersHorizontal,
+  Sparkles,
+  Timer,
 } from 'lucide-react';
 import { Separator } from '@/components/ui/separator';
 import { useToast } from '@/hooks/use-toast';
 import { Input } from '@/components/ui/input';
 import {
   fetchPushServerConfig,
+  getThisDevicePushStatus,
   isEmbeddedFrame,
   isInAppBrowser,
   sendSelfTestPush,
@@ -34,6 +40,7 @@ import {
 import { usePWAInstall } from '@/hooks/usePWAInstall';
 import { PWAInstallButton } from '@/components/pwa/PWAInstallButton';
 import { APP_VERSION_LABEL } from '@/lib/app-version';
+import { isAppOwner, isPremiumOrOwner } from '@/lib/ownership';
 
 export default function NotificationsSettingsPage() {
   const {
@@ -52,22 +59,49 @@ export default function NotificationsSettingsPage() {
   const { isInstalled, isIOS } = usePWAInstall();
 
   const [serverConfig, setServerConfig] = useState<PushServerConfig | null>(null);
-  const [loadingConfig, setLoadingConfig] = useState(true);
+  const [loadingConfig, setLoadingConfig] = useState(false);
   const [testingPush, setTestingPush] = useState(false);
+  const [testingDelayedPush, setTestingDelayedPush] = useState(false);
   const [updatingApp, setUpdatingApp] = useState(false);
   const [embedded, setEmbedded] = useState(false);
   const [inAppBrowser, setInAppBrowser] = useState(false);
+  const [isNativeCapacitor, setIsNativeCapacitor] = useState(false);
+  const [thisDeviceStatus, setThisDeviceStatus] = useState<{
+    supported: boolean;
+    hasLocalPushSubscription: boolean;
+    syncedWithAccount: boolean;
+  } | null>(null);
   const [directUrl, setDirectUrl] = useState('/settings/notifications');
+
+  const isOwner = isAppOwner(user);
+  const isPremium = !isOwner && isPremiumOrOwner(user);
 
   useEffect(() => {
     setEmbedded(isEmbeddedFrame());
     setInAppBrowser(isInAppBrowser());
     if (typeof window !== 'undefined') {
       setDirectUrl(window.location.href);
+      setIsNativeCapacitor(Boolean((window as any).Capacitor?.isNativePlatform?.()));
     }
     void refreshNotificationPermission();
+  }, [refreshNotificationPermission]);
+
+  useEffect(() => {
+    if (!user?.id) return;
+    void getThisDevicePushStatus(user.pushSubscriptions).then((status) => {
+      setThisDeviceStatus(status);
+    });
+  }, [user?.id, user?.pushSubscriptions, notificationPermission]);
+
+  useEffect(() => {
+    if (!isOwner) {
+      setServerConfig(null);
+      setLoadingConfig(false);
+      return;
+    }
 
     let active = true;
+    setLoadingConfig(true);
     fetchPushServerConfig()
       .then((cfg) => {
         if (active) setServerConfig(cfg);
@@ -78,7 +112,7 @@ export default function NotificationsSettingsPage() {
     return () => {
       active = false;
     };
-  }, [refreshNotificationPermission]);
+  }, [isOwner]);
 
   if (loading || !user) {
     return (
@@ -89,6 +123,7 @@ export default function NotificationsSettingsPage() {
   }
 
   const copyToClipboard = () => {
+    if (!isOwner) return;
     if (fcmToken) {
       navigator.clipboard.writeText(fcmToken);
       toast({ title: 'Copied!', description: 'FCM token copied to clipboard.' });
@@ -113,11 +148,17 @@ export default function NotificationsSettingsPage() {
 
   const handleEnableOrRefresh = async () => {
     const livePerm = await refreshNotificationPermission();
+    const shouldForceResubscribe = isOwner && livePerm === 'granted';
     const result = await enablePushNotifications({
-      forceResubscribe: livePerm === 'granted',
+      forceResubscribe: shouldForceResubscribe,
     });
-    const cfg = await fetchPushServerConfig();
-    setServerConfig(cfg);
+    if (isOwner) {
+      const cfg = await fetchPushServerConfig();
+      setServerConfig(cfg);
+    }
+    void getThisDevicePushStatus(user?.pushSubscriptions).then((status) => {
+      setThisDeviceStatus(status);
+    });
     if (result && !result.ok && result.reason === 'ios_install_required') {
       toast({
         title: 'Add to Home Screen first',
@@ -127,7 +168,54 @@ export default function NotificationsSettingsPage() {
     }
   };
 
+  const handleSendDelayedBackgroundTest = async () => {
+    if (!isOwner) return;
+    const livePerm = await refreshNotificationPermission();
+    if (livePerm !== 'granted') {
+      toast({
+        title: 'Enable Phone Notifications first',
+        description: 'Allow notifications on this browser/PWA first, then run the 5s closed-app test.',
+        variant: 'destructive',
+      });
+      return;
+    }
+
+    setTestingDelayedPush(true);
+    toast({
+      title: 'Minimize or close the app NOW',
+      description: 'Sending a real background push in 5 seconds...',
+    });
+    try {
+      const res = await sendSelfTestPush(user.avatarUrl, {
+        delayMs: 5000,
+        title: 'DVHIDEOUT Background Push',
+        body: 'Closed-app notification worked while you were outside the app!',
+        url: '/settings/notifications',
+        tag: `bg-test-${Date.now()}`,
+      });
+      if (res.remoteSentCount > 0) {
+        toast({
+          title: 'Background push delivered',
+          description: `Sent to ${res.remoteSentCount} registered device${res.remoteSentCount === 1 ? '' : 's'}.`,
+        });
+      } else {
+        toast({
+          title: 'Background push did not deliver',
+          description:
+            res.failureReasons[0] ||
+            (serverConfig?.webPushConfigured === false
+              ? 'This host is missing VAPID keys in Environment Variables.'
+              : 'Tap Refresh Device Registration on this phone and retry.'),
+          variant: 'destructive',
+        });
+      }
+    } finally {
+      setTestingDelayedPush(false);
+    }
+  };
+
   const handleSendTest = async () => {
+    if (!isOwner) return;
     const livePerm = await refreshNotificationPermission();
     if (embedded && livePerm !== 'granted') {
       toast({
@@ -195,6 +283,7 @@ export default function NotificationsSettingsPage() {
   };
 
   const handleUpdateAndRecheckApp = async () => {
+    if (!isOwner) return;
     setUpdatingApp(true);
     try {
       if (typeof window !== 'undefined') {
@@ -255,9 +344,25 @@ export default function NotificationsSettingsPage() {
           <Badge variant="outline" className="rounded-lg font-semibold text-xs">
             {APP_VERSION_LABEL}
           </Badge>
+          {isOwner && (
+            <Badge className="rounded-lg bg-primary text-primary-foreground font-semibold text-xs gap-1">
+              <Crown className="h-3.5 w-3.5" />
+              <span>Owner Controls</span>
+            </Badge>
+          )}
+          {isPremium && (
+            <Badge className="rounded-lg bg-amber-500/15 text-amber-500 border border-amber-500/30 font-semibold text-xs gap-1">
+              <Crown className="h-3.5 w-3.5" />
+              <span>Premium Priority</span>
+            </Badge>
+          )}
         </div>
         <p className="text-sm text-muted-foreground">
-          Manage phone lock-screen alerts, app installation, and email preferences.
+          {isOwner
+            ? 'Manage device push diagnostics, automated alert wording, and email preferences.'
+            : isPremium
+              ? 'Manage your Premium priority lock-screen alerts, app installation, and email preferences.'
+              : 'Manage phone lock-screen alerts, app installation, and email preferences.'}
         </p>
       </header>
 
@@ -266,7 +371,11 @@ export default function NotificationsSettingsPage() {
           <div className="flex flex-wrap items-center justify-between gap-2">
             <CardTitle className="flex items-center gap-2 text-lg sm:text-xl">
               <Smartphone className="h-5 w-5 text-primary shrink-0" />
-              Phone &amp; Push Notifications
+              <span>
+                {isPremium
+                  ? 'Priority Phone & Push Notifications'
+                  : 'Phone & Push Notifications'}
+              </span>
             </CardTitle>
             <Badge
               variant={notificationPermission === 'granted' ? 'default' : 'secondary'}
@@ -276,20 +385,45 @@ export default function NotificationsSettingsPage() {
             </Badge>
           </div>
           <CardDescription>
-            Receive instant alerts on your phone for new direct messages, chapters, mentions, and letters.
+            {isPremium
+              ? 'Priority delivery for Hideout drops, new chapters, reader letters, and VIP messages.'
+              : 'Receive instant alerts on your phone for new direct messages, chapters, mentions, and letters.'}
           </CardDescription>
         </CardHeader>
 
         <CardContent className="space-y-5">
-          {/* Device & Server Status Grid */}
+          {isPremium && (
+            <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3.5 flex items-start gap-3">
+              <Sparkles className="h-4 w-4 text-amber-500 shrink-0 mt-0.5" />
+              <div className="space-y-0.5 text-xs sm:text-sm">
+                <p className="font-semibold text-foreground">Premium Priority Push Enabled</p>
+                <p className="text-muted-foreground">
+                  Your account is queued in the fast-lane alert tier for Hideout broadcasts, chapter drops, and messages.
+                </p>
+              </div>
+            </div>
+          )}
+
+          {/* Device Status Grid (Server diagnostics shown strictly to Owner) */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="rounded-xl border border-border/60 bg-muted/30 p-3.5 space-y-1 min-w-0">
               <p className="text-xs font-medium text-muted-foreground">Phone &amp; In-App Delivery</p>
               <div className="flex items-center gap-2 text-sm font-semibold">
-                {hasDevicePushSubscription ? (
+                {thisDeviceStatus?.syncedWithAccount ? (
                   <>
                     <CheckCircle2 className="h-4 w-4 text-emerald-500 shrink-0" />
-                    <span>Subscribed on account</span>
+                    <span>This device registered for background push</span>
+                  </>
+                ) : hasDevicePushSubscription && notificationPermission === 'granted' ? (
+                  <>
+                    <CheckCircle2 className="h-4 w-4 text-emerald-500 shrink-0" />
+                    <span>
+                      {isOwner
+                        ? `Account linked (${user.pushSubscriptions?.length || 0} device${
+                            (user.pushSubscriptions?.length || 0) === 1 ? '' : 's'
+                          })`
+                        : 'Subscribed on account'}
+                    </span>
                   </>
                 ) : notificationPermission === 'granted' ? (
                   <>
@@ -305,49 +439,75 @@ export default function NotificationsSettingsPage() {
               </div>
             </div>
 
-            <div className="rounded-xl border border-border/60 bg-muted/30 p-3.5 space-y-1 min-w-0">
-              <p className="text-xs font-medium text-muted-foreground">Closed-App Background Push</p>
-              <div className="flex items-center gap-2 text-sm font-semibold">
-                {loadingConfig ? (
-                  <>
-                    <Loader2 className="h-4 w-4 animate-spin text-muted-foreground shrink-0" />
-                    <span>Checking server...</span>
-                  </>
-                ) : serverConfig?.configLoaded === false ? (
-                  <>
-                    <ShieldAlert className="h-4 w-4 text-amber-500 shrink-0" />
-                    <span>Check timed out (retry)</span>
-                  </>
-                ) : serverConfig?.webPushConfigured && serverConfig?.vapidKeyPairValid !== false ? (
-                  <>
-                    <CheckCircle2 className="h-4 w-4 text-emerald-500 shrink-0" />
-                    <span>
-                      {serverConfig.fcmConfigured
-                        ? 'Active (VAPID + FCM ready)'
-                        : 'Active (VAPID ready)'}
-                    </span>
-                  </>
-                ) : serverConfig?.fcmConfigured ? (
-                  <>
-                    <CheckCircle2 className="h-4 w-4 text-emerald-500 shrink-0" />
-                    <span>Active (FCM ready)</span>
-                  </>
-                ) : serverConfig?.webPushConfigured && serverConfig?.vapidKeyPairValid === false ? (
-                  <>
-                    <ShieldAlert className="h-4 w-4 text-destructive shrink-0" />
-                    <span>VAPID key mismatch</span>
-                  </>
-                ) : (
-                  <>
-                    <ShieldAlert className="h-4 w-4 text-amber-500 shrink-0" />
-                    <span>VAPID keys pending</span>
-                  </>
-                )}
+            {isOwner ? (
+              <div className="rounded-xl border border-border/60 bg-muted/30 p-3.5 space-y-1 min-w-0">
+                <p className="text-xs font-medium text-muted-foreground">Closed-App Background Push</p>
+                <div className="flex items-center gap-2 text-sm font-semibold">
+                  {loadingConfig ? (
+                    <>
+                      <Loader2 className="h-4 w-4 animate-spin text-muted-foreground shrink-0" />
+                      <span>Checking server...</span>
+                    </>
+                  ) : serverConfig?.configLoaded === false ? (
+                    <>
+                      <ShieldAlert className="h-4 w-4 text-amber-500 shrink-0" />
+                      <span>Check timed out (retry)</span>
+                    </>
+                  ) : serverConfig?.webPushConfigured && serverConfig?.vapidKeyPairValid !== false ? (
+                    <>
+                      <CheckCircle2 className="h-4 w-4 text-emerald-500 shrink-0" />
+                      <span>
+                        {serverConfig.fcmConfigured
+                          ? 'Active (VAPID + FCM ready)'
+                          : 'Active (VAPID ready)'}
+                      </span>
+                    </>
+                  ) : serverConfig?.fcmConfigured ? (
+                    <>
+                      <CheckCircle2 className="h-4 w-4 text-emerald-500 shrink-0" />
+                      <span>Active (FCM ready)</span>
+                    </>
+                  ) : serverConfig?.webPushConfigured && serverConfig?.vapidKeyPairValid === false ? (
+                    <>
+                      <ShieldAlert className="h-4 w-4 text-destructive shrink-0" />
+                      <span>VAPID key mismatch</span>
+                    </>
+                  ) : (
+                    <>
+                      <ShieldAlert className="h-4 w-4 text-amber-500 shrink-0" />
+                      <span>VAPID keys pending</span>
+                    </>
+                  )}
+                </div>
               </div>
-            </div>
+            ) : (
+              <div className="rounded-xl border border-border/60 bg-muted/30 p-3.5 space-y-1 min-w-0">
+                <p className="text-xs font-medium text-muted-foreground">
+                  {isPremium ? 'Alert Priority Tier' : 'Alert Channel'}
+                </p>
+                <div className="flex items-center gap-2 text-sm font-semibold">
+                  {isPremium ? (
+                    <>
+                      <Crown className="h-4 w-4 text-amber-500 shrink-0" />
+                      <span>Priority Instant Push</span>
+                    </>
+                  ) : notificationPermission === 'granted' ? (
+                    <>
+                      <CheckCircle2 className="h-4 w-4 text-emerald-500 shrink-0" />
+                      <span>Standard Phone Alerts</span>
+                    </>
+                  ) : (
+                    <>
+                      <Bell className="h-4 w-4 text-muted-foreground shrink-0" />
+                      <span>Standard Reader Alerts</span>
+                    </>
+                  )}
+                </div>
+              </div>
+            )}
           </div>
 
-          {!loadingConfig && serverConfig?.webPushConfigured && serverConfig?.vapidKeyPairValid === false && (
+          {isOwner && !loadingConfig && serverConfig?.webPushConfigured && serverConfig?.vapidKeyPairValid === false && (
             <div className="rounded-xl border border-destructive/30 bg-destructive/10 p-3.5 text-xs sm:text-sm text-destructive space-y-1">
               <p className="font-semibold">VAPID Public and Private keys do not match</p>
               <p className="opacity-90">
@@ -427,7 +587,8 @@ export default function NotificationsSettingsPage() {
             </div>
           )}
 
-          {!loadingConfig &&
+          {isOwner &&
+            !loadingConfig &&
             serverConfig?.configLoaded !== false &&
             !serverConfig?.webPushConfigured &&
             !serverConfig?.fcmConfigured && (
@@ -454,74 +615,142 @@ export default function NotificationsSettingsPage() {
             </div>
           )}
 
-          {/* Action Buttons */}
+          {/* Role-Specific Action Buttons */}
           <div className="flex flex-wrap items-center gap-2.5">
-            {notificationPermission !== 'granted' ? (
-              <Button
-                type="button"
-                onClick={handleEnableOrRefresh}
-                disabled={authLoading}
-                className="min-h-[44px] rounded-xl gap-2"
-              >
-                {authLoading ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                ) : notificationPermission === 'denied' ? (
-                  <RefreshCw className="h-4 w-4" />
+            {isOwner ? (
+              <>
+                {notificationPermission !== 'granted' ? (
+                  <Button
+                    type="button"
+                    onClick={handleEnableOrRefresh}
+                    disabled={authLoading}
+                    className="min-h-[44px] rounded-xl gap-2"
+                  >
+                    {authLoading ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : notificationPermission === 'denied' ? (
+                      <RefreshCw className="h-4 w-4" />
+                    ) : (
+                      <BellRing className="h-4 w-4" />
+                    )}
+                    <span>
+                      {notificationPermission === 'denied'
+                        ? 'Re-check & Enable Phone Notifications'
+                        : 'Enable Phone Notifications'}
+                    </span>
+                  </Button>
                 ) : (
-                  <BellRing className="h-4 w-4" />
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={handleEnableOrRefresh}
+                    disabled={authLoading}
+                    className="min-h-[44px] rounded-xl gap-2"
+                  >
+                    {authLoading ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : (
+                      <RefreshCw className="h-4 w-4" />
+                    )}
+                    <span>Refresh Device Registration</span>
+                  </Button>
                 )}
-                <span>
-                  {notificationPermission === 'denied'
-                    ? 'Re-check & Enable Phone Notifications'
-                    : 'Enable Phone Notifications'}
-                </span>
-              </Button>
+
+                <Button
+                  type="button"
+                  variant="secondary"
+                  onClick={handleSendTest}
+                  disabled={testingPush || testingDelayedPush}
+                  className="min-h-[44px] rounded-xl gap-2"
+                >
+                  {testingPush ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <Send className="h-4 w-4" />
+                  )}
+                  <span>Send Test Phone Notification</span>
+                </Button>
+
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={handleSendDelayedBackgroundTest}
+                  disabled={testingPush || testingDelayedPush}
+                  className="min-h-[44px] rounded-xl gap-2"
+                >
+                  {testingDelayedPush ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <Timer className="h-4 w-4" />
+                  )}
+                  <span>
+                    {testingDelayedPush ? 'Close App Now (5s)...' : 'Test Closed-App Push (5s)'}
+                  </span>
+                </Button>
+
+                <Button
+                  type="button"
+                  variant="ghost"
+                  onClick={handleUpdateAndRecheckApp}
+                  disabled={updatingApp}
+                  className="min-h-[44px] rounded-xl gap-2"
+                >
+                  {updatingApp ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <RefreshCw className="h-4 w-4" />
+                  )}
+                  <span>Sync {APP_VERSION_LABEL}</span>
+                </Button>
+              </>
             ) : (
-              <Button
-                type="button"
-                variant="outline"
-                onClick={handleEnableOrRefresh}
-                disabled={authLoading}
-                className="min-h-[44px] rounded-xl gap-2"
-              >
-                {authLoading ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
+              <>
+                {notificationPermission !== 'granted' ? (
+                  <Button
+                    type="button"
+                    onClick={handleEnableOrRefresh}
+                    disabled={authLoading}
+                    className={
+                      isPremium
+                        ? 'min-h-[44px] rounded-xl gap-2 bg-amber-500 text-black hover:bg-amber-400 font-semibold'
+                        : 'min-h-[44px] rounded-xl gap-2'
+                    }
+                  >
+                    {authLoading ? (
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                    ) : notificationPermission === 'denied' ? (
+                      <RefreshCw className="h-4 w-4" />
+                    ) : isPremium ? (
+                      <Crown className="h-4 w-4" />
+                    ) : (
+                      <BellRing className="h-4 w-4" />
+                    )}
+                    <span>
+                      {notificationPermission === 'denied'
+                        ? isPremium
+                          ? 'Re-check & Enable Priority Alerts'
+                          : 'Re-check & Enable Phone Notifications'
+                        : isPremium
+                          ? 'Activate Priority Phone Alerts'
+                          : 'Enable Phone Notifications'}
+                    </span>
+                  </Button>
                 ) : (
-                  <RefreshCw className="h-4 w-4" />
+                  <div
+                    className={
+                      isPremium
+                        ? 'inline-flex items-center gap-2 rounded-xl border border-amber-500/35 bg-amber-500/10 px-3.5 py-2.5 text-xs sm:text-sm font-semibold text-amber-500'
+                        : 'inline-flex items-center gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3.5 py-2.5 text-xs sm:text-sm font-semibold text-emerald-600 dark:text-emerald-400'
+                    }
+                  >
+                    <CheckCircle2 className="h-4 w-4 shrink-0" />
+                    <span>
+                      {isPremium ? 'Priority Phone Alerts Active' : 'Phone Notifications Active'}
+                    </span>
+                  </div>
                 )}
-                <span>Refresh Device Registration</span>
-              </Button>
+              </>
             )}
-
-            <Button
-              type="button"
-              variant="secondary"
-              onClick={handleSendTest}
-              disabled={testingPush}
-              className="min-h-[44px] rounded-xl gap-2"
-            >
-              {testingPush ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
-              ) : (
-                <Send className="h-4 w-4" />
-              )}
-              <span>Send Test Phone Notification</span>
-            </Button>
-
-            <Button
-              type="button"
-              variant="ghost"
-              onClick={handleUpdateAndRecheckApp}
-              disabled={updatingApp}
-              className="min-h-[44px] rounded-xl gap-2"
-            >
-              {updatingApp ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
-              ) : (
-                <RefreshCw className="h-4 w-4" />
-              )}
-              <span>Sync {APP_VERSION_LABEL}</span>
-            </Button>
 
             {isInstalled ? (
               <div className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-xs font-medium text-emerald-600 dark:text-emerald-400">
@@ -532,10 +761,39 @@ export default function NotificationsSettingsPage() {
               !(isIOS && !isInstalled) && <PWAInstallButton showFallbackInfo />
             )}
           </div>
+
+          {isOwner && isNativeCapacitor && (
+            <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3.5 text-xs text-muted-foreground space-y-1">
+              <p className="font-semibold text-foreground">Android WebView APK Notice</p>
+              <p>
+                Android pauses WebView background workers when an APK is closed. For reliable closed-app wake-up alerts on Android without opening the app, install DVHIDEOUT as a Chrome PWA (<strong>Install App</strong> above) from a host with active VAPID keys.
+              </p>
+            </div>
+          )}
+
+          {isOwner && (
+            <div className="rounded-xl border border-primary/30 bg-primary/5 p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+              <div className="space-y-0.5 min-w-0">
+                <p className="text-sm font-semibold text-foreground flex items-center gap-2">
+                  <SlidersHorizontal className="h-4 w-4 text-primary shrink-0" />
+                  <span>Notification Admin</span>
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  Edit automatic push titles, alert wording, and active notification triggers shown to users.
+                </p>
+              </div>
+              <Button asChild className="min-h-[42px] rounded-xl gap-2 shrink-0">
+                <Link href="/admin/notifications">
+                  <SlidersHorizontal className="h-4 w-4" />
+                  <span>Notification Admin</span>
+                </Link>
+              </Button>
+            </div>
+          )}
         </CardContent>
       </Card>
 
-      {fcmToken && (
+      {isOwner && fcmToken && (
         <Card>
           <CardHeader>
             <CardTitle className="text-base sm:text-lg">Firebase Cloud Messaging Token</CardTitle>

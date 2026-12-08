@@ -13,6 +13,7 @@ import {
 } from 'firebase/firestore';
 import type { UserSummary } from '@/types';
 import { sendRemotePush } from '@/lib/push-client';
+import { getNotificationAdminConfig, resolveNotificationContent } from '@/lib/notification-templates';
 
 interface PublishNotificationParams {
   author: UserSummary;
@@ -46,7 +47,7 @@ export async function notifyFollowersOnPublish({
     const snapshot = await getDocs(followersQuery);
     if (snapshot.empty) return 0;
 
-    const message =
+    const rawMessage =
       kind === 'book_published'
         ? `published a new book: "${storyTitle}".`
         : `published "${chapterTitle || 'a new chapter'}" in ${storyTitle}.`;
@@ -56,6 +57,16 @@ export async function notifyFollowersOnPublish({
       : `/stories/${storyId}`;
 
     const type = kind === 'book_published' ? 'story_update' : 'new_chapter';
+
+    const cfg = await getNotificationAdminConfig();
+    const resolved = resolveNotificationContent(cfg, type, {
+      actorName: author.displayName || `@${author.username}`,
+      actorUsername: author.username,
+      rawMessage,
+      storyTitle,
+      chapterTitle,
+    });
+    if (!resolved.enabled) return 0;
 
     const actor: UserSummary = {
       id: author.id,
@@ -82,7 +93,7 @@ export async function notifyFollowersOnPublish({
           userId: recipient.id,
           actor,
           type,
-          message,
+          message: resolved.message,
           link,
           isRead: false,
           timestamp: serverTimestamp(),
@@ -93,8 +104,8 @@ export async function notifyFollowersOnPublish({
 
     await sendRemotePush({
       recipientIds: recipientDocs.map((d) => d.id),
-      title: author.displayName || `@${author.username}`,
-      body: message,
+      title: resolved.title,
+      body: resolved.message,
       url: link,
       tag: `story-${storyId}-${Date.now()}`,
       icon: author.avatarUrl,
@@ -144,6 +155,14 @@ export async function notifyMentionedUsers({
     const snap = await getDocs(usersQuery);
     if (snap.empty) return;
 
+    const cfg = await getNotificationAdminConfig();
+    const resolved = resolveNotificationContent(cfg, 'mention', {
+      actorName: actor.displayName || `@${actor.username}`,
+      actorUsername: actor.username,
+      rawMessage: `mentioned you ${contextLabel}.`,
+    });
+    if (!resolved.enabled) return;
+
     const batch = writeBatch(db);
     let count = 0;
 
@@ -162,7 +181,7 @@ export async function notifyMentionedUsers({
           avatarUrl: actor.avatarUrl || '',
         },
         type: 'mention',
-        message: `mentioned you ${contextLabel}.`,
+        message: resolved.message,
         link,
         isRead: false,
         timestamp: serverTimestamp(),
@@ -183,8 +202,8 @@ export async function notifyMentionedUsers({
       if (mentionedIds.length > 0) {
         await sendRemotePush({
           recipientIds: mentionedIds,
-          title: actor.displayName || `@${actor.username}`,
-          body: `mentioned you ${contextLabel}.`,
+          title: resolved.title,
+          body: resolved.message,
           url: link,
           tag: `mention-${Date.now()}`,
           icon: actor.avatarUrl,

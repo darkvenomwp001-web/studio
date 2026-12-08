@@ -1,9 +1,9 @@
-// DVHIDEOUT Service Worker v1.2.0
+// DVHIDEOUT Service Worker v1.2.1
 const PAGES_CACHE = 'd4rkv3nom-pages-v4';
 const STATIC_CACHE = 'd4rkv3nom-static-v4';
 const MEDIA_CACHE = 'd4rkv3nom-media-v2';
 
-const PRECACHE_URLS = ['/library'];
+const PRECACHE_URLS = ['/library', '/pwa-192x192.png', '/badge-72x72.png'];
 
 self.addEventListener('install', (event) => {
   self.skipWaiting();
@@ -112,6 +112,31 @@ async function warmMediaInBackground(mediaUrl) {
   }
 }
 
+async function showSafeNotification(title, options) {
+  try {
+    await self.registration.showNotification(title, options);
+    return;
+  } catch {
+    // Retry with guaranteed local icon
+  }
+  try {
+    await self.registration.showNotification(title, {
+      ...options,
+      icon: '/pwa-192x192.png',
+      badge: '/badge-72x72.png',
+    });
+    return;
+  } catch {
+    // Final minimal fallback without external assets so OS pop-up never gets dropped
+  }
+  await self.registration.showNotification(title, {
+    body: options.body || '',
+    tag: options.tag || `dvhideout-push-${Date.now()}`,
+    renotify: true,
+    data: options.data || { url: '/notifications' },
+  });
+}
+
 self.addEventListener('message', (event) => {
   const data = event.data;
   if (!data) return;
@@ -129,16 +154,7 @@ self.addEventListener('message', (event) => {
       vibrate: [160, 60, 160],
       data: { url: p.url || '/notifications' },
     };
-    event.waitUntil(
-      self.registration
-        .showNotification(p.title || 'DVHIDEOUT', opts)
-        .catch(() =>
-          self.registration.showNotification(p.title || 'DVHIDEOUT', {
-            ...opts,
-            icon: '/pwa-192x192.png',
-          })
-        )
-    );
+    event.waitUntil(showSafeNotification(p.title || 'DVHIDEOUT', opts));
     return;
   }
 
@@ -184,6 +200,7 @@ self.addEventListener('push', (event) => {
       payload = {
         ...payload,
         ...(parsed.notification || {}),
+        ...(parsed.data || {}),
         ...parsed,
         url: parsed.url || parsed.data?.url || parsed.fcmOptions?.link || '/notifications',
       };
@@ -203,6 +220,7 @@ self.addEventListener('push', (event) => {
     tag: payload.tag || `dvhideout-push-${Date.now()}`,
     renotify: true,
     silent: false,
+    requireInteraction: false,
     timestamp: Date.now(),
     vibrate: [180, 70, 180],
     data: {
@@ -212,14 +230,7 @@ self.addEventListener('push', (event) => {
 
   event.waitUntil(
     Promise.allSettled([
-      self.registration
-        .showNotification(payload.title || 'DVHIDEOUT', options)
-        .catch(() =>
-          self.registration.showNotification(payload.title || 'DVHIDEOUT', {
-            ...options,
-            icon: '/pwa-192x192.png',
-          })
-        ),
+      showSafeNotification(payload.title || 'DVHIDEOUT', options),
       typeof payload.badgeCount === 'number' && self.navigator?.setAppBadge
         ? self.navigator.setAppBadge(payload.badgeCount)
         : Promise.resolve(),
@@ -242,10 +253,15 @@ self.addEventListener('pushsubscriptionchange', (event) => {
           }
         }
         if (applicationServerKey) {
-          await self.registration.pushManager.subscribe({
+          const newSub = await self.registration.pushManager.subscribe({
             userVisibleOnly: true,
             applicationServerKey,
           });
+          const windowClients = await clients.matchAll({ type: 'window', includeUncontrolled: true });
+          const jsonSub = newSub.toJSON();
+          for (const client of windowClients) {
+            client.postMessage({ type: 'PUSH_SUBSCRIPTION_ROTATED', subscription: jsonSub });
+          }
         }
       } catch {
         // Client app re-syncs subscription on next open

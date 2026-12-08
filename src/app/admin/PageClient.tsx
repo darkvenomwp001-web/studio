@@ -19,7 +19,8 @@ import {
   Radio, 
   CheckCircle2,
   Loader2,
-  Lock
+  Lock,
+  BellRing
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
@@ -104,6 +105,23 @@ export default function AdminDashboardPage() {
               <CardContent>
                 <span className="text-xs font-semibold text-primary inline-flex items-center gap-1">
                   Open Carousel Studio &rarr;
+                </span>
+              </CardContent>
+            </Card>
+          </Link>
+
+          <Link href="/admin/notifications" className="block group">
+            <Card className="rounded-[2.5rem] bg-card/70 backdrop-blur-xl border-border/40 shadow-xl group-hover:border-primary/50 group-hover:scale-[1.02] transition-all h-full">
+              <CardHeader>
+                <div className="p-3.5 rounded-2xl bg-amber-500/15 text-amber-500 w-fit mb-2 group-hover:scale-110 transition-transform">
+                  <BellRing className="h-6 w-6" />
+                </div>
+                <CardTitle className="text-xl font-headline font-bold">Notification Admin</CardTitle>
+                <CardDescription>Edit automatic alert titles, message wording, and delivery toggles across the platform.</CardDescription>
+              </CardHeader>
+              <CardContent>
+                <span className="text-xs font-semibold text-primary inline-flex items-center gap-1">
+                  Open Notification Editor &rarr;
                 </span>
               </CardContent>
             </Card>
