@@ -49,25 +49,51 @@ function checkVapidKeyPairMatches(publicKey: string, privateKey: string): boolea
   }
 }
 
+function parseServiceAccountJson(raw?: string): Record<string, any> | null {
+  const cleaned = cleanEnvSecret(raw);
+  if (!cleaned) return null;
+
+  let jsonText = cleaned;
+  if (!jsonText.startsWith('{')) {
+    try {
+      const decoded = Buffer.from(jsonText, 'base64').toString('utf8').trim();
+      if (decoded.startsWith('{')) {
+        jsonText = decoded;
+      }
+    } catch {
+      return null;
+    }
+  }
+
+  if (!jsonText.startsWith('{')) return null;
+
+  const parsed = JSON.parse(jsonText);
+  if (parsed && typeof parsed.private_key === 'string') {
+    parsed.private_key = parsed.private_key.replace(/\\n/g, '\n');
+  }
+  return parsed;
+}
+
 function getAdminApp(): App | null {
   if (adminInitAttempted) return cachedAdminApp;
-  adminInitAttempted = true;
   try {
     const existing = getApps().find((a) => a.name === 'push-admin');
     if (existing) {
       cachedAdminApp = existing;
+      adminInitAttempted = true;
       return cachedAdminApp;
     }
 
-    const rawServiceAccount = process.env.FIREBASE_SERVICE_ACCOUNT_KEY;
-    if (rawServiceAccount && rawServiceAccount.trim().startsWith('{')) {
-      const parsed = JSON.parse(rawServiceAccount);
+    const parsed = parseServiceAccountJson(process.env.FIREBASE_SERVICE_ACCOUNT_KEY);
+    if (parsed) {
       cachedAdminApp = initializeApp({ credential: cert(parsed) }, 'push-admin');
+      adminInitAttempted = true;
       return cachedAdminApp;
     }
   } catch (err) {
     console.warn('Firebase Admin push initialization skipped:', (err as Error)?.message);
   }
+  adminInitAttempted = true;
   return null;
 }
 
@@ -76,12 +102,14 @@ export function getWebPushConfig() {
   const privateKey = cleanEnvSecret(process.env.VAPID_PRIVATE_KEY);
   const subject = normalizeVapidSubject(process.env.VAPID_SUBJECT);
   const fcmVapidKey = cleanEnvSecret(process.env.NEXT_PUBLIC_FIREBASE_VAPID_KEY);
+  const adminApp = getAdminApp();
 
   const webPushConfigured = Boolean(publicKey && privateKey);
   const vapidKeyPairValid = webPushConfigured
     ? checkVapidKeyPairMatches(publicKey, privateKey)
     : false;
-  const fcmConfigured = Boolean(fcmVapidKey && getAdminApp());
+  const adminSdkConfigured = Boolean(adminApp);
+  const fcmConfigured = Boolean(fcmVapidKey && adminApp);
 
   if (webPushConfigured) {
     try {
@@ -95,7 +123,9 @@ export function getWebPushConfig() {
     webPushConfigured,
     vapidKeyPairValid,
     fcmConfigured,
+    adminSdkConfigured,
     vapidPublicKey: publicKey || fcmVapidKey || null,
+    fcmVapidKey: fcmVapidKey || null,
     subject,
     privateKey,
     publicKey,

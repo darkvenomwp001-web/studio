@@ -9,7 +9,10 @@ export interface PushServerConfig {
   webPushConfigured: boolean;
   vapidKeyPairValid?: boolean;
   fcmConfigured: boolean;
+  adminSdkConfigured?: boolean;
   vapidPublicKey: string | null;
+  fcmVapidKey?: string | null;
+  configLoaded?: boolean;
 }
 
 export type RegisterPushReason =
@@ -123,25 +126,32 @@ export async function getEffectiveNotificationPermission(): Promise<Notification
 }
 
 export async function fetchPushServerConfig(): Promise<PushServerConfig> {
-  try {
-    const res = await fetch('/api/push/config', { cache: 'no-store' });
-    if (!res.ok) {
-      return {
-        webPushConfigured: false,
-        vapidKeyPairValid: false,
-        fcmConfigured: false,
-        vapidPublicKey: null,
-      };
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const res = await fetch('/api/push/config', { cache: 'no-store' });
+      if (res.ok) {
+        const data = await res.json();
+        return {
+          ...data,
+          configLoaded: true,
+        };
+      }
+    } catch {
+      // retry once on transient compile/network error
     }
-    return await res.json();
-  } catch {
-    return {
-      webPushConfigured: false,
-      vapidKeyPairValid: false,
-      fcmConfigured: false,
-      vapidPublicKey: null,
-    };
+    if (attempt === 0) {
+      await new Promise((r) => setTimeout(r, 400));
+    }
   }
+  return {
+    webPushConfigured: false,
+    vapidKeyPairValid: false,
+    fcmConfigured: false,
+    adminSdkConfigured: false,
+    vapidPublicKey: null,
+    fcmVapidKey: null,
+    configLoaded: false,
+  };
 }
 
 /**
@@ -453,7 +463,7 @@ export async function registerDeviceForPush(
   }
 
   // 2. Optional Firebase Cloud Messaging token registration
-  const fcmVapidKey = process.env.NEXT_PUBLIC_FIREBASE_VAPID_KEY;
+  const fcmVapidKey = config.fcmVapidKey || process.env.NEXT_PUBLIC_FIREBASE_VAPID_KEY;
   if (fcmVapidKey) {
     try {
       const messaging = await getMessagingInstance();

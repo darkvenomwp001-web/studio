@@ -24,7 +24,19 @@ export default function ServiceWorkerRegistrar() {
         await navigator.serviceWorker.ready;
 
         // Also register FCM worker on its isolated scope when FCM VAPID key is present
-        if (process.env.NEXT_PUBLIC_FIREBASE_VAPID_KEY) {
+        let hasFcmVapid = Boolean(process.env.NEXT_PUBLIC_FIREBASE_VAPID_KEY);
+        if (!hasFcmVapid) {
+          try {
+            const cfgRes = await fetch('/api/push/config', { cache: 'no-store' });
+            if (cfgRes.ok) {
+              const cfg = await cfgRes.json();
+              hasFcmVapid = Boolean(cfg?.fcmVapidKey);
+            }
+          } catch {
+            // ignore config fetch error
+          }
+        }
+        if (hasFcmVapid) {
           const params = new URLSearchParams({
             apiKey: process.env.NEXT_PUBLIC_FIREBASE_API_KEY || '',
             authDomain: process.env.NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN || '',

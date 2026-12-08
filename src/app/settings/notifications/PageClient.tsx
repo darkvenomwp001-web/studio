@@ -267,10 +267,24 @@ export default function NotificationsSettingsPage() {
                     <Loader2 className="h-4 w-4 animate-spin text-muted-foreground shrink-0" />
                     <span>Checking server...</span>
                   </>
+                ) : serverConfig?.configLoaded === false ? (
+                  <>
+                    <ShieldAlert className="h-4 w-4 text-amber-500 shrink-0" />
+                    <span>Check timed out (retry)</span>
+                  </>
                 ) : serverConfig?.webPushConfigured && serverConfig?.vapidKeyPairValid !== false ? (
                   <>
                     <CheckCircle2 className="h-4 w-4 text-emerald-500 shrink-0" />
-                    <span>Active (VAPID ready)</span>
+                    <span>
+                      {serverConfig.fcmConfigured
+                        ? 'Active (VAPID + FCM ready)'
+                        : 'Active (VAPID ready)'}
+                    </span>
+                  </>
+                ) : serverConfig?.fcmConfigured ? (
+                  <>
+                    <CheckCircle2 className="h-4 w-4 text-emerald-500 shrink-0" />
+                    <span>Active (FCM ready)</span>
                   </>
                 ) : serverConfig?.webPushConfigured && serverConfig?.vapidKeyPairValid === false ? (
                   <>
@@ -367,7 +381,10 @@ export default function NotificationsSettingsPage() {
             </div>
           )}
 
-          {!loadingConfig && serverConfig && !serverConfig.webPushConfigured && (
+          {!loadingConfig &&
+            serverConfig?.configLoaded !== false &&
+            !serverConfig?.webPushConfigured &&
+            !serverConfig?.fcmConfigured && (
             <div className="rounded-xl border border-amber-500/25 bg-amber-500/5 p-3.5 text-xs text-muted-foreground space-y-1">
               <p className="font-semibold text-foreground">Background push setup note</p>
               <p>
