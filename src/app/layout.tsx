@@ -25,10 +25,11 @@ export const metadata: Metadata = {
   },
   icons: {
     icon: [
-      { url: '/icon.svg', type: 'image/svg+xml' },
-      { url: '/pwa-192x192.png', sizes: '192x192', type: 'image/png' },
+      { url: '/pwa-192x192.png?v=1.2.3', sizes: '192x192', type: 'image/png' },
+      { url: '/pwa-512x512.png?v=1.2.3', sizes: '512x512', type: 'image/png' },
     ],
-    apple: '/apple-touch-icon.png',
+    shortcut: '/pwa-192x192.png?v=1.2.3',
+    apple: '/apple-touch-icon.png?v=1.2.3',
   },
   openGraph: {
     title: 'D4RKV3NOM',

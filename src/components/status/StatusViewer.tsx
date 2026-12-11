@@ -260,15 +260,23 @@ export default function StatusViewer({
     };
   }, [isOpen, currentStatusIndex, selectedUser, userStatuses, effectivelyPaused, currentStatus, handleNext]);
 
+  const playableSongUrl = useMemo(() => {
+    const preview = currentStatus?.songMeta?.previewUrl;
+    if (preview) return preview;
+    const raw = currentStatus?.songUrl || '';
+    if (!raw || raw.includes('open.spotify.com')) return '';
+    return raw;
+  }, [currentStatus?.songMeta?.previewUrl, currentStatus?.songUrl]);
+
   useEffect(() => {
     if (bgAudioRef.current) {
-      if (currentStatus?.songUrl && !effectivelyPaused && isOpen) {
+      if (playableSongUrl && !effectivelyPaused && isOpen) {
         bgAudioRef.current.play().catch(() => {});
       } else {
         bgAudioRef.current.pause();
       }
     }
-  }, [currentStatus, effectivelyPaused, isOpen]);
+  }, [playableSongUrl, effectivelyPaused, isOpen]);
 
   useEffect(() => {
     const videoElement = videoRef.current;
@@ -690,10 +698,10 @@ export default function StatusViewer({
           </DialogDescription>
         </DialogHeader>
 
-        {currentStatus.songUrl && (
+        {playableSongUrl && (
           <audio
             ref={bgAudioRef}
-            src={currentStatus.songUrl}
+            src={playableSongUrl}
             loop
             muted={isMuted}
             className="hidden"

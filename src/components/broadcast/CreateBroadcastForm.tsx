@@ -21,6 +21,7 @@ import { db } from '@/lib/firebase';
 import { collection, addDoc, serverTimestamp, query, where, getDocs } from 'firebase/firestore';
 import Image from 'next/image';
 import { cn } from '@/lib/utils';
+import { uploadToCloudinary } from '@/lib/cloudinary';
 
 const CATEGORIES = [
     { id: 'feature', label: 'New Feature', color: 'text-green-500' },
@@ -57,14 +58,7 @@ export default function CreateBroadcastForm() {
     };
 
     const uploadFile = async (file: File): Promise<string> => {
-        const cloudName = process.env.NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME;
-        const uploadPreset = process.env.NEXT_PUBLIC_CLOUDINARY_UPLOAD_PRESET;
-        const formData = new FormData();
-        formData.append('file', file);
-        formData.append('upload_preset', uploadPreset!);
-        const res = await fetch(`https://api.cloudinary.com/v1_1/${cloudName}/image/upload`, { method: 'POST', body: formData });
-        const data = await res.json();
-        return data.secure_url;
+        return uploadToCloudinary(file, 'image');
     };
 
     const handleSubmit = async () => {

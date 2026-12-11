@@ -16,7 +16,24 @@ export default function ServiceWorkerRegistrar() {
   const isOnline = useOnlineStatus();
 
   useEffect(() => {
-    if (typeof window === 'undefined' || !('serviceWorker' in navigator)) return;
+    if (typeof window === 'undefined') return;
+
+    const captureInstallPrompt = (event: Event) => {
+      event.preventDefault();
+      (window as any).__dvhideoutInstallPrompt = event;
+    };
+    const clearInstallPrompt = () => {
+      (window as any).__dvhideoutInstallPrompt = null;
+    };
+    window.addEventListener('beforeinstallprompt', captureInstallPrompt);
+    window.addEventListener('appinstalled', clearInstallPrompt);
+
+    if (!('serviceWorker' in navigator)) {
+      return () => {
+        window.removeEventListener('beforeinstallprompt', captureInstallPrompt);
+        window.removeEventListener('appinstalled', clearInstallPrompt);
+      };
+    }
 
     const registerSW = async () => {
       try {
@@ -36,7 +53,7 @@ export default function ServiceWorkerRegistrar() {
         if (navigator.onLine && 'caches' in window) {
           const res = await fetch('/library', { credentials: 'same-origin' });
           if (res && res.ok) {
-            const cache = await caches.open('d4rkv3nom-pages-v4');
+            const cache = await caches.open('d4rkv3nom-pages-v5');
             await cache.put('/library', res);
           }
         }
@@ -50,6 +67,11 @@ export default function ServiceWorkerRegistrar() {
     } else {
       window.addEventListener('load', registerSW, { once: true });
     }
+
+    return () => {
+      window.removeEventListener('beforeinstallprompt', captureInstallPrompt);
+      window.removeEventListener('appinstalled', clearInstallPrompt);
+    };
   }, []);
 
   // Keep phone home-screen app icon badge synced with unread notifications + DMs + letters

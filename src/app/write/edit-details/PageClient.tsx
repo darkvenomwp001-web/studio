@@ -4,6 +4,7 @@ import { useState, useEffect, Suspense, useCallback, useRef, ChangeEvent } from 
 import { useSearchParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import NextImage from 'next/image';
+import { uploadToCloudinary } from '@/lib/cloudinary';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
@@ -369,29 +370,13 @@ function StoryDetailsInner() {
   const handleCoverUpload = async (e: ChangeEvent<HTMLInputElement>) => {
     if (!e.target.files?.[0] || !story) return;
     const file = e.target.files[0];
-    
+
     setIsUploading(true);
-    const cloudName = process.env.NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME;
-    const uploadPreset = process.env.NEXT_PUBLIC_CLOUDINARY_UPLOAD_PRESET;
-
-    if (!cloudName || !uploadPreset) {
-        toast({ title: "Settings Error", variant: "destructive"});
-        setIsUploading(false);
-        return;
-    }
-
-    const formData = new FormData();
-    formData.append('file', file);
-    formData.append('upload_preset', uploadPreset);
-
     try {
-        const res = await fetch(`https://api.cloudinary.com/v1_1/${cloudName}/image/upload`, { method: 'POST', body: formData });
-        const data = await res.json();
-        if (data.secure_url) {
-            await handleUpdateField('coverImageUrl', data.secure_url);
-            toast({ title: "Cover Updated!" });
-        }
-    } catch (error) {
+        const secureUrl = await uploadToCloudinary(file, 'image');
+        await handleUpdateField('coverImageUrl', secureUrl);
+        toast({ title: "Cover Updated!" });
+    } catch {
         toast({ title: "Upload Failed", variant: "destructive" });
     } finally {
         setIsUploading(false);

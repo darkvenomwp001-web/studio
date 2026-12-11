@@ -1,9 +1,9 @@
-// DVHIDEOUT Service Worker v1.2.1
-const PAGES_CACHE = 'd4rkv3nom-pages-v4';
+// DVHIDEOUT Service Worker v1.2.3
+const PAGES_CACHE = 'd4rkv3nom-pages-v5';
 const STATIC_CACHE = 'd4rkv3nom-static-v4';
-const MEDIA_CACHE = 'd4rkv3nom-media-v2';
+const MEDIA_CACHE = 'd4rkv3nom-media-v3';
 
-const PRECACHE_URLS = ['/library', '/pwa-192x192.png', '/badge-72x72.png'];
+const PRECACHE_URLS = ['/library', '/pwa-192x192.png', '/pwa-192x192.png?v=1.2.3', '/badge-72x72.png'];
 
 self.addEventListener('install', (event) => {
   self.skipWaiting();
@@ -47,6 +47,9 @@ function isFirebaseOrApiRequest(url) {
     host.includes('firebaseio.com') ||
     host.includes('firebaseapp.com') ||
     host.includes('cloudfunctions.net') ||
+    host.includes('api.cloudinary.com') ||
+    host.includes('itunes.apple.com') ||
+    host.includes('mzstatic.com') ||
     host.includes('soundhelix.com') ||
     url.pathname.startsWith('/api/')
   );

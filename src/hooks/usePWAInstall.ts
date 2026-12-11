@@ -3,13 +3,19 @@
 import { useState, useEffect, useCallback } from 'react';
 import { isIOSDevice, isStandalonePWA } from '@/lib/push-client';
 
-interface BeforeInstallPromptEvent extends Event {
+export interface BeforeInstallPromptEvent extends Event {
   readonly platforms: string[];
   readonly userChoice: Promise<{
     outcome: 'accepted' | 'dismissed';
     platform: string;
   }>;
   prompt(): Promise<void>;
+}
+
+declare global {
+  interface Window {
+    __dvhideoutInstallPrompt?: BeforeInstallPromptEvent | null;
+  }
 }
 
 export function usePWAInstall() {
@@ -24,6 +30,9 @@ export function usePWAInstall() {
     const updateState = () => {
       setIsInstalled(isStandalonePWA());
       setIsIOS(isIOSDevice());
+      if (window.__dvhideoutInstallPrompt) {
+        setDeferredPrompt(window.__dvhideoutInstallPrompt);
+      }
     };
 
     updateState();
@@ -34,10 +43,13 @@ export function usePWAInstall() {
 
     const handleBeforeInstall = (event: Event) => {
       event.preventDefault();
-      setDeferredPrompt(event as BeforeInstallPromptEvent);
+      const promptEvent = event as BeforeInstallPromptEvent;
+      window.__dvhideoutInstallPrompt = promptEvent;
+      setDeferredPrompt(promptEvent);
     };
 
     const handleAppInstalled = () => {
+      window.__dvhideoutInstallPrompt = null;
       setDeferredPrompt(null);
       setIsInstalled(true);
     };
@@ -53,12 +65,17 @@ export function usePWAInstall() {
   }, []);
 
   const promptInstall = useCallback(async (): Promise<'accepted' | 'dismissed' | 'unavailable'> => {
-    if (!deferredPrompt) return 'unavailable';
+    const activePrompt =
+      deferredPrompt || (typeof window !== 'undefined' ? window.__dvhideoutInstallPrompt : null);
+    if (!activePrompt) return 'unavailable';
     setIsInstalling(true);
     try {
-      await deferredPrompt.prompt();
-      const { outcome } = await deferredPrompt.userChoice;
+      await activePrompt.prompt();
+      const { outcome } = await activePrompt.userChoice;
       if (outcome === 'accepted') {
+        if (typeof window !== 'undefined') {
+          window.__dvhideoutInstallPrompt = null;
+        }
         setDeferredPrompt(null);
         setIsInstalled(true);
       }

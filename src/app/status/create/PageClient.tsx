@@ -42,6 +42,7 @@ import { cn } from '@/lib/utils';
 import EmojiPicker, { type EmojiClickData } from 'emoji-picker-react';
 import SongSearch from '@/components/status/SongSearch';
 import { toggleCloseFriend } from '@/app/actions/userActions';
+import { uploadToCloudinary } from '@/lib/cloudinary';
 
 const gradientBackgrounds = [
   'bg-gradient-to-br from-gray-700 via-gray-900 to-black',
@@ -245,18 +246,8 @@ export default function CreateStatusPage() {
     };
 
     const uploadFileToCloudinary = async (file: File): Promise<string> => {
-        const cloudName = process.env.NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME;
-        const uploadPreset = process.env.NEXT_PUBLIC_CLOUDINARY_UPLOAD_PRESET;
-        const formData = new FormData();
-        formData.append('file', file);
-        formData.append('upload_preset', uploadPreset!);
         const resourceType = file.type.startsWith('video/') ? 'video' : 'image';
-        const response = await fetch(`https://api.cloudinary.com/v1_1/${cloudName}/${resourceType}/upload`, {
-            method: 'POST',
-            body: formData,
-        });
-        const data = await response.json();
-        return data.secure_url;
+        return uploadToCloudinary(file, resourceType);
     };
 
     const handlePublish = async (visibility: 'public' | 'close-friends') => {
@@ -305,7 +296,9 @@ export default function CreateStatusPage() {
             }
 
             if (selectedSong) {
-                statusData.spotifyUrl = `https://open.spotify.com/track/${selectedSong.id}`;
+                if (selectedSong.source === 'spotify') {
+                  statusData.spotifyUrl = `https://open.spotify.com/track/${selectedSong.id}`;
+                }
                 if (selectedSong.previewUrl) {
                   statusData.songUrl = selectedSong.previewUrl;
                 }

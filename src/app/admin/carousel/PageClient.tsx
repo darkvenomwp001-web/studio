@@ -31,6 +31,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
 import { db } from '@/lib/firebase';
+import { uploadToCloudinary as uploadCloudinaryAsset } from '@/lib/cloudinary';
 import { 
     collection, 
     query, 
@@ -115,22 +116,7 @@ export default function CarouselAdminPage() {
     };
 
     const uploadToCloudinary = async (file: File): Promise<string> => {
-        const cloudName = process.env.NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME;
-        const uploadPreset = process.env.NEXT_PUBLIC_CLOUDINARY_UPLOAD_PRESET;
-        
-        if (!cloudName || !uploadPreset) throw new Error("Cloudinary calibration missing");
-
-        const formData = new FormData();
-        formData.append('file', file);
-        formData.append('upload_preset', uploadPreset);
-
-        const res = await fetch(`https://api.cloudinary.com/v1_1/${cloudName}/image/upload`, {
-            method: 'POST',
-            body: formData,
-        });
-        const data = await res.json();
-        if (data.secure_url) return data.secure_url;
-        throw new Error(data.error?.message || "Transmission failure");
+        return uploadCloudinaryAsset(file, 'image');
     };
 
     const handleFileSelect = async (e: ChangeEvent<HTMLInputElement>) => {

@@ -23,6 +23,7 @@ import {
   UserPlus,
   X,
   BellRing,
+  PlusSquare,
   Settings,
 } from 'lucide-react';
 import { formatDistanceToNow, isToday, isThisWeek } from 'date-fns';
@@ -32,6 +33,7 @@ import { cn } from '@/lib/utils';
 import { parseSafeDate } from './chatHelpers';
 import { usePWAInstall } from '@/hooks/usePWAInstall';
 import { PWAInstallButton } from '@/components/pwa/PWAInstallButton';
+import { CANONICAL_APP_ORIGIN, CANONICAL_APP_URL } from '@/lib/app-version';
 import { isEmbeddedFrame } from '@/lib/push-client';
 
 type FilterCategory = 'all' | 'unread' | 'stories' | 'social' | 'letters';
@@ -56,12 +58,20 @@ export default function NotificationsPanel() {
   const [category, setCategory] = useState<FilterCategory>('all');
   const [isClearing, setIsClearing] = useState(false);
   const [embedded, setEmbedded] = useState(false);
-  const [directUrl, setDirectUrl] = useState('/settings/notifications');
+  const [directUrl, setDirectUrl] = useState(`${CANONICAL_APP_ORIGIN}/settings/notifications`);
 
   useEffect(() => {
     setEmbedded(isEmbeddedFrame());
     if (typeof window !== 'undefined') {
-      setDirectUrl(`${window.location.origin}/settings/notifications`);
+      const origin = window.location.origin;
+      const useCanonical =
+        origin !== CANONICAL_APP_ORIGIN &&
+        (origin.includes('run.app') || origin.includes('aistudio') || isEmbeddedFrame());
+      setDirectUrl(
+        useCanonical
+          ? `${CANONICAL_APP_ORIGIN}/settings/notifications`
+          : `${origin}/settings/notifications`
+      );
     }
     void refreshNotificationPermission();
   }, [refreshNotificationPermission]);
@@ -320,12 +330,20 @@ export default function NotificationsPanel() {
             </div>
             <div className="flex flex-wrap items-center gap-2 shrink-0">
               {embedded && notificationPermission !== 'granted' ? (
-                <Button asChild size="sm" className="min-h-[40px] rounded-xl px-4 text-xs font-semibold gap-1.5 shrink-0 whitespace-nowrap">
-                  <a href={directUrl} target="_blank" rel="noopener noreferrer">
-                    <ExternalLink className="h-3.5 w-3.5" />
-                    <span>Open Browser</span>
-                  </a>
-                </Button>
+                <>
+                  <Button asChild size="sm" className="min-h-[40px] rounded-xl px-4 text-xs font-semibold gap-1.5 shrink-0 whitespace-nowrap">
+                    <a href={directUrl} target="_blank" rel="noopener noreferrer">
+                      <ExternalLink className="h-3.5 w-3.5" />
+                      <span>Open Browser</span>
+                    </a>
+                  </Button>
+                  <Button asChild size="sm" variant="outline" className="min-h-[40px] rounded-xl px-4 text-xs font-semibold gap-1.5 shrink-0 whitespace-nowrap">
+                    <a href={CANONICAL_APP_URL} target="_blank" rel="noopener noreferrer">
+                      <PlusSquare className="h-3.5 w-3.5" />
+                      <span>Add to Homescreen</span>
+                    </a>
+                  </Button>
+                </>
               ) : isIOS && !isInstalled ? (
                 <PWAInstallButton compact />
               ) : (

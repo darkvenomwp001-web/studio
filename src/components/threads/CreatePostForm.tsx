@@ -33,6 +33,7 @@ import Image from 'next/image';
 import { errorEmitter } from '@/firebase/error-emitter';
 import { FirestorePermissionError, type SecurityRuleContext } from '@/firebase/errors';
 import SongSearch from '@/components/status/SongSearch';
+import { uploadToCloudinary } from '@/lib/cloudinary';
 import { notifyMentionedUsers } from '@/lib/notifyFollowers';
 import { cn } from '@/lib/utils';
 
@@ -119,25 +120,14 @@ export default function CreatePostForm() {
     let imageUrl = '';
 
     if (attachedImage) {
-      const cloudName = process.env.NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME;
-      const uploadPreset = process.env.NEXT_PUBLIC_CLOUDINARY_UPLOAD_PRESET;
-      if (!cloudName || !uploadPreset) {
-        toast({ title: 'Image uploads are not configured', variant: 'destructive' });
-        setIsSubmitting(false);
-        return;
-      }
-      const formData = new FormData();
-      formData.append('file', attachedImage);
-      formData.append('upload_preset', uploadPreset);
       try {
-        const res = await fetch(`https://api.cloudinary.com/v1_1/${cloudName}/image/upload`, {
-          method: 'POST',
-          body: formData,
+        imageUrl = await uploadToCloudinary(attachedImage, 'image');
+      } catch (err: any) {
+        toast({
+          title: 'Image upload failed',
+          description: err?.message || 'Could not upload image.',
+          variant: 'destructive',
         });
-        const data = await res.json();
-        imageUrl = data.secure_url || '';
-      } catch {
-        toast({ title: 'Image upload failed', variant: 'destructive' });
         setIsSubmitting(false);
         return;
       }
@@ -169,7 +159,8 @@ export default function CreatePostForm() {
     if (imageUrl) postData.imageUrl = imageUrl;
     if (attachedSong) {
       postData.songUrl =
-        attachedSong.previewUrl || `https://open.spotify.com/track/${attachedSong.id}`;
+        attachedSong.previewUrl ||
+        (attachedSong.source === 'spotify' ? `https://open.spotify.com/track/${attachedSong.id}` : '');
       postData.songMeta = {
         id: attachedSong.id,
         title: attachedSong.title,

@@ -8,7 +8,7 @@ import { Music, Loader2, Play, Pause, Search, X } from 'lucide-react';
 import { Button } from '../ui/button';
 import { cn } from '@/lib/utils';
 import type { Song } from '@/types';
-import { searchSongs } from '@/app/actions/aiActions';
+import { searchItunesSongs } from '@/lib/music-search';
 import { Carousel, CarouselApi, CarouselContent, CarouselItem } from '../ui/carousel';
 
 function debounce<F extends (...args: any[]) => any>(func: F, waitFor: number) {
@@ -92,17 +92,33 @@ export default function SongSearch({ onSongSelect, theme = 'auto' }: SongSearchP
   }, [stopPreview]);
 
   const performSearch = async (query: string) => {
-    if (query.trim() === '') {
+    const clean = query.trim();
+    if (!clean) {
       setSearchResults([]);
       return;
     }
     startSearchTransition(async () => {
-      const result = await searchSongs({ query });
-      if ('error' in result) {
-        console.error(result.error);
+      try {
+        const res = await fetch(`/api/music/search?q=${encodeURIComponent(clean)}`, {
+          cache: 'no-store',
+        });
+        if (res.ok) {
+          const data = await res.json();
+          if (Array.isArray(data?.songs)) {
+            setSearchResults(data.songs);
+            return;
+          }
+        }
+      } catch {
+        // Fall back to direct client iTunes API query (e.g. static Capacitor / mismatched build)
+      }
+
+      try {
+        const directSongs = await searchItunesSongs(clean);
+        setSearchResults(directSongs);
+      } catch (error) {
+        console.error('Music search failed:', error);
         setSearchResults([]);
-      } else {
-        setSearchResults(result.songs);
       }
     });
   };

@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
+import Image from 'next/image';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/hooks/useAuth';
 import { Button } from '@/components/ui/button';
@@ -20,7 +21,7 @@ import {
   ShieldAlert,
   RefreshCw,
   ExternalLink,
-  Copy,
+  PlusSquare,
   Crown,
   SlidersHorizontal,
   Sparkles,
@@ -39,7 +40,7 @@ import {
 } from '@/lib/push-client';
 import { usePWAInstall } from '@/hooks/usePWAInstall';
 import { PWAInstallButton } from '@/components/pwa/PWAInstallButton';
-import { APP_VERSION_LABEL } from '@/lib/app-version';
+import { APP_VERSION_LABEL, CANONICAL_APP_ORIGIN, CANONICAL_APP_URL } from '@/lib/app-version';
 import { isAppOwner, isPremiumOrOwner } from '@/lib/ownership';
 
 export default function NotificationsSettingsPage() {
@@ -71,7 +72,7 @@ export default function NotificationsSettingsPage() {
     hasLocalPushSubscription: boolean;
     syncedWithAccount: boolean;
   } | null>(null);
-  const [directUrl, setDirectUrl] = useState('/settings/notifications');
+  const [directUrl, setDirectUrl] = useState(`${CANONICAL_APP_ORIGIN}/settings/notifications`);
 
   const isOwner = isAppOwner(user);
   const isPremium = !isOwner && isPremiumOrOwner(user);
@@ -80,7 +81,13 @@ export default function NotificationsSettingsPage() {
     setEmbedded(isEmbeddedFrame());
     setInAppBrowser(isInAppBrowser());
     if (typeof window !== 'undefined') {
-      setDirectUrl(window.location.href);
+      const origin = window.location.origin;
+      const useCanonical =
+        origin !== CANONICAL_APP_ORIGIN &&
+        (origin.includes('run.app') || origin.includes('aistudio') || isEmbeddedFrame());
+      setDirectUrl(
+        useCanonical ? `${CANONICAL_APP_ORIGIN}/settings/notifications` : window.location.href
+      );
       setIsNativeCapacitor(Boolean((window as any).Capacitor?.isNativePlatform?.()));
     }
     void refreshNotificationPermission();
@@ -127,16 +134,6 @@ export default function NotificationsSettingsPage() {
     if (fcmToken) {
       navigator.clipboard.writeText(fcmToken);
       toast({ title: 'Copied!', description: 'FCM token copied to clipboard.' });
-    }
-  };
-
-  const copyDirectLink = () => {
-    if (typeof navigator !== 'undefined' && navigator.clipboard) {
-      navigator.clipboard.writeText(directUrl);
-      toast({
-        title: 'App link copied',
-        description: 'Paste it into Chrome or Safari on your phone to enable alerts.',
-      });
     }
   };
 
@@ -537,15 +534,11 @@ export default function NotificationsSettingsPage() {
                     <span>Open in Phone Browser</span>
                   </a>
                 </Button>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  onClick={copyDirectLink}
-                  className="min-h-[40px] rounded-xl gap-2"
-                >
-                  <Copy className="h-4 w-4" />
-                  <span>Copy Link</span>
+                <Button asChild size="sm" variant="outline" className="min-h-[40px] rounded-xl gap-2">
+                  <a href={CANONICAL_APP_URL} target="_blank" rel="noopener noreferrer">
+                    <PlusSquare className="h-4 w-4" />
+                    <span>Add to Homescreen</span>
+                  </a>
                 </Button>
               </div>
             </div>
@@ -752,15 +745,43 @@ export default function NotificationsSettingsPage() {
               </>
             )}
 
-            {isInstalled ? (
+            {isInstalled && (
               <div className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-xs font-medium text-emerald-600 dark:text-emerald-400">
                 <CheckCircle2 className="h-4 w-4 shrink-0" />
                 <span>Installed on Home Screen</span>
               </div>
-            ) : (
-              !(isIOS && !isInstalled) && <PWAInstallButton showFallbackInfo />
             )}
           </div>
+
+          {!isInstalled && (
+            <div className="rounded-2xl border border-border/60 bg-muted/30 p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="relative h-12 w-12 rounded-2xl overflow-hidden bg-white border border-border/50 shadow-sm shrink-0">
+                  <Image
+                    src="/assets/aistudio/file_00000000f1cc8209a173e1657e0429d8_1435cabf.png"
+                    alt="DVHIDEOUT Home Screen Logo"
+                    fill
+                    className="object-contain p-1"
+                    unoptimized
+                  />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-sm font-semibold text-foreground">
+                    Add DVHIDEOUT to Home Screen
+                  </p>
+                  <p className="text-xs text-muted-foreground">
+                    Install the phone app directly to your Home Screen for one-tap launch and push alerts.
+                  </p>
+                </div>
+              </div>
+              <PWAInstallButton
+                compact
+                showFallbackInfo
+                label="Add to Homescreen"
+                className="shrink-0"
+              />
+            </div>
+          )}
 
           {isOwner && isNativeCapacitor && (
             <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3.5 text-xs text-muted-foreground space-y-1">

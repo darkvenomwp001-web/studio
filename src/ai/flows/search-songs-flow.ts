@@ -9,6 +9,7 @@
 
 import {ai} from '@/ai/genkit';
 import {z} from 'genkit';
+import { searchItunesSongs } from '@/lib/music-search';
 
 const SongSchema = z.object({
     id: z.string().describe('The track ID.'),
@@ -35,36 +36,12 @@ const SearchSongsOutputSchema = z.object({
 });
 export type SearchSongsOutput = z.infer<typeof SearchSongsOutputSchema>;
 
-/**
- * Searches for songs using the iTunes Search API.
- * This is a free, real-time API providing a massive catalog of old and new releases.
- */
 async function performMusicSearch(query: string): Promise<Song[]> {
     if (!query.trim()) {
         return [];
     }
-    
     try {
-        const url = `https://itunes.apple.com/search?term=${encodeURIComponent(query)}&entity=song&limit=20`;
-        const response = await fetch(url);
-        if (!response.ok) throw new Error('Music network failure');
-        
-        const data = await response.json();
-        
-        return data.results.map((item: any) => ({
-            id: String(item.trackId),
-            title: item.trackName,
-            artist: item.artistName,
-            // Upgrade artwork resolution for high-fidelity displays
-            cover: item.artworkUrl100.replace('100x100bb', '600x600bb'),
-            previewUrl: item.previewUrl,
-            source: 'itunes',
-            lyrics: [
-                { time: 5, text: `🎵 Listening to ${item.trackName}` },
-                { time: 10, text: `by ${item.artistName}` },
-                { time: 15, text: `Shared via D4RKV3NOM Studio.` }
-            ]
-        }));
+        return await searchItunesSongs(query);
     } catch (error) {
         console.error("Music Search Service Failure:", error);
         return [];

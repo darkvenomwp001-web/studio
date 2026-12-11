@@ -121,6 +121,7 @@ import SongSearch from '@/components/status/SongSearch';
 import StatusViewer from '@/components/status/StatusViewer';
 import { sendRemotePush } from '@/lib/push-client';
 import { getNotificationAdminConfig, resolveNotificationContent } from '@/lib/notification-templates';
+import { uploadToCloudinary } from '@/lib/cloudinary';
 import {
   CHAT_THEMES,
   QUICK_REACT_EMOJIS,
@@ -752,21 +753,7 @@ export default function MessagesWorkspace() {
   ]);
 
   const uploadMedia = async (file: File): Promise<string> => {
-    const cloudName = process.env.NEXT_PUBLIC_CLOUDINARY_CLOUD_NAME;
-    const uploadPreset = process.env.NEXT_PUBLIC_CLOUDINARY_UPLOAD_PRESET;
-    if (!cloudName || !uploadPreset) {
-      throw new Error('Media upload preset not configured.');
-    }
-    const formData = new FormData();
-    formData.append('file', file);
-    formData.append('upload_preset', uploadPreset);
-    const res = await fetch(`https://api.cloudinary.com/v1_1/${cloudName}/auto/upload`, {
-      method: 'POST',
-      body: formData,
-    });
-    const data = await res.json();
-    if (!data?.secure_url) throw new Error('Upload failed');
-    return data.secure_url;
+    return uploadToCloudinary(file, 'auto');
   };
 
   const emitTyping = useCallback(
@@ -3555,7 +3542,8 @@ export default function MessagesWorkspace() {
               if (song) {
                 handleSendMessage(
                   `${song.title} - ${song.artist}`,
-                  song.previewUrl || `https://open.spotify.com/track/${song.id}`,
+                  song.previewUrl ||
+                    (song.source === 'spotify' ? `https://open.spotify.com/track/${song.id}` : ''),
                   'music',
                   undefined,
                   {
