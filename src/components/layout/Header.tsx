@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
-import { Home, Edit3, Library, Search, Bell, UserPlus, UserX, ChevronDown, LogOut, Sparkles, WifiOff, Crown } from 'lucide-react';
+import { Home, Edit3, Library, Search, Mail, Bell, UserPlus, UserX, ChevronDown, LogOut, Sparkles, WifiOff } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useEffect, useState, useRef } from 'react';
 import { useAuth } from '@/hooks/useAuth';
@@ -16,6 +16,16 @@ import {
   DropdownMenuSeparator,
   DropdownMenuLabel,
 } from '@/components/ui/dropdown-menu';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
 import { cn } from '@/lib/utils';
 import { Badge } from '../ui/badge';
 import { useOnlineStatus } from '@/hooks/useOnlineStatus';
@@ -29,6 +39,7 @@ export default function Header() {
   
   const [isSwitcherOpen, setIsSwitcherOpen] = useState(false);
   const [isLongPressDetected, setIsLongPressDetected] = useState(false);
+  const [showHideoutPrompt, setShowHideoutPrompt] = useState(false);
   const longPressTimer = useRef<NodeJS.Timeout | null>(null);
 
   useEffect(() => {
@@ -88,7 +99,19 @@ export default function Header() {
   const displayName = user?.displayName || user?.username;
   const canAccessHideout = isPremiumOrOwner(user);
 
+  const handleHideoutClick = (e: React.MouseEvent) => {
+    e.preventDefault();
+    if (!isOnline) return;
+    setShowHideoutPrompt(true);
+  };
+
+  const confirmEnterHideout = () => {
+    setShowHideoutPrompt(false);
+    router.push('/hideout-feed');
+  };
+
   return (
+    <>
     <header className="sticky top-0 z-50 w-full bg-background/95 backdrop-blur-md supports-[backdrop-filter]:bg-background/60 border-b border-border/40">
       <div className="w-full min-w-0 max-w-7xl mx-auto flex h-14 md:h-16 items-center justify-between px-3 sm:px-6">
         <div className="flex items-center gap-4 flex-shrink-0 origin-left">
@@ -141,6 +164,17 @@ export default function Header() {
                 <Edit3 className="h-5 w-5" /> Write
               </Button>
             ))}
+            {user && (isOnline ? (
+              <Link href="/letters" passHref>
+                <Button variant="ghost" className="flex items-center gap-2 text-sm hover:bg-accent/50 hover:text-accent-foreground">
+                  <Mail className="h-5 w-5" /> Letters
+                </Button>
+              </Link>
+            ) : (
+              <Button variant="ghost" disabled className="flex items-center gap-2 text-sm opacity-40 cursor-not-allowed" title="Unavailable offline">
+                <Mail className="h-5 w-5" /> Letters
+              </Button>
+            ))}
             {isOnline ? (
               <Link href="/notifications" passHref>
                 <Button variant="ghost" className="flex items-center gap-2 text-sm hover:bg-accent/50 hover:text-accent-foreground">
@@ -152,13 +186,6 @@ export default function Header() {
                 <Bell className="h-5 w-5" /> Inbox
               </Button>
             )}
-            {canAccessHideout && isOnline && (
-              <Link href="/hideout-feed" passHref>
-                <Button variant="ghost" className="flex items-center gap-2 text-sm text-primary hover:bg-primary/10 hover:text-primary font-semibold">
-                  <Crown className="h-4 w-4" /> Hideout
-                </Button>
-              </Link>
-            )}
           </div>
           
           {loading ? (
@@ -166,6 +193,33 @@ export default function Header() {
                 <div className="h-7 w-7 bg-muted rounded-full animate-pulse" />
             </div>
           ) : user ? (
+            <div className="flex items-center gap-2">
+              {canAccessHideout && (
+                <button
+                  type="button"
+                  onClick={handleHideoutClick}
+                  disabled={!isOnline}
+                  aria-label="Enter Hideout Lounge"
+                  title={!isOnline ? 'Unavailable offline' : 'Hideout Lounge'}
+                  className={cn(
+                    'relative h-10 w-10 md:h-11 md:w-11 flex items-center justify-center rounded-full transition-all group shrink-0',
+                    !isOnline ? 'opacity-30 cursor-not-allowed' : 'active:scale-95'
+                  )}
+                >
+                  <span
+                    aria-hidden="true"
+                    className={cn(
+                      'absolute h-9 w-9 md:h-10 md:w-10 rounded-full bg-primary/30 blur-[2px]',
+                      isOnline && 'animate-pulse'
+                    )}
+                  />
+                  <span className="relative h-9 w-9 md:h-10 md:w-10 rounded-full bg-gradient-to-tr from-primary via-accent to-primary p-[2px] shadow-[0_0_16px_hsl(var(--primary)/0.5)] transition-transform duration-300 group-hover:scale-105 flex items-center justify-center">
+                    <span className="h-full w-full rounded-full bg-black flex items-center justify-center text-white font-headline font-black text-xs md:text-sm tracking-tight shadow-inner">
+                      H
+                    </span>
+                  </span>
+                </button>
+              )}
             <DropdownMenu 
               open={isSwitcherOpen} 
               onOpenChange={(open) => {
@@ -254,6 +308,7 @@ export default function Header() {
                     </div>
                 </DropdownMenuContent>
             </DropdownMenu>
+            </div>
           ) : (
             <div className="flex gap-2">
                 <Link href="/auth/signin" passHref>
@@ -267,5 +322,41 @@ export default function Header() {
         </nav>
       </div>
     </header>
+
+    <AlertDialog open={showHideoutPrompt} onOpenChange={setShowHideoutPrompt}>
+      <AlertDialogContent
+        className="rounded-[2rem] bg-zinc-950/90 border border-primary/30 text-white shadow-[0_0_60px_hsl(var(--primary)/0.3)]"
+        style={{
+          backdropFilter: 'blur(26px) saturate(160%)',
+          WebkitBackdropFilter: 'blur(26px) saturate(160%)',
+        }}
+      >
+        <AlertDialogHeader className="text-center space-y-3">
+          <div className="mx-auto h-16 w-16 rounded-full bg-gradient-to-tr from-primary to-accent p-[2px] shadow-xl">
+            <div className="h-full w-full rounded-full bg-black flex items-center justify-center text-primary font-headline font-black text-2xl">
+              H
+            </div>
+          </div>
+          <AlertDialogTitle className="text-2xl font-headline font-bold text-center">
+            You are now entering at the Hideout Lounge
+          </AlertDialogTitle>
+          <AlertDialogDescription className="text-zinc-400 text-sm text-center">
+            Step into an exclusive OLED space built for real-time Premium signals, early chapters, and private creator transmissions.
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter className="sm:justify-center gap-3 pt-4">
+          <AlertDialogCancel className="min-h-[44px] rounded-xl bg-zinc-900 border-zinc-800 text-zinc-300 hover:bg-zinc-800 px-6 font-semibold">
+            Stay Here
+          </AlertDialogCancel>
+          <AlertDialogAction
+            onClick={confirmEnterHideout}
+            className="min-h-[44px] rounded-xl bg-gradient-to-r from-primary to-accent text-white font-semibold px-8 shadow-lg shadow-primary/30 hover:opacity-90 transition-opacity"
+          >
+            Enter Sanctuary
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+    </>
   );
 }
