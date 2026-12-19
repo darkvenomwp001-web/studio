@@ -108,7 +108,7 @@ export default function ThreadsFeed() {
         return false;
       }
       if (term) {
-        const body = `${post.content || ''} ${post.originalPost?.content || ''} ${post.author.username} ${post.storyTitle || ''}`.toLowerCase();
+        const body = `${post.content || ''} ${post.originalPost?.content || ''} ${post.author.username} ${post.storyTitle || ''} ${post.songMeta?.title || ''} ${post.songMeta?.artist || ''}`.toLowerCase();
         if (!body.includes(term)) return false;
       }
       return true;

@@ -53,7 +53,15 @@ export interface User {
   achievements?: Achievement[];
   writingStatus?: WritingStatus;
   profilePrivacy?: 'public' | 'private' | 'locked';
+  commentingPreference?: 'everyone' | 'following' | 'none';
+  taggingPreference?: 'everyone' | 'following' | 'none';
+  presencePreference?: 'everyone' | 'following' | 'none';
   messagingPreference?: 'everyone' | 'following' | 'none';
+  safetySettings?: {
+    hideMatureResults?: boolean;
+    aggressiveFiltering?: boolean;
+    safeReaderMode?: boolean;
+  };
   notificationSettings?: {
     emailOnNewFollower?: boolean;
     emailOnCommentReply?: boolean;
@@ -135,6 +143,15 @@ export interface Chapter {
   invitedUserIds?: string[];
   scheduledAt?: any;
   artworkUrl?: string;
+  headerImage?: string | null;
+  warningTags?: string[];
+  tags?: string[];
+  authorNote?: string;
+  atmosphere?: string;
+  featuredCast?: string;
+  wordGoal?: number;
+  editorFont?: string;
+  editorFontSize?: string;
   views?: number;
   commentsCount?: number;
 }
@@ -350,6 +367,14 @@ export interface SongMeta {
     artist: string;
     cover?: string | null;
     previewUrl?: string | null;
+    durationSec?: number;
+    youtubeVideoId?: string | null;
+    clipStartSec?: number;
+    lyricsOffsetSec?: number;
+    isCustomLyrics?: boolean;
+    lyricsVersion?: number;
+    lyricsCalibrated?: boolean;
+    lyrics?: { time: number; text: string }[];
 }
 
 export interface Song {
@@ -358,6 +383,8 @@ export interface Song {
     artist: string;
     cover: string;
     previewUrl?: string;
+    durationSec?: number;
+    youtubeVideoId?: string | null;
     source?: 'spotify' | 'itunes';
     lyrics: { time: number, text: string }[];
 }
@@ -396,6 +423,14 @@ export interface StatusUpdate {
     songUrl?: string;
     spotifyUrl?: string;
     songMeta?: SongMeta | null;
+    isProfileNote?: boolean;
+    noteKind?: 'text' | 'music' | 'sticker';
+    noteSticker?: {
+        id: string;
+        emoji: string;
+        label: string;
+        bgClass?: string;
+    } | null;
 }
 
 export interface CarouselSlide {

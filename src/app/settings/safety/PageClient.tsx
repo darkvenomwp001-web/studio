@@ -35,6 +35,40 @@ export default function SafetySettingsPage() {
     const [isLoadingBlocked, setIsLoadingBlocked] = useState(false);
     const [blockSearchTerm, setBlockSearchTerm] = useState('');
     const [isProcessing, setIsProcessing] = useState(false);
+    const [hideMatureResults, setHideMatureResults] = useState(true);
+    const [aggressiveFiltering, setAggressiveFiltering] = useState(false);
+    const [safeReaderMode, setSafeReaderMode] = useState(false);
+
+    useEffect(() => {
+        if (user?.safetySettings) {
+            setHideMatureResults(user.safetySettings.hideMatureResults ?? true);
+            setAggressiveFiltering(user.safetySettings.aggressiveFiltering ?? false);
+            setSafeReaderMode(user.safetySettings.safeReaderMode ?? false);
+        }
+    }, [user?.safetySettings]);
+
+    const handleToggleSafety = async (
+        field: 'hideMatureResults' | 'aggressiveFiltering' | 'safeReaderMode',
+        checked: boolean
+    ) => {
+        if (!user) return;
+        const next = {
+            hideMatureResults: field === 'hideMatureResults' ? checked : hideMatureResults,
+            aggressiveFiltering: field === 'aggressiveFiltering' ? checked : aggressiveFiltering,
+            safeReaderMode: field === 'safeReaderMode' ? checked : safeReaderMode,
+        };
+        setHideMatureResults(next.hideMatureResults);
+        setAggressiveFiltering(next.aggressiveFiltering);
+        setSafeReaderMode(next.safeReaderMode);
+        setIsProcessing(true);
+        try {
+            await updateUserProfile({ safetySettings: next });
+        } catch {
+            toast({ title: 'Could not save setting', description: 'Please try again.', variant: 'destructive' });
+        } finally {
+            setIsProcessing(false);
+        }
+    };
 
     useEffect(() => {
         if (!user?.blockedUserIds || user.blockedUserIds.length === 0) {
@@ -43,9 +77,11 @@ export default function SafetySettingsPage() {
         }
 
         const fetchBlockedUsers = async () => {
+            const activeDb = db;
+            if (!activeDb) return;
             setIsLoadingBlocked(true);
             try {
-                const usersRef = collection(db, 'users');
+                const usersRef = collection(activeDb, 'users');
                 const q = query(usersRef, where('__name__', 'in', user.blockedUserIds!.slice(0, 10)));
                 const snap = await getDocs(q);
                 setBlockedUsers(snap.docs.map(d => ({ id: d.id, ...d.data() })));
@@ -60,9 +96,10 @@ export default function SafetySettingsPage() {
     }, [user?.blockedUserIds]);
 
     const handleUnblock = async (targetId: string) => {
-        if (!user) return;
+        const activeDb = db;
+        if (!user || !activeDb) return;
         setIsProcessing(true);
-        const userRef = doc(db, 'users', user.id);
+        const userRef = doc(activeDb, 'users', user.id);
         updateDoc(userRef, { blockedUserIds: arrayRemove(targetId) })
             .then(() => toast({ title: "User Unblocked" }))
             .finally(() => setIsProcessing(false));
@@ -146,23 +183,35 @@ export default function SafetySettingsPage() {
                         <div className="flex items-center justify-between py-4 border-b border-border/20">
                             <div className="space-y-0.5">
                                 <Label className="text-sm font-bold">Hide Mature Results</Label>
-                                <p className="text-[10px] text-muted-foreground uppercase tracking-tight">Blur 18+ content in search</p>
+                                <p className="text-xs text-muted-foreground">Blur 18+ stories in search</p>
                             </div>
-                            <Switch defaultChecked />
+                            <Switch
+                                checked={hideMatureResults}
+                                disabled={isProcessing || authLoading}
+                                onCheckedChange={(checked) => handleToggleSafety('hideMatureResults', checked)}
+                            />
                         </div>
                         <div className="flex items-center justify-between py-4 border-b border-border/20">
                             <div className="space-y-0.5">
                                 <Label className="text-sm font-bold">Aggressive Filtering</Label>
-                                <p className="text-[10px] text-muted-foreground uppercase tracking-tight">Hide stories with specific warnings automatically</p>
+                                <p className="text-xs text-muted-foreground">Hide stories with content warnings automatically</p>
                             </div>
-                            <Switch />
+                            <Switch
+                                checked={aggressiveFiltering}
+                                disabled={isProcessing || authLoading}
+                                onCheckedChange={(checked) => handleToggleSafety('aggressiveFiltering', checked)}
+                            />
                         </div>
                         <div className="flex items-center justify-between py-4">
                             <div className="space-y-0.5">
                                 <Label className="text-sm font-bold">Safe Reader Mode</Label>
-                                <p className="text-[10px] text-muted-foreground uppercase tracking-tight">Collapse author notices by default</p>
+                                <p className="text-xs text-muted-foreground">Collapse author notes by default</p>
                             </div>
-                            <Switch />
+                            <Switch
+                                checked={safeReaderMode}
+                                disabled={isProcessing || authLoading}
+                                onCheckedChange={(checked) => handleToggleSafety('safeReaderMode', checked)}
+                            />
                         </div>
                     </CardContent>
                 </Card>

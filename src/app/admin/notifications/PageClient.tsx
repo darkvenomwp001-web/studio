@@ -11,6 +11,7 @@ import {
   interpolateTemplate,
   saveNotificationAdminConfig,
   type NotificationAdminConfig,
+  type NotificationFormatPreset,
   type NotificationTemplateEntry,
   type NotificationTemplateKey,
 } from '@/lib/notification-templates';
@@ -38,12 +39,14 @@ import {
   Loader2,
   Lock,
   Play,
+  Plus,
   RotateCcw,
   Save,
   Search,
   ShieldAlert,
   Smartphone,
   Sparkles,
+  Trash2,
 } from 'lucide-react';
 
 const PLACEHOLDER_CHIPS: { token: string; label: string }[] = [
@@ -95,10 +98,15 @@ export default function NotificationAdminPage() {
   const [confirmReset, setConfirmReset] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [activeCategory, setActiveCategory] = useState('all');
-  const [testingKey, setTestingKey] = useState<NotificationTemplateKey | null>(null);
+  const [testingKey, setTestingKey] = useState<string | null>(null);
   const [previewResults, setPreviewResults] = useState<
-    Partial<Record<NotificationTemplateKey, { ok: boolean; label: string }>>
+    Record<string, { ok: boolean; label: string } | undefined>
   >({});
+  const [newFormatLabel, setNewFormatLabel] = useState('');
+  const [newFormatTitle, setNewFormatTitle] = useState('{{actor}}');
+  const [newFormatBody, setNewFormatBody] = useState('{{message}}');
+  const [newFormatSample, setNewFormatSample] = useState('shared a new update.');
+  const [addingFormat, setAddingFormat] = useState(false);
 
   const isOwner = isAppOwner(user);
 
@@ -192,24 +200,104 @@ export default function NotificationAdminPage() {
     updateTemplateField(key, field, `${current}${separator}${token}`);
   };
 
-  const handleSave = async () => {
+  const handleSave = async (nextConfig?: NotificationAdminConfig) => {
     if (!isOwner || !user?.id) return;
+    const toSave = nextConfig || config;
     setSaving(true);
     try {
-      await saveNotificationAdminConfig(config, user.id);
-      toast({
-        title: 'Notification wording saved',
-        description: 'Automatic push and in-app notifications now use your updated templates.',
+      const saved = await saveNotificationAdminConfig(toSave, user.id, user.username);
+      setConfig(saved);
+      showIsland({
+        title: 'Formats saved',
+        description: 'All notification previews now use your latest format.',
+        type: 'success',
       });
     } catch (err) {
       toast({
-        title: 'Could not save templates',
-        description: err instanceof Error ? err.message : 'Please verify owner permissions and try again.',
+        title: 'Could not save formats',
+        description: err instanceof Error ? err.message : 'Please check your connection and try again.',
         variant: 'destructive',
       });
     } finally {
       setSaving(false);
     }
+  };
+
+  const handleAddCustomFormat = async () => {
+    if (!isOwner || !user?.id) return;
+    const cleanLabel = newFormatLabel.trim();
+    if (!cleanLabel) {
+      toast({ title: 'Please enter a format name.', variant: 'destructive' });
+      return;
+    }
+    setAddingFormat(true);
+    try {
+      const slug = `custom_${cleanLabel.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '').slice(0, 32) || 'format'}_${Date.now().toString(36)}`;
+      const preset: NotificationFormatPreset = {
+        id: slug,
+        label: cleanLabel,
+        titleTemplate: newFormatTitle.trim() || '{{actor}}',
+        bodyTemplate: newFormatBody.trim() || '{{message}}',
+        exampleMessage: newFormatSample.trim() || 'shared a new update.',
+        createdAt: new Date().toISOString(),
+      };
+      const newTemplateEntry: NotificationTemplateEntry = {
+        key: slug as NotificationTemplateKey,
+        label: cleanLabel,
+        description: 'Custom notification preview format.',
+        enabled: true,
+        titleTemplate: preset.titleTemplate,
+        bodyTemplate: preset.bodyTemplate,
+        exampleMessage: preset.exampleMessage || 'shared a new update.',
+      };
+      const updatedConfig: NotificationAdminConfig = {
+        ...config,
+        customFormats: [...(config.customFormats || []), preset],
+        templates: {
+          ...config.templates,
+          [slug]: newTemplateEntry,
+        },
+      };
+      const saved = await saveNotificationAdminConfig(updatedConfig, user.id, user.username);
+      setConfig(saved);
+      setNewFormatLabel('');
+      setNewFormatTitle('{{actor}}');
+      setNewFormatBody('{{message}}');
+      setNewFormatSample('shared a new update.');
+      showIsland({
+        title: 'New format saved',
+        description: `"${cleanLabel}" is now saved to your previews.`,
+        type: 'success',
+      });
+    } catch (err) {
+      toast({
+        title: 'Could not add format',
+        description: err instanceof Error ? err.message : 'Please try again.',
+        variant: 'destructive',
+      });
+    } finally {
+      setAddingFormat(false);
+    }
+  };
+
+  const handleDeleteCustomFormat = async (formatId: string) => {
+    if (!isOwner || !user?.id) return;
+    const nextTemplates = { ...config.templates };
+    delete nextTemplates[formatId];
+    const updatedConfig: NotificationAdminConfig = {
+      ...config,
+      customFormats: (config.customFormats || []).filter((f) => f.id !== formatId),
+      templates: nextTemplates,
+    };
+    await handleSave(updatedConfig);
+  };
+
+  const handleApplyFormatToDefault = async (preset: NotificationFormatPreset) => {
+    const updatedConfig: NotificationAdminConfig = {
+      ...config,
+      defaultTitleTemplate: preset.titleTemplate,
+    };
+    await handleSave(updatedConfig);
   };
 
   const handleResetDefaults = () => {
@@ -379,7 +467,7 @@ export default function NotificationAdminPage() {
             </Button>
             <Button
               type="button"
-              onClick={handleSave}
+              onClick={() => handleSave()}
               disabled={saving || loadingTemplates}
               className="min-h-[42px] rounded-xl gap-2 font-semibold"
             >
@@ -441,6 +529,116 @@ export default function NotificationAdminPage() {
                 </div>
               ))}
             </div>
+          </CardContent>
+        </Card>
+
+        {/* Add Custom Preview Format */}
+        <Card className="border-border/60 bg-card/70 backdrop-blur-sm">
+          <CardHeader className="pb-3">
+            <CardTitle className="text-base sm:text-lg flex items-center gap-2">
+              <Plus className="h-4 w-4 text-primary" />
+              <span>Add Custom Preview Format</span>
+            </CardTitle>
+            <CardDescription>
+              Create and save a reusable format to your default previews list. It stays saved after reloading.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <Label htmlFor="new-format-label">Format Name</Label>
+                <Input
+                  id="new-format-label"
+                  value={newFormatLabel}
+                  maxLength={80}
+                  onChange={(e) => setNewFormatLabel(e.target.value)}
+                  placeholder="e.g. Story Drop Alert"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="new-format-title">Title Format</Label>
+                <Input
+                  id="new-format-title"
+                  value={newFormatTitle}
+                  maxLength={140}
+                  onChange={(e) => setNewFormatTitle(e.target.value)}
+                  placeholder="{{actor}} on {{brand}}"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="new-format-body">Message Format</Label>
+                <Input
+                  id="new-format-body"
+                  value={newFormatBody}
+                  maxLength={280}
+                  onChange={(e) => setNewFormatBody(e.target.value)}
+                  placeholder="{{actor}} {{message}}"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="new-format-sample">Preview Sample Text</Label>
+                <Input
+                  id="new-format-sample"
+                  value={newFormatSample}
+                  maxLength={160}
+                  onChange={(e) => setNewFormatSample(e.target.value)}
+                  placeholder="posted a new chapter."
+                />
+              </div>
+            </div>
+            <div className="flex justify-end">
+              <Button
+                type="button"
+                onClick={handleAddCustomFormat}
+                disabled={addingFormat || saving || !newFormatLabel.trim()}
+                className="min-h-[42px] rounded-xl gap-2 font-semibold"
+              >
+                {addingFormat ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
+                <span>{addingFormat ? 'Saving Format...' : 'Add & Save Format'}</span>
+              </Button>
+            </div>
+
+            {(config.customFormats || []).length > 0 && (
+              <div className="pt-2 border-t border-border/40 space-y-2">
+                <p className="text-xs font-semibold text-muted-foreground">Saved Custom Formats</p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  {(config.customFormats || []).map((preset) => (
+                    <div
+                      key={preset.id}
+                      className="rounded-xl border border-border/60 bg-muted/25 p-3 flex items-start justify-between gap-2"
+                    >
+                      <div className="min-w-0 space-y-0.5">
+                        <p className="text-sm font-semibold truncate">{preset.label}</p>
+                        <p className="text-[11px] text-muted-foreground truncate">
+                          {preset.titleTemplate} · {preset.bodyTemplate}
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-1 shrink-0">
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => handleApplyFormatToDefault(preset)}
+                          className="h-8 px-2 text-[11px] rounded-lg"
+                        >
+                          Use Default
+                        </Button>
+                        <Button
+                          type="button"
+                          size="icon"
+                          variant="ghost"
+                          onClick={() => handleDeleteCustomFormat(preset.id)}
+                          aria-label={`Delete ${preset.label}`}
+                          className="h-8 w-8 rounded-lg text-destructive hover:bg-destructive/10"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </Button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
           </CardContent>
         </Card>
 

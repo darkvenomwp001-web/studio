@@ -1,6 +1,6 @@
-// DVHIDEOUT Service Worker v1.2.3
-const PAGES_CACHE = 'd4rkv3nom-pages-v5';
-const STATIC_CACHE = 'd4rkv3nom-static-v4';
+// DVHIDEOUT Service Worker v1.2.5
+const PAGES_CACHE = 'd4rkv3nom-pages-v7';
+const STATIC_CACHE = 'd4rkv3nom-static-v6';
 const MEDIA_CACHE = 'd4rkv3nom-media-v3';
 
 const PRECACHE_URLS = ['/library', '/pwa-192x192.png', '/pwa-192x192.png?v=1.2.3', '/badge-72x72.png'];
@@ -49,6 +49,8 @@ function isFirebaseOrApiRequest(url) {
     host.includes('cloudfunctions.net') ||
     host.includes('api.cloudinary.com') ||
     host.includes('itunes.apple.com') ||
+    host.includes('lrclib.net') ||
+    host.includes('api.lyrics.ovh') ||
     host.includes('mzstatic.com') ||
     host.includes('soundhelix.com') ||
     url.pathname.startsWith('/api/')
@@ -305,6 +307,15 @@ self.addEventListener('fetch', (event) => {
   if (request.method !== 'GET') return;
 
   const url = new URL(request.url);
+
+  // Never intercept local or live dev preview hosts so updates always show immediately
+  if (
+    url.hostname === 'localhost' ||
+    url.hostname === '127.0.0.1' ||
+    url.hostname.startsWith('ais-dev-')
+  ) {
+    return;
+  }
 
   // Never intercept external Firebase/API calls
   if (isFirebaseOrApiRequest(url)) {

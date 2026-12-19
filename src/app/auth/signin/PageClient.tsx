@@ -65,7 +65,9 @@ function SignInForm() {
   const { toast } = useToast();
 
   const hint = searchParams.get('hint');
+  const switchHandle = searchParams.get('user');
   const isAddingAccount = searchParams.get('mode') === 'addAccount';
+  const isSwitchingAccount = searchParams.get('mode') === 'switch';
 
   useEffect(() => {
     if (hint) {
@@ -107,12 +109,12 @@ function SignInForm() {
   };
 
   const isAnyLoading = authLoading || initialAuthLoading;
-  const quickAccounts = !hint && !isAddingAccount ? savedAccounts.slice(0, 3) : [];
+  const quickAccounts = !hint && !isAddingAccount && !isSwitchingAccount ? savedAccounts.slice(0, 3) : [];
 
   return (
     <AuthShowcaseShell
       mode="signin"
-      hideModeSwitch={isAddingAccount}
+      hideModeSwitch={isAddingAccount || isSwitchingAccount}
       showcaseKicker="Read · Write · Connect"
       showcaseTitle="Step back into your next chapter."
       showcaseDescription="Pick up right where you left off across devices, manage your offline library, and follow live story updates."
@@ -121,14 +123,20 @@ function SignInForm() {
         <div className="space-y-6">
           <div className="space-y-1.5 text-center sm:text-left">
             <h1 className="text-2xl sm:text-3xl font-headline font-bold tracking-tight text-foreground">
-              {hint ? 'Welcome back' : isAddingAccount ? 'Add another account' : 'Welcome back'}
+              {isSwitchingAccount
+                ? `Switch to @${switchHandle || hint}`
+                : isAddingAccount
+                  ? 'Add another account'
+                  : 'Welcome back'}
             </h1>
             <p className="text-sm text-muted-foreground">
-              {hint
-                ? `Ready to resume your session as @${hint}?`
-                : isAddingAccount
-                ? 'Sign in with another account for quick profile switching.'
-                : 'Sign in to access your library, drafts, and updates.'}
+              {isSwitchingAccount
+                ? `Enter your password to sign in as @${switchHandle || hint}.`
+                : hint
+                  ? `Ready to sign back in as @${hint}?`
+                  : isAddingAccount
+                    ? 'Sign in with another account for quick switching.'
+                    : 'Sign in to access your library, drafts, and updates.'}
             </p>
           </div>
 

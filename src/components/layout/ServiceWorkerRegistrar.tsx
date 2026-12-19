@@ -45,6 +45,24 @@ export default function ServiceWorkerRegistrar() {
           }
         }
 
+        const isDevPreview =
+          window.location.hostname === 'localhost' ||
+          window.location.hostname === '127.0.0.1' ||
+          window.location.hostname.startsWith('ais-dev-');
+
+        if (isDevPreview) {
+          // Clear stale caches on live dev previews so updated UI/styles always load immediately
+          const regs = await navigator.serviceWorker.getRegistrations().catch(() => []);
+          for (const r of regs) {
+            await r.unregister().catch(() => {});
+          }
+          if ('caches' in window) {
+            const keys = await caches.keys().catch(() => []);
+            await Promise.all(keys.map((k) => caches.delete(k).catch(() => false)));
+          }
+          return;
+        }
+
         const reg = await navigator.serviceWorker.register('/sw.js', { scope: '/' });
         reg.update().catch(() => {});
         await navigator.serviceWorker.ready;
@@ -53,7 +71,7 @@ export default function ServiceWorkerRegistrar() {
         if (navigator.onLine && 'caches' in window) {
           const res = await fetch('/library', { credentials: 'same-origin' });
           if (res && res.ok) {
-            const cache = await caches.open('d4rkv3nom-pages-v5');
+            const cache = await caches.open('d4rkv3nom-pages-v7');
             await cache.put('/library', res);
           }
         }

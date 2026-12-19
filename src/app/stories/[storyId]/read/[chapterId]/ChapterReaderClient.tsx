@@ -111,6 +111,7 @@ import { EditorContent, useEditor, BubbleMenu } from '@tiptap/react'
 import StarterKit from '@tiptap/starter-kit'
 import TiptapUnderline from '@tiptap/extension-underline'
 import TiptapHighlight from '@tiptap/extension-highlight'
+import TextAlign from '@tiptap/extension-text-align'
 import CharacterCount from '@tiptap/extension-character-count'
 import { useDynamicIsland } from '@/context/DynamicIslandContext';
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from '@/components/ui/sheet';
@@ -244,6 +245,7 @@ export default function ChapterReaderClient({ storyId, chapterId }: { storyId: s
         StarterKit, 
         TiptapUnderline, 
         TiptapHighlight.configure({ multicolor: true }),
+        TextAlign.configure({ types: ['heading', 'paragraph'] }),
         CharacterCount,
     ],
     content: '',
@@ -990,6 +992,22 @@ export default function ChapterReaderClient({ storyId, chapterId }: { storyId: s
                     <div className="relative w-full min-w-0">
                         <EditorContent editor={editor} />
                     </div>
+                    {(currentChapter?.authorNote || currentChapter?.atmosphere || currentChapter?.featuredCast) && (
+                        <aside className="mt-14 rounded-3xl bg-card/60 backdrop-blur-xl border border-border/50 p-6 sm:p-8 space-y-4 text-sm">
+                            {currentChapter.authorNote && (
+                                <div className="space-y-1">
+                                    <p className="text-xs font-semibold text-primary">Author&apos;s Note</p>
+                                    <p className="text-foreground/90 whitespace-pre-line leading-relaxed">{currentChapter.authorNote}</p>
+                                </div>
+                            )}
+                            {(currentChapter.atmosphere || currentChapter.featuredCast) && (
+                                <div className="flex flex-wrap gap-x-6 gap-y-2 text-xs text-muted-foreground pt-2 border-t border-border/40">
+                                    {currentChapter.atmosphere && <span>Atmosphere: {currentChapter.atmosphere}</span>}
+                                    {currentChapter.featuredCast && <span>Cast: {currentChapter.featuredCast}</span>}
+                                </div>
+                            )}
+                        </aside>
+                    )}
                 </article>
             </div>
         ) : (

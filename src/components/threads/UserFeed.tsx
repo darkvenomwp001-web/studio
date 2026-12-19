@@ -20,7 +20,7 @@ export default function UserFeed({ userId }: UserFeedProps) {
   const [isLoading, setIsLoading] = useState(true);
 
   useEffect(() => {
-    if (!userId) {
+    if (!userId || !db) {
         setIsLoading(false);
         return;
     }

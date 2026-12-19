@@ -120,8 +120,9 @@ interface AppUser extends AppUserType {
 }
 
 interface SavedIdentity extends UserSummary {
-  password?: string; 
   email?: string;
+  provider?: 'password' | 'google';
+  lastUsedAt?: number;
 }
 
 interface AuthContextType {
@@ -188,9 +189,10 @@ function AuthGuard({ isSwitchingIdentities }: { isSwitchingIdentities: boolean }
     const isAuthenticated = user && !user.isAnonymous;
     
     const isAddingAccount = searchParams.get('mode') === 'addAccount';
+    const isSwitchingAccount = searchParams.get('mode') === 'switch';
 
     if (isAuthenticated) {
-        if (isAuthRoute && !isAddingAccount) {
+        if (isAuthRoute && !isAddingAccount && !isSwitchingAccount) {
             router.push(DEFAULT_HOME_PATH);
         }
     } else {
@@ -235,9 +237,25 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         const stored = localStorage.getItem(SAVED_ACCOUNTS_STORAGE_NAME);
         if (stored) {
             try {
-                setSavedAccounts(JSON.parse(stored));
+                const rawList = JSON.parse(stored);
+                if (Array.isArray(rawList)) {
+                    // Strip any legacy plaintext password fields for security
+                    const sanitized: SavedIdentity[] = rawList
+                        .filter((item: any) => item && item.id && item.username)
+                        .map((item: any) => ({
+                            id: String(item.id),
+                            username: String(item.username),
+                            displayName: item.displayName || item.username,
+                            avatarUrl: item.avatarUrl || '',
+                            email: item.email || undefined,
+                            provider: item.provider === 'google' ? 'google' : 'password',
+                            lastUsedAt: typeof item.lastUsedAt === 'number' ? item.lastUsedAt : 0,
+                        }));
+                    setSavedAccounts(sanitized);
+                    localStorage.setItem(SAVED_ACCOUNTS_STORAGE_NAME, JSON.stringify(sanitized));
+                }
             } catch {
-                // ignore malformed storage
+                localStorage.removeItem(SAVED_ACCOUNTS_STORAGE_NAME);
             }
         }
     }
@@ -245,14 +263,25 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const addSavedAccount = useCallback((account: SavedIdentity) => {
     setSavedAccounts(prev => {
-        const exists = prev.some(a => a.id === account.id);
-        let next;
-        if (exists) {
-            next = prev.map(a => a.id === account.id ? { ...a, ...account } : a);
-        } else {
-            next = [...prev, account];
+        const clean: SavedIdentity = {
+            id: account.id,
+            username: account.username,
+            displayName: account.displayName || account.username,
+            avatarUrl: account.avatarUrl || '',
+            email: account.email,
+            provider: account.provider,
+            lastUsedAt: Date.now(),
+        };
+        const exists = prev.some(a => a.id === clean.id);
+        const next = (exists
+            ? prev.map(a => a.id === clean.id ? { ...a, ...clean, avatarUrl: clean.avatarUrl || a.avatarUrl, provider: clean.provider || a.provider } : a)
+            : [...prev, clean]
+        ).sort((a, b) => (b.lastUsedAt || 0) - (a.lastUsedAt || 0));
+        try {
+            localStorage.setItem(SAVED_ACCOUNTS_STORAGE_NAME, JSON.stringify(next));
+        } catch {
+            // ignore storage quota errors
         }
-        localStorage.setItem(SAVED_ACCOUNTS_STORAGE_NAME, JSON.stringify(next));
         return next;
     });
   }, []);
@@ -260,36 +289,70 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const removeSavedAccount = useCallback((userId: string) => {
     setSavedAccounts(prev => {
         const next = prev.filter(a => a.id !== userId);
-        localStorage.setItem(SAVED_ACCOUNTS_STORAGE_NAME, JSON.stringify(next));
+        try {
+            localStorage.setItem(SAVED_ACCOUNTS_STORAGE_NAME, JSON.stringify(next));
+        } catch {
+            // ignore
+        }
         return next;
     });
   }, []);
 
   const switchAccount = useCallback(async (account: SavedIdentity) => {
-    if (authLoading) return;
+    if (authLoading || isSwitchingIdentities) return;
+    if (user?.id === account.id) return;
+
     setAuthLoading(true);
     setIsSwitchingIdentities(true);
     try {
-        if (account.email && account.password) {
-            await signOut(auth);
-            sessionStorage.removeItem(USER_STORAGE_NAME);
-            await firebaseSignInWithEmailAndPassword(auth, account.email, account.password);
-            showIsland({ title: `Persona Swapped`, description: `@${account.username} is active.`, type: 'success' });
+        showIsland({
+            title: `Switching to @${account.username}`,
+            description: 'Please confirm your sign-in to continue.',
+            type: 'info',
+            image: account.avatarUrl,
+        });
+
+        if (account.provider === 'google') {
+            const provider = new GoogleAuthProvider();
+            provider.setCustomParameters({
+                prompt: 'select_account',
+                ...(account.email ? { login_hint: account.email } : {}),
+            });
+            await signInWithPopup(auth, provider);
+            const activeName = auth.currentUser?.displayName || account.username;
+            showIsland({
+                title: `Signed in as @${account.username}`,
+                description: `Welcome back, ${activeName}.`,
+                type: 'success',
+                image: auth.currentUser?.photoURL || account.avatarUrl,
+            });
             router.push(DEFAULT_HOME_PATH);
         } else {
-            await signOut(auth);
-            sessionStorage.removeItem(USER_STORAGE_NAME);
-            router.push(`/auth/signin?hint=${account.username}`);
-            showIsland({ title: `Identity required`, description: `Sign in as @${account.username}`, type: 'info' });
+            // Securely navigate to password confirmation without storing plaintext passwords
+            const hint = encodeURIComponent(account.email || account.username);
+            const handle = encodeURIComponent(account.username);
+            router.push(`/auth/signin?mode=switch&hint=${hint}&user=${handle}`);
+            showIsland({
+                title: `Switch to @${account.username}`,
+                description: 'Enter your password to keep your account safe.',
+                type: 'info',
+                image: account.avatarUrl,
+            });
         }
     } catch (e: any) {
-        toast({ title: "Failed to switch accounts", description: e.message, variant: "destructive" });
-        router.push(DEFAULT_LOGIN_PATH);
+        if (e?.code !== 'auth/popup-closed-by-user') {
+            toast({
+                title: `Could not switch to @${account.username}`,
+                description: 'Please sign in manually to continue.',
+                variant: 'destructive',
+            });
+            router.push(`/auth/signin?mode=switch&hint=${encodeURIComponent(account.email || account.username)}&user=${encodeURIComponent(account.username)}`);
+        }
     } finally {
         setAuthLoading(false);
         setIsSwitchingIdentities(false);
     }
-  }, [router, showIsland, toast, authLoading]);
+  }, [router, showIsland, toast, authLoading, isSwitchingIdentities, user?.id]);
 
   const handleAchievementUnlock = useCallback((newAchievements: Achievement[], oldAchievements: Achievement[]) => {
       if (newAchievements.length > oldAchievements.length) {
@@ -299,7 +362,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
               const hasSeenToast = sessionStorage.getItem(toastId);
               if (!hasSeenToast) {
                 showIsland({
-                  title: "Archive Milestone Unlocked!",
+                  title: "New badge unlocked!",
                   description: latestAchievement.name,
                   type: 'success'
                 });
@@ -369,7 +432,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (!user || user.isAnonymous) return;
     if (typeof navigator !== 'undefined' && !navigator.onLine) return;
     const userStatusRef = ref(rtdb, `/status/${user.id}`);
-    const hideOnline = user.privacySettings?.onlineStatus === 'none';
+    const hideOnline =
+      user.privacySettings?.onlineStatus === 'none' ||
+      user.presencePreference === 'none';
     if (hideOnline) {
       set(userStatusRef, { state: 'offline', last_changed: rtdbTimestamp(), active_path: null }).catch(() => {});
       return;
@@ -471,12 +536,24 @@ export function AuthProvider({ children }: { children: ReactNode }) {
               username: effectiveUsername,
               displayName: effectiveDisplayName,
               avatarUrl: effectiveAvatarUrl,
+              coverImageUrl: firestoreUserData.coverImageUrl,
               bio: effectiveBio,
+              authorBio: firestoreUserData.authorBio,
               role: effectiveRole,
               level: firestoreUserData.level || 1,
               xp: firestoreUserData.xp || 0,
               achievements: firestoreUserData.achievements || [],
+              writingStatus: firestoreUserData.writingStatus || 'none',
+              profilePrivacy: firestoreUserData.profilePrivacy || 'public',
+              commentingPreference: firestoreUserData.commentingPreference || 'everyone',
+              taggingPreference: firestoreUserData.taggingPreference || 'everyone',
+              presencePreference: firestoreUserData.presencePreference || 'everyone',
               messagingPreference: firestoreUserData.messagingPreference || 'everyone',
+              safetySettings: firestoreUserData.safetySettings || {
+                hideMatureResults: true,
+                aggressiveFiltering: false,
+                safeReaderMode: false,
+              },
               privacySettings: firestoreUserData.privacySettings || { lastSeen: 'everyone', onlineStatus: 'everyone', profilePhoto: 'everyone', stories: 'everyone', readReceipts: true },
               notificationSettings: firestoreUserData.notificationSettings || { emailOnNewFollower: true, emailOnCommentReply: true, emailOnNewLetter: true, emailOnNews: false },
               followersCount: firestoreUserData.followersCount || 0,
@@ -800,7 +877,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         }, () => {});
 
         if (typeof navigator === 'undefined' || navigator.onLine) {
-          getRedirectResult(auth).then((result) => { if (result) showIsland({ title: "Archival Access Restored", type: 'success' }); }).catch(console.error);
+          getRedirectResult(auth).then((result) => {
+            if (result?.user) {
+              const handle = result.user.displayName || result.user.email?.split('@')[0] || 'your account';
+              showIsland({ title: `Signed in as ${handle}`, type: 'success', image: result.user.photoURL || undefined });
+            }
+          }).catch(console.error);
         }
       } else {
         // If offline and we have cached offline user data, keep it accessible for offline reading
@@ -1056,103 +1138,182 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const provider = new GoogleAuthProvider();
     provider.setCustomParameters({ prompt: 'select_account' });
     try {
-      await signInWithPopup(auth, provider);
-      showIsland({ title: "Verified", type: 'success' });
+      const res = await signInWithPopup(auth, provider);
+      const handle = res.user.displayName || res.user.email?.split('@')[0] || 'your account';
+      addSavedAccount({
+        id: res.user.uid,
+        username: (res.user.email?.split('@')[0] || 'user').toLowerCase(),
+        displayName: res.user.displayName || undefined,
+        avatarUrl: res.user.photoURL || undefined,
+        email: res.user.email || undefined,
+        provider: 'google',
+      });
+      showIsland({ title: `Signed in as ${handle}`, type: 'success', image: res.user.photoURL || undefined });
+      router.push(DEFAULT_HOME_PATH);
     } catch (error: any) {
       if (error.code === 'auth/popup-blocked' || error.code === 'auth/cancelled-popup-request') {
         try { await signInWithRedirect(auth, provider); } catch (redirectError: any) {
-          toast({ title: "Please allow redirects to sign in.", variant: "destructive" });
+          toast({ title: "Please allow pop-ups or redirects to sign in.", variant: "destructive" });
         }
-      } else {
-        toast({ title: "Sign-In Error", description: error.message || "Failed to connect with Google.", variant: "destructive" });
+      } else if (error.code !== 'auth/popup-closed-by-user') {
+        toast({ title: "Could not sign in", description: error.message || "Please try again.", variant: "destructive" });
       }
     } finally { setAuthLoading(false); }
-  }, [toast, showIsland]);
+  }, [toast, showIsland, addSavedAccount, router]);
 
   const signUpWithEmailPassword = useCallback(async ({ username, email, passwordOne }: { username: string; email: string; passwordOne: string; }) => {
     setAuthLoading(true);
+    const cleanHandle = username.trim().toLowerCase();
     try {
-      const res = await createUserWithEmailAndPassword(auth, email, passwordOne);
-      addSavedAccount({ 
-        id: res.user.uid, 
-        username, 
-        email, 
-        password: passwordOne 
+      const res = await createUserWithEmailAndPassword(auth, email.trim(), passwordOne);
+      addSavedAccount({
+        id: res.user.uid,
+        username: cleanHandle,
+        displayName: username.trim(),
+        email: email.trim(),
+        provider: 'password',
       });
-      showIsland({ title: "Identity Formed", description: `Welcome, @${username}`, type: 'success' });
+      showIsland({ title: `Signed in as @${cleanHandle}`, description: 'Welcome to DVHIDEOUT!', type: 'success' });
+      router.push(DEFAULT_HOME_PATH);
     } catch (error: any) {
-      toast({ title: "Sign Up Error", description: error.message, variant: "destructive" });
+      toast({ title: "Could not create account", description: error.message, variant: "destructive" });
     } finally { setAuthLoading(false); }
-  }, [toast, showIsland, addSavedAccount]);
+  }, [toast, showIsland, addSavedAccount, router]);
 
   const signInWithEmailAndPassword = useCallback(async ({ emailOrUsername, passwordOne }: { emailOrUsername: string; passwordOne: string; }) => {
     setAuthLoading(true);
     try {
-      let email = emailOrUsername;
+      let email = emailOrUsername.trim();
       let username = '';
-      if (!emailOrUsername.includes('@')) {
-        const q = query(collection(db, 'users'), where('username', '==', emailOrUsername.toLowerCase()));
+      let avatarUrl: string | undefined;
+      if (!email.includes('@')) {
+        const q = query(collection(db, 'users'), where('username', '==', email.toLowerCase()));
         const snapshot = await getDocs(q);
         if (!snapshot.empty) {
-            email = snapshot.docs[0].data().email;
-            username = snapshot.docs[0].data().username;
+            const docData = snapshot.docs[0].data();
+            email = docData.email;
+            username = docData.username;
+            avatarUrl = docData.avatarUrl;
+        } else {
+            throw new Error("We couldn't find an account with that username.");
         }
-        else throw new Error("No creator found with that handle.");
       }
       const res = await firebaseSignInWithEmailAndPassword(auth, email, passwordOne);
-      addSavedAccount({ 
-        id: res.user.uid, 
-        username: username || emailOrUsername, 
-        email, 
-        password: passwordOne 
+      const resolvedUsername = username || email.split('@')[0];
+      addSavedAccount({
+        id: res.user.uid,
+        username: resolvedUsername,
+        displayName: res.user.displayName || resolvedUsername,
+        avatarUrl: avatarUrl || res.user.photoURL || undefined,
+        email,
+        provider: 'password',
       });
-      showIsland({ title: "Archives Restored", type: 'success' });
+      showIsland({
+        title: `Signed in as @${resolvedUsername}`,
+        description: 'You are all set.',
+        type: 'success',
+        image: avatarUrl || res.user.photoURL || undefined,
+      });
+      router.push(DEFAULT_HOME_PATH);
     } catch (error: any) {
-      toast({ title: "Sign In Error", description: error.message, variant: "destructive" });
+      toast({
+        title: "Could not sign in",
+        description: error?.code === 'auth/invalid-credential' ? 'Wrong email or password. Please try again.' : error.message,
+        variant: "destructive",
+      });
     } finally { setAuthLoading(false); }
-  }, [toast, showIsland, addSavedAccount]);
+  }, [toast, showIsland, addSavedAccount, router]);
 
   const signOutFirebase = useCallback(async () => {
     setAuthLoading(true);
     try {
       if (user) {
         const userStatusRef = ref(rtdb, `/status/${user.id}`);
-        await set(userStatusRef, { state: 'offline', last_changed: rtdbTimestamp(), active_path: null });
+        await set(userStatusRef, { state: 'offline', last_changed: rtdbTimestamp(), active_path: null }).catch(() => {});
       }
       await signOut(auth);
       if (typeof window !== 'undefined') {
           sessionStorage.removeItem(USER_STORAGE_NAME);
           localStorage.removeItem(OFFLINE_USER_STORAGE_NAME);
-          localStorage.removeItem(SAVED_ACCOUNTS_STORAGE_NAME);
-          setSavedAccounts([]);
       }
       router.push('/auth/signin');
-      showIsland({ title: "Session terminated", type: 'info' });
+      showIsland({ title: "Signed out", description: 'See you next time.', type: 'info' });
     } catch (error) { console.error(error); } finally { setAuthLoading(false); }
   }, [user, router, showIsland]);
 
   const updateUserProfile = useCallback(async (updates: Partial<AppUser>) => {
-    if (!user) return;
+    if (!user) throw new Error('You must be signed in to save changes.');
     const userRef = doc(db, 'users', user.id);
-    const updateData = { ...updates, updatedAt: serverTimestamp() };
+
+    // Strip undefined fields so Firestore never rejects the update
+    const cleanUpdates: Record<string, any> = {};
+    Object.entries(updates).forEach(([key, value]) => {
+      if (value !== undefined) {
+        cleanUpdates[key] = value;
+      }
+    });
+
+    if (Object.keys(cleanUpdates).length === 0) return;
+
+    const updateData = { ...cleanUpdates, updatedAt: serverTimestamp() };
+    const prevUser = user;
+    const optimisticUser = { ...user, ...cleanUpdates } as AppUser;
+    setUser(optimisticUser);
+
     try {
         await updateDoc(userRef, updateData);
-        if (updates.username || updates.displayName || updates.avatarUrl) {
-            const batch = writeBatch(db);
-            const newSummary = { id: user.id, username: updates.username || user.username, displayName: updates.displayName || user.displayName || user.username, avatarUrl: updates.avatarUrl || user.avatarUrl };
-            const storiesSnapshot = await getDocs(query(collection(db, 'stories'), where('author.id', '==', user.id)));
-            storiesSnapshot.forEach(d => batch.update(d.ref, { author: newSummary }));
-            const postsSnapshot = await getDocs(query(collection(db, 'feedPosts'), where('author.id', '==', user.id)));
-            postsSnapshot.forEach(d => batch.update(d.ref, { author: newSummary }));
-            const commentsSnapshot = await getDocs(query(collection(db, 'comments'), where('user.id', '==', user.id)));
-            commentsSnapshot.forEach(d => batch.update(d.ref, { user: newSummary }));
-            await batch.commit();
+
+        if (typeof window !== 'undefined') {
+            sessionStorage.setItem(USER_STORAGE_NAME, JSON.stringify(optimisticUser));
+            try {
+              localStorage.setItem(OFFLINE_USER_STORAGE_NAME, JSON.stringify(optimisticUser));
+            } catch {}
         }
-        showIsland({ title: "Identity recalibrated", type: 'success' });
+
+        if (cleanUpdates.username || cleanUpdates.displayName || cleanUpdates.avatarUrl) {
+            try {
+                const batch = writeBatch(db);
+                const newSummary = {
+                    id: user.id,
+                    username: cleanUpdates.username || user.username,
+                    displayName: cleanUpdates.displayName || user.displayName || user.username,
+                    avatarUrl: cleanUpdates.avatarUrl || user.avatarUrl || '',
+                };
+                const [storiesSnapshot, postsSnapshot, commentsSnapshot] = await Promise.all([
+                    getDocs(query(collection(db, 'stories'), where('author.id', '==', user.id))),
+                    getDocs(query(collection(db, 'feedPosts'), where('author.id', '==', user.id))),
+                    getDocs(query(collection(db, 'comments'), where('user.id', '==', user.id))),
+                ]);
+                let ops = 0;
+                storiesSnapshot.forEach(d => { if (ops < 450) { batch.update(d.ref, { author: newSummary }); ops++; } });
+                postsSnapshot.forEach(d => { if (ops < 450) { batch.update(d.ref, { author: newSummary }); ops++; } });
+                commentsSnapshot.forEach(d => { if (ops < 450) { batch.update(d.ref, { user: newSummary }); ops++; } });
+                if (ops > 0) await batch.commit();
+            } catch {
+                // Profile doc itself already saved; ignore non-critical fan-out errors
+            }
+        }
+
+        const isPrivacyChange = 'profilePrivacy' in cleanUpdates;
+        const privacyLabel = cleanUpdates.profilePrivacy === 'private'
+            ? 'Your account is now private.'
+            : cleanUpdates.profilePrivacy === 'locked'
+              ? 'Your profile is now locked.'
+              : cleanUpdates.profilePrivacy === 'public'
+                ? 'Your account is now public.'
+                : 'Your changes have been saved.';
+
+        showIsland({
+            title: isPrivacyChange ? 'Privacy updated' : 'Changes saved',
+            description: privacyLabel,
+            type: 'success',
+        });
     } catch (serverError: any) {
+        setUser(prevUser);
         errorEmitter.emit('permission-error', new FirestorePermissionError({ path: userRef.path, operation: 'update', requestResourceData: updateData }));
+        throw serverError;
     }
-  }, [user, toast, showIsland]);
+  }, [user, showIsland]);
 
   const updateUserEmailFirebase = useCallback(async (newEmail: string, currentPasswordForReAuth: string) => {
     if (!auth.currentUser || !auth.currentUser.email) return false;
@@ -1161,10 +1322,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       await reauthenticateWithCredential(auth.currentUser, credential);
       await updateFirebaseEmail(auth.currentUser, newEmail);
       await updateUserProfile({ email: newEmail });
-      showIsland({ title: "Signal email updated", type: 'success' });
+      showIsland({ title: "Email updated", type: 'success' });
       return true;
     } catch (error: any) {
-      toast({ title: "Update failed", description: error.message, variant: "destructive" });
+      toast({ title: "Could not update email", description: error.message, variant: "destructive" });
       return false;
     }
   }, [updateUserProfile, toast, showIsland]);
@@ -1175,10 +1336,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     try {
       await reauthenticateWithCredential(auth.currentUser, credential);
       await updateFirebasePassword(auth.currentUser, newPasswordVal);
-      showIsland({ title: "Access code updated", type: 'success' });
+      showIsland({ title: "Password updated", type: 'success' });
       return true;
     } catch (error: any) {
-      toast({ title: "Update failed", description: error.message, variant: "destructive" });
+      toast({ title: "Could not update password", description: error.message, variant: "destructive" });
       return false;
     }
   }, [toast, showIsland]);
@@ -1186,10 +1347,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const sendPasswordResetFirebase = useCallback(async (email: string) => {
     try {
       await sendPasswordResetEmail(auth, email);
-      showIsland({ title: "Reset signal emitted", type: 'info' });
+      showIsland({ title: "Reset email sent", description: 'Check your inbox.', type: 'info' });
       return true;
     } catch (error: any) {
-      toast({ title: "Action failed", description: error.message, variant: "destructive" });
+      toast({ title: "Could not send reset email", description: error.message, variant: "destructive" });
       return false;
     }
   }, [toast, showIsland]);
@@ -1213,13 +1374,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           await addNotification({
               userId: targetUserId,
               type: 'new_follower',
-              message: `began tracking your archive.`,
+              message: `started following you.`,
               link: `/profile/${user.id}`,
               actor: { id: user.id, username: user.username, displayName: user.displayName || user.username, avatarUrl: user.avatarUrl }
           });
-          showIsland({ title: "Archive connected", type: 'success' });
+          showIsland({ title: "Now following", type: 'success' });
       })
-      .catch(async (error) => {
+      .catch(async () => {
           errorEmitter.emit('permission-error', new FirestorePermissionError({ path: `users/${targetUserId}`, operation: 'update' }));
       });
   }, [user, showIsland, addNotification]);
@@ -1239,8 +1400,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     });
 
     batch.commit()
-      .then(() => showIsland({ title: "Signal severed", type: 'info' }))
-      .catch(async (error) => {
+      .then(() => showIsland({ title: "Unfollowed", type: 'info' }))
+      .catch(async () => {
           errorEmitter.emit('permission-error', new FirestorePermissionError({ path: `users/${targetUserId}`, operation: 'update' }));
       });
   }, [user, showIsland]);
@@ -1257,7 +1418,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
     const dedupedList = [item, ...Array.from(existingMap.values())];
     updateDoc(doc(db, 'users', user.id), { readingList: dedupedList })
-        .then(() => showIsland({ title: "Manuscript Archived", type: 'success' }))
+        .then(() => showIsland({ title: "Added to library", type: 'success' }))
         .catch(async () => {
             errorEmitter.emit('permission-error', new FirestorePermissionError({ path: `users/${user.id}`, operation: 'update', requestResourceData: { readingList: 'update' } }));
         });
@@ -1268,7 +1429,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const cleanId = String(storyId).trim();
     const filteredList = (user.readingList || []).filter(i => i && String(i.id).trim() !== cleanId);
     updateDoc(doc(db, 'users', user.id), { readingList: filteredList })
-        .then(() => showIsland({ title: "Archive entry removed", type: 'info' }))
+        .then(() => showIsland({ title: "Removed from library", type: 'info' }))
         .catch(async () => {
             errorEmitter.emit('permission-error', new FirestorePermissionError({ path: `users/${user.id}`, operation: 'update', requestResourceData: { readingList: 'remove' } }));
         });
@@ -1279,10 +1440,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         try {
             await updateFirebasePassword(auth.currentUser, password);
             setRequiresPasswordSetup(false);
-            showIsland({ title: "Credentials finalized", type: 'success' });
+            showIsland({ title: "Password saved", type: 'success' });
             return true;
         } catch (error: any) {
-            toast({ title: "Action failed", description: error.message, variant: "destructive" });
+            toast({ title: "Could not save password", description: error.message, variant: "destructive" });
             return false;
         }
     }

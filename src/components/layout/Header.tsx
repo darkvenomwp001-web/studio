@@ -119,7 +119,7 @@ export default function Header() {
           {!isOnline && (
             <Badge variant="outline" className="flex rounded-full bg-destructive/10 text-destructive border-destructive/20 gap-1.5 animate-in fade-in duration-1000 h-6 px-2.5">
                <WifiOff className="h-3 w-3" />
-               <span className="text-[8px] font-black uppercase tracking-widest hidden xs:inline">Signal Lost</span>
+               <span className="text-[10px] font-semibold hidden xs:inline">Offline</span>
             </Badge>
           )}
         </div>
@@ -263,7 +263,12 @@ export default function Header() {
                         {savedAccounts.map((acc) => (
                             <DropdownMenuItem 
                                 key={acc.id}
-                                onClick={() => acc.id !== user.id && switchAccount(acc)}
+                                onClick={() => {
+                                    if (acc.id !== user.id) {
+                                        setIsSwitcherOpen(false);
+                                        switchAccount(acc);
+                                    }
+                                }}
                                 className={cn(
                                     "flex items-center gap-3 p-3 rounded-2xl cursor-pointer transition-all",
                                     acc.id === user.id ? "bg-primary/10 border-primary/20 pointer-events-none" : "hover:bg-muted/50"

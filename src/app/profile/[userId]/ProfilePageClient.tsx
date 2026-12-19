@@ -83,6 +83,7 @@ import { Carousel, CarouselContent, CarouselItem, CarouselPrevious, CarouselNext
 import { errorEmitter } from '@/firebase/error-emitter';
 import { FirestorePermissionError, type SecurityRuleContext } from '@/firebase/errors';
 import BottomNavigationBar from '@/components/layout/BottomNavigationBar';
+import { ProfileNoteBubble } from '@/components/status/StatusFeature';
 import { isAppOwner as checkAppOwner, isOwnerHandleOrId } from '@/lib/ownership';
 
 function ShareToMootsDialog({ post, currentUser }: { post: ThreadPost, currentUser: AppUser | null }) {
@@ -1002,7 +1003,10 @@ export default function ProfilePageClient({ userId }: { userId: string }) {
 
       <div className="w-full min-w-0 max-w-7xl mx-auto px-3 sm:px-6 -mt-10 sm:-mt-20 md:-mt-24 relative z-10">
           <div className="flex flex-row items-end gap-3 sm:gap-6 md:gap-8 min-w-0">
-              <div className="relative group flex-shrink-0">
+              <div className="relative group flex-shrink-0 flex flex-col items-center">
+                  {canSeeFullProfile && (
+                    <ProfileNoteBubble profileUserId={profileUser.id} isOwnProfile={isOwnProfile} />
+                  )}
                   <Avatar className="h-20 w-20 sm:h-36 sm:w-36 md:h-48 md:w-48 border-[3px] sm:border-[4px] md:border-[6px] border-background shadow-2xl">
                       <AvatarImage src={profileUser.avatarUrl} />
                       <AvatarFallback className="text-xl sm:text-3xl md:text-4xl bg-muted text-primary">{displayName.substring(0, 1).toUpperCase()}</AvatarFallback>
@@ -1027,6 +1031,20 @@ export default function ProfilePageClient({ userId }: { userId: string }) {
                       </h1>
                       <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap">
                         <p className="text-muted-foreground text-xs sm:text-sm font-medium truncate">@{profileUser.username}</p>
+                        {canSeeFullProfile && profileUser.writingStatus && profileUser.writingStatus !== 'none' && (
+                          <span className="text-xs text-primary font-medium">
+                            · {({
+                              writing: '✍️ Writing',
+                              break: '☕ On a Break',
+                              hiatus: '🌧 On Hiatus',
+                              update: '🔥 Big Update Coming',
+                              burnout: '💤 Resting',
+                              school: '🎓 Busy with School',
+                              rewriting: '❤️ Rewriting',
+                              brainstorming: '🎧 Brainstorming',
+                            } as Record<string, string>)[profileUser.writingStatus] || profileUser.writingStatus}
+                          </span>
+                        )}
                       </div>
                   </div>
 

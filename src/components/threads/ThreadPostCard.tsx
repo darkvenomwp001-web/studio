@@ -191,6 +191,9 @@ export default function ThreadPostCard({
           repostOriginalData.storyCoverUrl = originalData.storyCoverUrl;
         if (originalData.imageUrl) repostOriginalData.imageUrl = originalData.imageUrl;
         if (originalData.songUrl) repostOriginalData.songUrl = originalData.songUrl;
+        if ((originalData as any).spotifyUrl) {
+          repostOriginalData.spotifyUrl = (originalData as any).spotifyUrl;
+        }
         if (originalData.songMeta) repostOriginalData.songMeta = originalData.songMeta;
 
         transaction.set(newPostRef, {
@@ -305,7 +308,9 @@ export default function ThreadPostCard({
   const storyIdForCard = isRepost ? post.originalPost?.storyId : post.storyId;
   const storyTitleForCard = isRepost ? post.originalPost?.storyTitle : post.storyTitle;
   const storyCoverForCard = isRepost ? post.originalPost?.storyCoverUrl : post.storyCoverUrl;
-  const songUrlForCard = isRepost ? post.originalPost?.songUrl : post.songUrl;
+  const songUrlForCard = isRepost
+    ? post.originalPost?.songUrl || (post.originalPost as any)?.spotifyUrl
+    : post.songUrl || (post as any)?.spotifyUrl;
   const songMetaForCard = isRepost ? post.originalPost?.songMeta : post.songMeta;
   const contentText = isRepost ? post.originalPost?.content : post.content;
 
@@ -491,11 +496,15 @@ export default function ThreadPostCard({
             )}
 
             {(songUrlForCard || songMetaForCard) && (
-              <SpotifyPlayer trackUrl={songUrlForCard} songMeta={songMetaForCard} />
+              <SpotifyPlayer
+                trackUrl={songUrlForCard}
+                songMeta={songMetaForCard}
+                readOnly
+              />
             )}
           </div>
 
-          <footer className="px-2 sm:px-3 py-1.5 border-t border-border/40 flex items-center justify-between gap-1">
+          <footer className="px-2 sm:px-3 py-1.5 border-t border-border/40 flex items-center justify-start gap-1 sm:gap-1.5">
             <ReactionButton
               postId={post.id}
               authorId={mainAuthor.id}
@@ -508,7 +517,7 @@ export default function ThreadPostCard({
               <Button
                 variant="ghost"
                 size="sm"
-                className="min-h-[44px] px-3 text-muted-foreground hover:text-primary gap-1.5 sm:gap-2 rounded-xl text-xs font-semibold tabular-nums"
+                className="min-h-[44px] px-2.5 sm:px-3 text-muted-foreground hover:text-primary gap-1.5 rounded-xl text-xs font-semibold tabular-nums"
               >
                 <MessageCircle className="h-4 w-4" />
                 <span>{post.commentsCount || 0}</span>
@@ -521,7 +530,7 @@ export default function ThreadPostCard({
                   variant="ghost"
                   size="sm"
                   disabled={isReposting}
-                  className="min-h-[44px] px-3 text-muted-foreground hover:text-primary gap-1.5 sm:gap-2 rounded-xl text-xs font-semibold tabular-nums"
+                  className="min-h-[44px] px-2.5 sm:px-3 text-muted-foreground hover:text-primary gap-1.5 rounded-xl text-xs font-semibold tabular-nums"
                 >
                   {isReposting ? (
                     <Loader2 className="h-4 w-4 animate-spin" />
@@ -531,7 +540,7 @@ export default function ThreadPostCard({
                   <span>{post.repostCount || 0}</span>
                 </Button>
               </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="w-48 rounded-2xl">
+              <DropdownMenuContent align="start" className="w-48 rounded-2xl">
                 <DropdownMenuItem onClick={handleRepost} className="gap-2">
                   <Repeat className="h-4 w-4" />
                   Repost to Feed

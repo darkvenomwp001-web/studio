@@ -19,7 +19,7 @@ import CompactStoryCard from '@/components/shared/CompactStoryCard';
 import StorySpotlightOverlay, { type SpotlightStory } from '@/components/shared/StorySpotlightOverlay';
 import { useAuth } from '@/hooks/useAuth';
 import Image from 'next/image';
-import type { Story, Prompt, CarouselSlide } from '@/types';
+import type { Story, CarouselSlide } from '@/types';
 import { useEffect, useState, Suspense } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { db } from '@/lib/firebase';
@@ -47,6 +47,10 @@ function ForYouTabContent() {
   const [spotlightState, setSpotlightState] = useState<{ stories: SpotlightStory[]; index: number } | null>(null);
 
   useEffect(() => {
+    if (!db) {
+      setIsDataLoading(false);
+      return;
+    }
     setIsDataLoading(true);
 
     const carouselQuery = query(
@@ -82,8 +86,8 @@ function ForYouTabContent() {
   }, []);
 
   useEffect(() => {
-    if (!user?.readingList || user.readingList.length === 0) {
-        setActiveReadingList([]);
+    if (!db || !user?.readingList || user.readingList.length === 0) {
+        setActiveReadingList((prev) => (prev.length === 0 ? prev : []));
         return;
     }
 
@@ -104,8 +108,10 @@ function ForYouTabContent() {
         }
 
         try {
+            const firestoreDb = db;
+            if (!firestoreDb) return;
             const settled = await Promise.allSettled(
-                ids.map((id) => getDoc(doc(db, 'stories', id)))
+                ids.map((id) => getDoc(doc(firestoreDb, 'stories', id)))
             );
             if (cancelled) return;
 
@@ -136,7 +142,7 @@ function ForYouTabContent() {
   }, [user?.readingList]);
 
   const validSlides = carouselSlides.filter(s => s && !!s.imageUrl && !!s.ctaLink);
-  const trendingStories = [...allStories].filter(s => !!s).sort((a,b) => ((b.views || 0) + (b.rating || 0) * 100) - ((a.views || 0) + (a.rating || 0) * 100)).slice(0, 12);
+  const trendingStories = [...allStories].filter(s => !!s).sort((a,b) => ((b.views || 0) + ((b as any).rating || 0) * 100) - ((a.views || 0) + ((a as any).rating || 0) * 100)).slice(0, 12);
 
   if (isDataLoading) return <div className="flex justify-center py-20"><Loader2 className="animate-spin text-primary" /></div>;
 
@@ -150,7 +156,7 @@ function ForYouTabContent() {
                         <Link href={slide.ctaLink || '/'} className="block relative aspect-[16/9] md:aspect-[3/1] rounded-none md:rounded-b-[40px] overflow-hidden bg-muted">
                             <Image src={slide.imageUrl} alt={slide.title || ''} fill className="object-cover" />
                             <div className="absolute inset-0 bg-gradient-to-t from-background/80 to-transparent flex flex-col justify-end p-4 sm:p-8">
-                                <Button size="sm" className="rounded-full w-fit px-5 sm:px-10 sm:h-11 sm:text-base font-bold shadow-xl">{slide.ctaText || 'Read Now'}</Button>
+                                <Button size="sm" className="rounded-full w-fit px-5 sm:px-10 sm:h-11 sm:text-base font-bold shadow-xl">{(slide as any).ctaText || 'Read Now'}</Button>
                             </div>
                         </Link>
                     </CarouselItem>
@@ -221,6 +227,13 @@ function ForYouTabContent() {
   );
 }
 
+const HOME_TABS = [
+  { value: 'for-you', label: 'For You', icon: <Sparkles className="h-4 w-4" /> },
+  { value: 'feed', label: 'Feed', icon: <LayoutGrid className="h-4 w-4" /> },
+  { value: 'annotations', label: 'Highlights', icon: <Quote className="h-4 w-4" /> },
+  { value: 'broadcast', label: 'Updates', icon: <Radio className="h-4 w-4" /> },
+];
+
 function HomeContent() {
   const searchParams = useSearchParams();
   const [activeTab, setActiveTab] = useState('for-you');
@@ -235,20 +248,13 @@ function HomeContent() {
     }
   }, [searchParams]);
 
-  const TABS = [
-    { value: 'for-you', label: 'For You', icon: <Sparkles className="h-4 w-4" /> },
-    { value: 'feed', label: 'Feed', icon: <LayoutGrid className="h-4 w-4" /> },
-    { value: 'annotations', label: 'Highlights', icon: <Quote className="h-4 w-4" /> },
-    { value: 'broadcast', label: 'Updates', icon: <Radio className="h-4 w-4" /> },
-  ];
-
   return (
     <>
       <Header />
       <main className="w-full min-w-0 pb-24 md:pb-12 pt-3 sm:pt-4">
         <div className="w-full min-w-0 max-w-7xl mx-auto px-3 sm:px-6"><StatusFeature /></div>
         <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full min-w-0">
-            <div className="w-full min-w-0 flex justify-center border-b border-border/40 pb-2 mb-4 px-2 sm:px-4"><AnimatedTabs tabs={TABS} activeTab={activeTab} /></div>
+            <div className="w-full min-w-0 flex justify-center border-b border-border/40 pb-2 mb-4 px-2 sm:px-4"><AnimatedTabs tabs={HOME_TABS} activeTab={activeTab} /></div>
             <TabsContent value="for-you" className="mt-0 w-full min-w-0"><ForYouTabContent /></TabsContent>
             <TabsContent value="feed" className="w-full min-w-0 max-w-7xl mx-auto px-3 sm:px-6 mt-6 sm:mt-8"><ThreadsFeed /></TabsContent>
             <TabsContent value="annotations" className="w-full min-w-0 max-w-7xl mx-auto px-3 sm:px-6 mt-6 sm:mt-8"><AnnotationFeed /></TabsContent>

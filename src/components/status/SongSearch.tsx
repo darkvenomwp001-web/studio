@@ -35,13 +35,16 @@ export function LyricCarousel({
   api: CarouselApi | undefined;
   setApi: (api: CarouselApi | undefined) => void;
 }) {
+  const onSelectLyricRef = useRef(onSelectLyric);
+  onSelectLyricRef.current = onSelectLyric;
+
   useEffect(() => {
     if (!api) return;
 
     const handleSelect = () => {
       if (!api) return;
       const selected = lyrics[api.selectedScrollSnap()];
-      onSelectLyric(selected.text);
+      onSelectLyricRef.current(selected ? selected.text : null);
     };
 
     api.on('select', handleSelect);
@@ -50,7 +53,7 @@ export function LyricCarousel({
     return () => {
       api.off('select', handleSelect);
     };
-  }, [api, lyrics, onSelectLyric]);
+  }, [api, lyrics]);
 
   return (
     <Carousel setApi={setApi} opts={{ loop: true }} className="w-full">

@@ -42,7 +42,7 @@ export default function EditProfilePage() {
   const [displayName, setDisplayName] = useState('');
   const [username, setUsername] = useState('');
   const [bio, setBio] = useState('');
-  const [role, setRole] = useState<'reader' | 'writer' | undefined>(undefined);
+  const [role, setRole] = useState<'reader' | 'writer' | 'moderator' | undefined>(undefined);
   
   const [avatarFile, setAvatarFile] = useState<File | null>(null);
   const [avatarPreview, setAvatarPreview] = useState<string | null>(null);
@@ -162,24 +162,30 @@ export default function EditProfilePage() {
         }
         
         const updates: Partial<AppUser> = {};
-        if (displayName !== user.displayName) updates.displayName = displayName;
-        if (username !== user.username) updates.username = username;
-        if (newAvatarUrl !== user.avatarUrl) updates.avatarUrl = newAvatarUrl;
-        if (newCoverUrl !== user.coverImageUrl) updates.coverImageUrl = newCoverUrl;
-        if (bio !== user.bio) updates.bio = bio;
-        if (role !== user.role) updates.role = role;
-        if (writingStatus !== user.writingStatus) updates.writingStatus = writingStatus;
-        if (profilePrivacy !== user.profilePrivacy) updates.profilePrivacy = profilePrivacy;
-        if (commentingPreference !== user.commentingPreference) updates.commentingPreference = commentingPreference;
-        if (taggingPreference !== user.taggingPreference) updates.taggingPreference = taggingPreference;
-        if (presencePreference !== user.presencePreference) updates.presencePreference = presencePreference;
+        if (displayName.trim() !== (user.displayName || user.username || '')) updates.displayName = displayName.trim();
+        if (username.trim() !== (user.username || '')) updates.username = username.trim().toLowerCase();
+        if (newAvatarUrl !== user.avatarUrl && newAvatarUrl) updates.avatarUrl = newAvatarUrl;
+        if (newCoverUrl !== user.coverImageUrl && newCoverUrl) updates.coverImageUrl = newCoverUrl;
+        if (bio !== (user.bio || '')) updates.bio = bio;
+        if (role && role !== (user.role || 'reader')) updates.role = role;
+        if (writingStatus !== (user.writingStatus || 'none')) updates.writingStatus = writingStatus;
+        if (profilePrivacy !== (user.profilePrivacy || 'public')) updates.profilePrivacy = profilePrivacy;
+        if (commentingPreference !== (user.commentingPreference || 'everyone')) updates.commentingPreference = commentingPreference;
+        if (taggingPreference !== (user.taggingPreference || 'everyone')) updates.taggingPreference = taggingPreference;
+        if (presencePreference !== (user.presencePreference || 'everyone')) {
+            updates.presencePreference = presencePreference;
+            updates.privacySettings = {
+                ...(user.privacySettings || {}),
+                onlineStatus: presencePreference,
+            };
+        }
 
         if (Object.keys(updates).length > 0) {
             await updateUserProfile(updates);
             setAvatarFile(null);
             setCoverFile(null);
         } else {
-            toast({ title: "No changes detected." });
+            toast({ title: "No changes to save." });
         }
     } catch (error) {
         console.error('Update error:', error);
@@ -440,7 +446,7 @@ export default function EditProfilePage() {
                 <Button 
                     type="submit" 
                     disabled={anySubmitting} 
-                    className="w-full sm:w-auto min-w-[220px] h-14 text-sm font-bold uppercase tracking-[0.2em] shadow-2xl shadow-primary/30 rounded-full bg-primary hover:bg-primary/90 transition-all hover:scale-[1.02] active:scale-0.98"
+                    className="w-full sm:w-auto min-w-[220px] h-14 text-sm font-bold uppercase tracking-[0.2em] shadow-2xl shadow-primary/30 rounded-full bg-primary hover:bg-primary/90 transition-all hover:scale-[1.02] active:scale-[0.98]"
                 >
                   {isProfileUpdating || specificAuthLoading ? <Loader2 className="mr-2 h-5 w-5 animate-spin" /> : <Save className="mr-2 h-4 w-4" />}
                   Save Changes

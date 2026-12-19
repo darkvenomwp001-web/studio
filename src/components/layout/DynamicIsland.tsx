@@ -14,33 +14,49 @@ export default function DynamicIsland() {
   const isSuccess = activeMessage.type === 'success';
   const isNotification = activeMessage.type === 'notification';
 
-  const orbToneClass = isError
-    ? 'bg-red-500/15 text-red-600 dark:text-red-400 border-red-400/35'
+  const auraToneClass = isError
+    ? 'bg-rose-500/20'
     : isSuccess
-      ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-400/35'
+      ? 'bg-emerald-400/20'
       : isNotification
-        ? 'bg-sky-500/15 text-sky-600 dark:text-sky-400 border-sky-400/35'
-        : 'bg-primary/15 text-primary border-primary/25 dark:bg-primary/20 dark:border-primary/35';
+        ? 'bg-sky-400/20'
+        : 'bg-primary/20';
+
+  const orbToneClass = isError
+    ? 'bg-rose-500/20 text-rose-600 dark:text-rose-300 border-rose-400/40'
+    : isSuccess
+      ? 'bg-emerald-500/20 text-emerald-600 dark:text-emerald-300 border-emerald-400/40'
+      : isNotification
+        ? 'bg-sky-500/20 text-sky-600 dark:text-sky-300 border-sky-400/40'
+        : 'bg-primary/20 text-primary border-primary/35 dark:bg-primary/25 dark:border-primary/40';
 
   return (
     <div className="fixed top-[max(0.75rem,env(safe-area-inset-top))] left-0 right-0 z-[200] flex justify-center pointer-events-none px-3 sm:px-0">
       <div
         className={cn(
           'relative overflow-hidden flex items-center gap-3 px-2.5 py-2 pr-4 transition-all duration-300 ease-morphic transform-gpu',
-          'rounded-[28px] border backdrop-blur-2xl backdrop-saturate-150',
-          'bg-white/75 text-slate-900 border-white/75 ring-1 ring-black/[0.06] shadow-[0_18px_40px_-10px_rgba(15,23,42,0.18),inset_0_1px_0_rgba(255,255,255,0.95)]',
-          'dark:bg-zinc-950/65 dark:text-white dark:border-white/15 dark:ring-1 dark:ring-white/[0.08] dark:shadow-[0_22px_52px_-12px_rgba(0,0,0,0.68),inset_0_1px_0_rgba(255,255,255,0.15)]',
-          'before:pointer-events-none before:absolute before:inset-0 before:rounded-[inherit] before:bg-gradient-to-b before:from-white/45 before:via-white/[0.06] before:to-transparent dark:before:from-white/[0.14] dark:before:via-white/[0.02] dark:before:to-transparent',
-          'animate-in slide-in-from-top-6 fade-in zoom-in-95',
-          'w-auto max-w-[calc(100vw-1.5rem)] sm:max-w-md min-w-[200px]'
+          'rounded-full border backdrop-blur-2xl backdrop-saturate-200',
+          'bg-white/[0.68] text-slate-950 border-white/80 ring-1 ring-black/[0.06] shadow-[0_22px_50px_-14px_rgba(15,23,42,0.22),inset_0_1px_1px_rgba(255,255,255,0.95)]',
+          'dark:bg-[#0d0f14]/[0.76] dark:text-white dark:border-white/[0.18] dark:ring-1 dark:ring-white/[0.08] dark:shadow-[0_24px_60px_-12px_rgba(0,0,0,0.78),inset_0_1px_1px_rgba(255,255,255,0.22)]',
+          'before:pointer-events-none before:absolute before:inset-0 before:rounded-[inherit] before:bg-[linear-gradient(180deg,rgba(255,255,255,0.58)_0%,rgba(255,255,255,0.12)_42%,rgba(255,255,255,0)_100%)] dark:before:bg-[linear-gradient(180deg,rgba(255,255,255,0.18)_0%,rgba(255,255,255,0.04)_42%,rgba(255,255,255,0)_100%)]',
+          'after:pointer-events-none after:absolute after:inset-x-5 after:top-0 after:h-px after:bg-gradient-to-r after:from-transparent after:via-white/90 after:to-transparent dark:after:via-white/45',
+          'animate-capsule-in',
+          'w-auto max-w-[min(92vw,420px)] min-w-[210px]'
         )}
       >
+        <span
+          aria-hidden="true"
+          className={cn(
+            'pointer-events-none absolute -left-3 -top-5 h-16 w-28 rounded-full blur-2xl opacity-90',
+            auraToneClass
+          )}
+        />
         <div className="relative flex-shrink-0 z-10">
           {activeMessage.image ? (
-            <div className="h-9 w-9 rounded-full p-[1.5px] bg-gradient-to-b from-white/80 to-white/20 dark:from-white/30 dark:to-white/5 shadow-sm">
-              <Avatar className="h-full w-full bg-white/40 dark:bg-white/10 backdrop-blur-md">
+            <div className="h-9 w-9 rounded-full p-[1.5px] bg-gradient-to-b from-white/90 via-white/40 to-white/15 dark:from-white/45 dark:via-white/15 dark:to-white/5 shadow-sm">
+              <Avatar className="h-full w-full bg-white/50 dark:bg-white/10 backdrop-blur-md">
                 <AvatarImage src={activeMessage.image} className="object-cover" />
-                <AvatarFallback className="bg-white/40 dark:bg-white/10 backdrop-blur-md text-slate-700 dark:text-white/80">
+                <AvatarFallback className="bg-white/50 dark:bg-white/10 backdrop-blur-md text-slate-700 dark:text-white/80">
                   <Sparkles className="h-4 w-4" />
                 </AvatarFallback>
               </Avatar>
@@ -48,9 +64,9 @@ export default function DynamicIsland() {
           ) : (
             <div
               className={cn(
-                'relative h-9 w-9 rounded-full border backdrop-blur-md flex items-center justify-center overflow-hidden',
-                'shadow-[inset_0_1px_1px_rgba(255,255,255,0.65),0_4px_10px_rgba(0,0,0,0.06)]',
-                'after:pointer-events-none after:absolute after:inset-0 after:bg-gradient-to-br after:from-white/55 after:to-transparent dark:after:from-white/20',
+                'relative h-9 w-9 rounded-full border backdrop-blur-xl flex items-center justify-center overflow-hidden',
+                'shadow-[inset_0_1px_1px_rgba(255,255,255,0.75),0_6px_14px_rgba(0,0,0,0.08)]',
+                'after:pointer-events-none after:absolute after:inset-0 after:bg-gradient-to-br after:from-white/60 after:to-transparent dark:after:from-white/22',
                 orbToneClass
               )}
             >
@@ -72,11 +88,11 @@ export default function DynamicIsland() {
         </div>
 
         <div className="relative z-10 flex flex-col min-w-0 py-0.5">
-          <p className="text-[13px] font-semibold tracking-tight leading-snug text-slate-900 dark:text-white truncate">
+          <p className="text-[13px] font-semibold tracking-[-0.01em] leading-tight text-slate-950 dark:text-white truncate">
             {activeMessage.title}
           </p>
           {activeMessage.description && (
-            <p className="text-xs font-normal leading-snug text-slate-600 dark:text-zinc-300 line-clamp-2 mt-0.5">
+            <p className="text-[12px] font-normal leading-snug text-slate-700/90 dark:text-zinc-200/85 line-clamp-2 mt-0.5">
               {activeMessage.description}
             </p>
           )}

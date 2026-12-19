@@ -1,9 +1,143 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { searchItunesSongs } from '@/lib/music-search';
+import {
+  fetchSyncedLyricsBundleFromLrclib,
+  findOfficialYouTubeAudioVideoId,
+  searchItunesSongs,
+  type ResolvedTrackFallback,
+} from '@/lib/music-search';
 
 export const dynamic = 'force-dynamic';
 
+async function resolveSpotifyOEmbed(spotifyUrl: string): Promise<{
+  title?: string;
+  artist?: string;
+  cover?: string;
+} | null> {
+  try {
+    const res = await fetch(
+      `https://open.spotify.com/oembed?url=${encodeURIComponent(spotifyUrl)}`,
+      {
+        headers: { Accept: 'application/json' },
+        signal: AbortSignal.timeout(5000),
+        next: { revalidate: 3600 },
+      }
+    );
+    if (!res.ok) return null;
+    const data = (await res.json()) as {
+      title?: string;
+      thumbnail_url?: string;
+      author_name?: string;
+    };
+    const rawTitle = (data.title || '').trim();
+    const rawAuthor = (data.author_name || '').trim();
+    if (!rawTitle && !data.thumbnail_url) return null;
+    return {
+      title: rawTitle || undefined,
+      artist: rawAuthor && rawAuthor.toLowerCase() !== 'spotify' ? rawAuthor : undefined,
+      cover: data.thumbnail_url || undefined,
+    };
+  } catch {
+    return null;
+  }
+}
+
 export async function GET(request: NextRequest) {
+  const mode = request.nextUrl.searchParams.get('mode');
+
+  if (mode === 'lyrics') {
+    let title = request.nextUrl.searchParams.get('title')?.trim() || '';
+    let artist = request.nextUrl.searchParams.get('artist')?.trim() || '';
+    const trackUrl = request.nextUrl.searchParams.get('url')?.trim() || '';
+    const rawDur = Number(request.nextUrl.searchParams.get('duration'));
+    let durationSec = Number.isFinite(rawDur) && rawDur > 0 ? Math.round(rawDur) : undefined;
+
+    if (!title && !trackUrl) {
+      return NextResponse.json(
+        { lyrics: [], suggestedOffsetSec: 0, isSynced: false, youtubeVideoId: null, track: null },
+        { status: 400 }
+      );
+    }
+
+    let resolvedTrack: ResolvedTrackFallback | null = null;
+
+    try {
+      if (trackUrl && trackUrl.includes('spotify.com')) {
+        const oembed = await resolveSpotifyOEmbed(trackUrl);
+        if (oembed) {
+          if (!title && oembed.title) title = oembed.title;
+          if (!artist && oembed.artist) artist = oembed.artist;
+          resolvedTrack = {
+            title: title || oembed.title,
+            artist: artist || oembed.artist,
+            cover: oembed.cover || null,
+          };
+        }
+      }
+
+      if (title && (!durationSec || trackUrl)) {
+        try {
+          const queryStr = [title, artist].filter(Boolean).join(' ');
+          const matches = await searchItunesSongs(queryStr);
+          const best = matches.find((m) => Boolean(m.previewUrl)) || matches[0];
+          if (best) {
+            if (!durationSec && best.durationSec) {
+              durationSec = best.durationSec;
+            }
+            if (trackUrl) {
+              resolvedTrack = {
+                title: title || best.title,
+                artist: artist || best.artist,
+                cover: resolvedTrack?.cover || best.cover || null,
+                previewUrl: best.previewUrl || null,
+                durationSec: durationSec || best.durationSec,
+              };
+              if (!artist && best.artist) artist = best.artist;
+            }
+          }
+        } catch {
+          // iTunes enrichment optional
+        }
+      }
+
+      const [bundle, ytMatch] = await Promise.all([
+        title
+          ? fetchSyncedLyricsBundleFromLrclib(title, artist, durationSec)
+          : Promise.resolve({ lyrics: [], suggestedOffsetSec: 0, isSynced: false }),
+        title
+          ? findOfficialYouTubeAudioVideoId(title, artist, durationSec)
+          : Promise.resolve(null),
+      ]);
+
+      const youtubeVideoId = ytMatch?.videoId || null;
+      if (resolvedTrack) {
+        resolvedTrack.youtubeVideoId = youtubeVideoId;
+        if (!resolvedTrack.durationSec && ytMatch?.durationSec) {
+          resolvedTrack.durationSec = ytMatch.durationSec;
+        }
+      }
+
+      return NextResponse.json(
+        {
+          lyrics: bundle.lyrics,
+          suggestedOffsetSec: bundle.suggestedOffsetSec,
+          isSynced: bundle.isSynced,
+          youtubeVideoId,
+          track: resolvedTrack,
+        },
+        {
+          headers: {
+            'Cache-Control': 'no-store, max-age=0',
+          },
+        }
+      );
+    } catch {
+      return NextResponse.json(
+        { lyrics: [], suggestedOffsetSec: 0, isSynced: false, youtubeVideoId: null, track: resolvedTrack },
+        { status: 200 }
+      );
+    }
+  }
+
   const query = request.nextUrl.searchParams.get('q') || '';
   if (!query.trim()) {
     return NextResponse.json({ songs: [] }, { status: 200 });

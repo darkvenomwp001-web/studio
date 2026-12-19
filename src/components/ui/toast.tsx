@@ -26,9 +26,10 @@ ToastViewport.displayName = ToastPrimitives.Viewport.displayName
 
 const toastVariants = cva(
   [
-    "group pointer-events-auto relative flex w-full sm:w-auto sm:min-w-[270px] max-w-md items-center justify-between gap-2.5 overflow-hidden",
-    "rounded-[28px] border px-2.5 py-2 pr-2.5 backdrop-blur-2xl backdrop-saturate-150 transform-gpu will-change-[transform,opacity,filter]",
-    "before:pointer-events-none before:absolute before:inset-0 before:rounded-[inherit] before:bg-gradient-to-b before:from-white/50 before:via-white/[0.08] before:to-transparent dark:before:from-white/[0.14] dark:before:via-white/[0.03] dark:before:to-transparent",
+    "group pointer-events-auto relative flex w-full sm:w-auto sm:min-w-[260px] max-w-[min(92vw,420px)] items-center justify-between gap-3 overflow-hidden",
+    "rounded-full border px-2.5 py-2 pr-3 backdrop-blur-2xl backdrop-saturate-200 transform-gpu will-change-[transform,opacity,filter]",
+    "before:pointer-events-none before:absolute before:inset-0 before:rounded-[inherit] before:bg-[linear-gradient(180deg,rgba(255,255,255,0.58)_0%,rgba(255,255,255,0.12)_42%,rgba(255,255,255,0)_100%)] dark:before:bg-[linear-gradient(180deg,rgba(255,255,255,0.18)_0%,rgba(255,255,255,0.04)_42%,rgba(255,255,255,0)_100%)]",
+    "after:pointer-events-none after:absolute after:inset-x-5 after:top-0 after:h-px after:bg-gradient-to-r after:from-transparent after:via-white/90 after:to-transparent dark:after:via-white/45",
     "data-[swipe=move]:translate-y-[var(--radix-toast-swipe-move-y)] data-[swipe=move]:transition-none",
     "data-[swipe=cancel]:translate-y-0 data-[swipe=cancel]:transition-transform data-[swipe=cancel]:duration-200",
     "data-[state=open]:animate-capsule-in",
@@ -38,9 +39,9 @@ const toastVariants = cva(
     variants: {
       variant: {
         default:
-          "bg-white/75 text-slate-900 border-white/75 ring-1 ring-black/[0.06] shadow-[0_18px_40px_-10px_rgba(15,23,42,0.18),inset_0_1px_0_rgba(255,255,255,0.95)] dark:bg-zinc-950/65 dark:text-white dark:border-white/15 dark:ring-1 dark:ring-white/[0.08] dark:shadow-[0_22px_52px_-12px_rgba(0,0,0,0.68),inset_0_1px_0_rgba(255,255,255,0.15)]",
+          "bg-white/[0.68] text-slate-950 border-white/80 ring-1 ring-black/[0.06] shadow-[0_22px_50px_-14px_rgba(15,23,42,0.22),0_4px_14px_-4px_rgba(15,23,42,0.08),inset_0_1px_1px_rgba(255,255,255,0.95),inset_0_-1px_1px_rgba(255,255,255,0.35)] dark:bg-[#0d0f14]/[0.76] dark:text-white dark:border-white/[0.18] dark:ring-1 dark:ring-white/[0.08] dark:shadow-[0_24px_60px_-12px_rgba(0,0,0,0.78),0_6px_18px_-4px_rgba(0,0,0,0.45),inset_0_1px_1px_rgba(255,255,255,0.22),inset_0_-1px_1px_rgba(255,255,255,0.06)]",
         destructive:
-          "destructive bg-red-50/85 text-red-950 border-red-300/70 ring-1 ring-red-500/15 shadow-[0_18px_40px_-10px_rgba(220,38,38,0.2),inset_0_1px_0_rgba(255,255,255,0.85)] dark:bg-red-950/65 dark:text-red-50 dark:border-red-400/30 dark:ring-1 dark:ring-red-400/15 dark:shadow-[0_22px_52px_-12px_rgba(127,29,29,0.55),inset_0_1px_0_rgba(255,255,255,0.12)]",
+          "destructive bg-rose-50/[0.84] text-rose-950 border-rose-300/75 ring-1 ring-rose-500/15 shadow-[0_22px_50px_-14px_rgba(225,29,72,0.25),inset_0_1px_1px_rgba(255,255,255,0.9)] dark:bg-[#220a11]/[0.82] dark:text-rose-50 dark:border-rose-400/35 dark:ring-1 dark:ring-rose-400/20 dark:shadow-[0_24px_60px_-12px_rgba(136,19,55,0.6),inset_0_1px_1px_rgba(255,255,255,0.16)]",
       },
     },
     defaultVariants: {
@@ -71,7 +72,7 @@ const ToastAction = React.forwardRef<
   <ToastPrimitives.Action
     ref={ref}
     className={cn(
-      "relative z-10 inline-flex h-8 shrink-0 items-center justify-center rounded-full border border-slate-900/10 dark:border-white/20 bg-white/60 dark:bg-white/10 backdrop-blur-md px-3.5 text-xs font-semibold text-slate-900 dark:text-white transition-colors hover:bg-white/90 dark:hover:bg-white/20 focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 disabled:pointer-events-none disabled:opacity-50",
+      "relative z-10 inline-flex h-8 shrink-0 items-center justify-center rounded-full border border-slate-900/10 dark:border-white/20 bg-white/70 dark:bg-white/[0.12] backdrop-blur-xl px-3.5 text-xs font-semibold text-slate-900 dark:text-white transition-all hover:bg-white dark:hover:bg-white/[0.22] active:scale-95 focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 disabled:pointer-events-none disabled:opacity-50",
       className
     )}
     {...props}
@@ -86,11 +87,11 @@ const ToastClose = React.forwardRef<
   <ToastPrimitives.Close
     ref={ref}
     className={cn(
-      "relative z-10 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-black/[0.04] dark:bg-white/[0.08] text-slate-500 dark:text-white/60 hover:bg-black/[0.08] dark:hover:bg-white/[0.16] hover:text-slate-900 dark:hover:text-white transition-colors focus:outline-none focus:ring-2 focus:ring-ring",
+      "relative z-10 inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-black/[0.06] dark:bg-white/[0.1] text-slate-600 dark:text-white/70 hover:bg-black/[0.12] dark:hover:bg-white/[0.2] hover:text-slate-950 dark:hover:text-white transition-colors focus:outline-none focus:ring-2 focus:ring-ring",
       className
     )}
     toast-close=""
-    aria-label="Dismiss notification"
+    aria-label="Close"
     {...props}
   >
     <X className="h-3.5 w-3.5" />
@@ -105,7 +106,7 @@ const ToastTitle = React.forwardRef<
   <ToastPrimitives.Title
     ref={ref}
     className={cn(
-      "text-[13px] font-semibold tracking-tight leading-snug text-slate-900 dark:text-white group-[.destructive]:text-red-950 dark:group-[.destructive]:text-red-50",
+      "text-[13px] font-semibold tracking-[-0.01em] leading-tight text-slate-950 dark:text-white group-[.destructive]:text-rose-950 dark:group-[.destructive]:text-rose-50",
       className
     )}
     {...props}
@@ -120,7 +121,7 @@ const ToastDescription = React.forwardRef<
   <ToastPrimitives.Description
     ref={ref}
     className={cn(
-      "text-xs font-normal leading-snug text-slate-600 dark:text-zinc-300 group-[.destructive]:text-red-800 dark:group-[.destructive]:text-red-200/90",
+      "text-[12px] font-normal leading-snug text-slate-700/90 dark:text-zinc-200/85 group-[.destructive]:text-rose-800 dark:group-[.destructive]:text-rose-100/90",
       className
     )}
     {...props}

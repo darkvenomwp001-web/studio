@@ -23,7 +23,7 @@ export default function ProfilePhotoGrid({ userId, isOwnProfile }: ProfilePhotoG
     const [viewMode, setViewMode] = useState<'grid' | 'feed'>('grid');
 
     useEffect(() => {
-        if (!userId) {
+        if (!userId || !db) {
             setIsLoading(false);
             return;
         }
