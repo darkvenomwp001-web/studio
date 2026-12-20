@@ -3,7 +3,7 @@
 import { useState, useEffect, Suspense, useMemo } from 'react';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { db } from '@/lib/firebase';
-import { collection, query, where, doc, onSnapshot, getDocs, limit, documentId } from 'firebase/firestore';
+import { collection, query, where, doc, onSnapshot, getDocs, limit, documentId, updateDoc, arrayUnion, arrayRemove } from 'firebase/firestore';
 import type { User as AppUser } from '@/types';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Button } from '@/components/ui/button';
@@ -25,7 +25,6 @@ import { cn } from '@/lib/utils';
 import { Badge } from '@/components/ui/badge';
 import Link from 'next/link';
 import { useToast } from '@/hooks/use-toast';
-import { toggleCloseFriend } from '@/app/actions/userActions';
 import BottomNavigationBar from '@/components/layout/BottomNavigationBar';
 
 function ConnectionCard({ 
@@ -126,14 +125,20 @@ function ConnectionsContent() {
         if (!userId) return;
 
         const userRef = doc(db, 'users', userId);
-        const unsubscribe = onSnapshot(userRef, (docSnap) => {
-            if (docSnap.exists()) {
-                setProfileUser({ id: docSnap.id, ...docSnap.data() } as AppUser);
-            } else {
-                router.push('/');
+        const unsubscribe = onSnapshot(
+            userRef,
+            (docSnap) => {
+                if (docSnap.exists()) {
+                    setProfileUser({ id: docSnap.id, ...docSnap.data() } as AppUser);
+                } else {
+                    router.push('/');
+                }
+                setIsLoading(false);
+            },
+            () => {
+                setIsLoading(false);
             }
-            setIsLoading(false);
-        });
+        );
 
         return () => unsubscribe();
     }, [userId, router]);
@@ -143,11 +148,18 @@ function ConnectionsContent() {
 
         const followersQuery = query(
             collection(db, 'users'),
-            where('followingIds', 'array-contains', userId)
+            where('followingIds', 'array-contains', userId),
+            limit(200)
         );
-        const unsubscribeFollowers = onSnapshot(followersQuery, (snapshot) => {
-            setFollowers(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as AppUser)));
-        });
+        const unsubscribeFollowers = onSnapshot(
+            followersQuery,
+            (snapshot) => {
+                setFollowers(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as AppUser)));
+            },
+            () => {
+                setFollowers([]);
+            }
+        );
 
         return () => unsubscribeFollowers();
     }, [userId]);
@@ -161,7 +173,8 @@ function ConnectionsContent() {
         const followingIds = profileUser.followingIds.slice(0, 30);
         const followingQuery = query(
             collection(db, 'users'),
-            where('__name__', 'in', followingIds)
+            where('__name__', 'in', followingIds),
+            limit(30)
         );
         
         const unsubscribeFollowing = onSnapshot(followingQuery, (snapshot) => {
@@ -174,11 +187,15 @@ function ConnectionsContent() {
     }, [profileUser?.followingIds]);
 
     const handleToggleMootCF = async (friendId: string) => {
-        if (!currentUser) return;
+        if (!currentUser || !db) return;
         const isAdding = !currentUser.closeFriendIds?.includes(friendId);
-        const result = await toggleCloseFriend(currentUser.id, friendId, isAdding);
-        if (result.success) {
+        try {
+            await updateDoc(doc(db, 'users', currentUser.id), {
+                closeFriendIds: isAdding ? arrayUnion(friendId) : arrayRemove(friendId),
+            });
             toast({ title: isAdding ? "Close Friend added" : "Removed from list" });
+        } catch {
+            toast({ title: "Error", description: "Could not update close friends list.", variant: "destructive" });
         }
     };
 

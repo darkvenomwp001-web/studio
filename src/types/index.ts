@@ -40,6 +40,8 @@ export interface User {
   coverImageUrl?: string;
   displayName?: string;
   role?: 'reader' | 'writer' | 'moderator';
+  writerStatus?: 'none' | 'pending' | 'approved' | 'declined';
+  writerApprovedAt?: any;
   followersCount?: number;
   followingCount?: number;
   followingIds?: string[];
@@ -96,7 +98,12 @@ export interface User {
     swipeToNavigate: boolean;
     navigationStyle: 'horizontal' | 'vertical';
     autoNextChapter: boolean;
+    lineFocus?: boolean;
+    autoScroll?: boolean;
+    hapticFeedback?: boolean;
+    showReadingTime?: boolean;
   };
+  dataAiHint?: string;
   createdAt?: any;
   updatedAt?: any;
   isAnonymous?: boolean;
@@ -110,6 +117,15 @@ export interface UserSummary {
   avatarUrl?: string;
   displayName?: string;
   bio?: string;
+}
+
+export interface AuthorSpotlightConfig {
+  enabled: boolean;
+  applyToAll?: boolean;
+  title?: string;
+  message?: string;
+  prompt?: string;
+  ctaType?: 'comment' | 'vote' | 'follow' | 'none';
 }
 
 export interface Story {
@@ -128,6 +144,17 @@ export interface Story {
   collaboratorIds?: string[];
   notes?: string;
   disclaimer?: string;
+  language?: string;
+  isMature?: boolean;
+  collaborators?: UserSummary[];
+  protectCopying?: boolean;
+  allowComments?: boolean;
+  allowHighlights?: boolean;
+  copyrightType?: 'all-rights-reserved' | 'creative-commons' | 'public-archive';
+  authorSpotlight?: AuthorSpotlightConfig;
+  chapterSpotlights?: Record<string, AuthorSpotlightConfig>;
+  dataAiHint?: string;
+  rating?: number;
 }
 
 export interface Chapter {
@@ -154,6 +181,7 @@ export interface Chapter {
   editorFontSize?: string;
   views?: number;
   commentsCount?: number;
+  publishedAt?: any;
 }
 
 export interface Comment {
@@ -438,9 +466,31 @@ export interface CarouselSlide {
     title: string;
     imageUrl: string;
     ctaLink: string;
+    ctaText?: string;
     order: number;
     isActive: boolean;
     createdAt: any;
+}
+
+export interface Announcement {
+    id: string;
+    author: UserSummary;
+    content: string;
+    timestamp: any;
+    updatedAt?: any;
+}
+
+export interface Prompt {
+    id: string;
+    author: UserSummary;
+    title: string;
+    prompt?: string;
+    description?: string;
+    genre?: string;
+    tags?: string[];
+    isArchived?: boolean;
+    responsesCount?: number;
+    timestamp: any;
 }
 
 export interface TextOverlayStyle {
@@ -449,3 +499,54 @@ export interface TextOverlayStyle {
     background: 'none' | 'translucent' | 'solid';
     color: string;
 }
+
+export type WriterApplicationQuestionType = 'short_text' | 'long_text';
+
+export interface WriterApplicationQuestion {
+  id: string;
+  label: string;
+  placeholder: string;
+  type: WriterApplicationQuestionType;
+  required: boolean;
+}
+
+export interface WriterApplicationConfig {
+  isOpen: boolean;
+  heading: string;
+  description: string;
+  guidelines: string;
+  requireSample: boolean;
+  samplePrompt: string;
+  minSampleWords: number;
+  questions: WriterApplicationQuestion[];
+  updatedAt?: any;
+  updatedBy?: string;
+}
+
+export interface WriterRequestAnswer {
+  questionId: string;
+  questionLabel: string;
+  answer: string;
+}
+
+export interface WriterRequest {
+  id: string;
+  userId: string;
+  username: string;
+  displayName?: string;
+  avatarUrl?: string;
+  penName: string;
+  primaryGenres: string[];
+  experienceLevel: string;
+  storyPitch: string;
+  sampleExcerpt?: string;
+  answers: WriterRequestAnswer[];
+  status: 'pending' | 'approved' | 'declined';
+  adminNote?: string;
+  reviewedBy?: string;
+  reviewedByUsername?: string;
+  reviewedAt?: any;
+  createdAt?: any;
+  updatedAt?: any;
+}
+

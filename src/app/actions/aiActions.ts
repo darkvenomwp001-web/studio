@@ -8,82 +8,89 @@ import { generateStatusCaption as generateStatusCaptionFlow, GenerateStatusCapti
 import { searchSongs as searchSongsFlow, SearchSongsInput, SearchSongsOutput } from '@/ai/flows/search-songs-flow';
 import { draftLetter as draftLetterFlow, DraftLetterInput, DraftLetterOutput } from '@/ai/flows/draft-letter-flow';
 
+const MAX_LONG_TEXT = 15000;
+const MAX_SHORT_TEXT = 500;
 
 export async function getWritingSuggestions(input: ImproveWritingStyleInput): Promise<ImproveWritingStyleOutput | { error: string }> {
   try {
-    console.log("AI Action: Getting writing suggestions for text:", input.text.substring(0,50) + "...");
-    const result = await improveWritingStyleFlow(input);
-    console.log("AI Action: Suggestions received:", result.improvedText.substring(0,50) + "...");
-    return result;
+    if (!input?.text || typeof input.text !== 'string' || input.text.length > MAX_LONG_TEXT) {
+      return { error: 'Text must be between 1 and 15,000 characters.' };
+    }
+    return await improveWritingStyleFlow({ ...input, text: input.text.trim() });
   } catch (error) {
-    console.error("Error in getWritingSuggestions AI action:", error);
-    return { error: (error instanceof Error ? error.message : "An unknown error occurred") };
+    console.error('Error in getWritingSuggestions AI action:', error);
+    return { error: 'Unable to generate writing suggestions right now.' };
   }
 }
 
 export async function checkPlagiarism(input: DetectPlagiarismInput): Promise<DetectPlagiarismOutput | { error: string }> {
   try {
-    console.log("AI Action: Checking plagiarism for text:", input.text.substring(0,50) + "...");
-    const result = await detectPlagiarismFlow(input);
-    console.log("AI Action: Plagiarism check result:", result.isPlagiarized);
-    return result;
+    if (!input?.text || typeof input.text !== 'string' || input.text.length > MAX_LONG_TEXT) {
+      return { error: 'Text must be between 1 and 15,000 characters.' };
+    }
+    return await detectPlagiarismFlow({ ...input, text: input.text.trim() });
   } catch (error) {
-    console.error("Error in checkPlagiarism AI action:", error);
-    return { error: (error instanceof Error ? error.message : "An unknown error occurred") };
+    console.error('Error in checkPlagiarism AI action:', error);
+    return { error: 'Unable to run plagiarism check right now.' };
   }
 }
 
 export async function getStoryMood(input: MatchStoryMoodInput): Promise<MatchStoryMoodOutput | { error: string }> {
   try {
-    console.log("AI Action: Matching mood for story:", input.title);
-    const result = await matchStoryMoodFlow(input);
-    console.log("AI Action: Mood received:", result.mood);
-    return result;
+    if (!input?.title || typeof input.title !== 'string' || input.title.length > MAX_SHORT_TEXT) {
+      return { error: 'Invalid story details provided.' };
+    }
+    return await matchStoryMoodFlow(input);
   } catch (error) {
-    console.error("Error in getStoryMood AI action:", error);
-    return { error: (error instanceof Error ? error.message : "An unknown error occurred") };
+    console.error('Error in getStoryMood AI action:', error);
+    return { error: 'Unable to match story mood right now.' };
   }
 }
 
 export async function getConversationStarters(input: GenerateConversationStartersInput): Promise<GenerateConversationStartersOutput | { error: string }> {
-    try {
-        console.log("AI Action: Generating conversation starters...");
-        const result = await generateConversationStartersFlow(input);
-        console.log("AI Action: Starters received:", result.starters.length);
-        return result;
-    } catch (error) {
-        console.error("Error in getConversationStarters AI action:", error);
-        return { error: (error instanceof Error ? error.message : "An unknown error occurred") };
-    }
+  try {
+    return await generateConversationStartersFlow(input);
+  } catch (error) {
+    console.error('Error in getConversationStarters AI action:', error);
+    return { error: 'Unable to generate conversation starters right now.' };
+  }
 }
 
 export async function getStatusCaptions(input: GenerateStatusCaptionInput): Promise<GenerateStatusCaptionOutput | { error: string }> {
-    try {
-        const result = await generateStatusCaptionFlow(input);
-        return result;
-    } catch (error) {
-        console.error("Error in getStatusCaptions AI action:", error);
-        return { error: (error instanceof Error ? error.message : "An unknown error occurred") };
-    }
+  try {
+    return await generateStatusCaptionFlow(input);
+  } catch (error) {
+    console.error('Error in getStatusCaptions AI action:', error);
+    return { error: 'Unable to generate status captions right now.' };
+  }
 }
 
-
 export async function searchSongs(input: SearchSongsInput): Promise<SearchSongsOutput | { error: string }> {
-    try {
-        const result = await searchSongsFlow(input);
-        return result;
-    } catch (error) {
-        console.error("Error in searchSongs AI action:", error);
-        return { error: (error instanceof Error ? error.message : "An unknown error occurred") };
+  try {
+    if (!input?.query || typeof input.query !== 'string' || input.query.length > MAX_SHORT_TEXT) {
+      return { error: 'Invalid song query.' };
     }
+    return await searchSongsFlow({ ...input, query: input.query.trim() });
+  } catch (error) {
+    console.error('Error in searchSongs AI action:', error);
+    return { error: 'Unable to search songs right now.' };
+  }
 }
 
 export async function getMagicLetterDraft(input: DraftLetterInput): Promise<DraftLetterOutput | { error: string }> {
-    try {
-        const result = await draftLetterFlow(input);
-        return result;
-    } catch (error) {
-        console.error("Error in getMagicLetterDraft AI action:", error);
-        return { error: (error instanceof Error ? error.message : "An unknown error occurred") };
+  try {
+    if (!input?.context || typeof input.context !== 'string' || input.context.length > 4000) {
+      return { error: 'Letter context must be between 1 and 4,000 characters.' };
     }
+    return await draftLetterFlow({
+      ...input,
+      context: input.context.trim(),
+      original_letter: typeof input.original_letter === 'string' ? input.original_letter.slice(0, 4000) : undefined,
+      recipient_name: typeof input.recipient_name === 'string' ? input.recipient_name.slice(0, 120) : undefined,
+      tone: typeof input.tone === 'string' ? input.tone.slice(0, 80) : undefined,
+    });
+  } catch (error) {
+    console.error('Error in getMagicLetterDraft AI action:', error);
+    return { error: 'Unable to draft letter right now.' };
+  }
 }

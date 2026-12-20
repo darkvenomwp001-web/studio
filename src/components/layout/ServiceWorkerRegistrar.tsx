@@ -71,7 +71,7 @@ export default function ServiceWorkerRegistrar() {
         if (navigator.onLine && 'caches' in window) {
           const res = await fetch('/library', { credentials: 'same-origin' });
           if (res && res.ok) {
-            const cache = await caches.open('d4rkv3nom-pages-v7');
+            const cache = await caches.open('d4rkv3nom-pages-v8');
             await cache.put('/library', res);
           }
         }

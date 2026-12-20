@@ -6,7 +6,7 @@ import { Button } from '@/components/ui/button';
 import CommentSection from '@/components/comments/CommentSection';
 import { Loader2, ArrowLeft, MessageSquare, Sparkles, BookOpen } from 'lucide-react';
 import type { Story, Chapter } from '@/types';
-import { doc, getDoc } from 'firebase/firestore';
+import { doc, onSnapshot } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
 import { useToast } from '@/hooks/use-toast';
 
@@ -25,40 +25,39 @@ function CommentsContent() {
     const [isLoading, setIsLoading] = useState(true);
     
     useEffect(() => {
-        if (!storyId || !chapterId) {
-            toast({ title: "Error", description: "Missing story or chapter ID.", variant: "destructive" });
-            router.push('/');
+        if (!storyId || !chapterId || !db) {
+            if (!storyId || !chapterId) {
+                toast({ title: "Error", description: "Missing story or chapter ID.", variant: "destructive" });
+                router.push('/');
+            }
+            setIsLoading(false);
             return;
         }
 
-        const fetchHeaderData = async () => {
-            setIsLoading(true);
-            try {
-                const storyDocRef = doc(db, 'stories', storyId);
-                const storySnap = await getDoc(storyDocRef);
-
+        setIsLoading(true);
+        const storyDocRef = doc(db, 'stories', storyId);
+        const unsubscribe = onSnapshot(
+            storyDocRef,
+            (storySnap) => {
                 if (storySnap.exists()) {
                     const storyData = { id: storySnap.id, ...storySnap.data() } as Story;
                     setStory(storyData);
 
-                    const chapterData = storyData.chapters.find(c => c.id === chapterId);
-                    if(chapterData) {
-                        setChapter(chapterData);
-                    } else {
-                        toast({ title: "Error", description: "Chapter not found.", variant: "destructive" });
-                    }
+                    const chapterData = (storyData.chapters || []).find(c => c.id === chapterId) || null;
+                    setChapter(chapterData);
                 } else {
-                     toast({ title: "Error", description: "Story not found.", variant: "destructive" });
+                    toast({ title: "Error", description: "Story not found.", variant: "destructive" });
                 }
-            } catch (error) {
+                setIsLoading(false);
+            },
+            (error) => {
                 toast({ title: "Error", description: "Failed to load story details.", variant: "destructive" });
-                console.error("Error fetching story for comments header:", error);
-            } finally {
+                console.error("Error listening to story for comments:", error);
                 setIsLoading(false);
             }
-        };
+        );
 
-        fetchHeaderData();
+        return () => unsubscribe();
     }, [storyId, chapterId, router, toast]);
     
     if (isLoading) {
@@ -69,6 +68,12 @@ function CommentsContent() {
             </div>
         );
     }
+
+    if (!storyId || !chapterId) {
+        return null;
+    }
+
+    const commentsPaused = story?.allowComments === false;
     
     return (
         <div className="min-h-screen w-full min-w-0 bg-background animate-in fade-in duration-700">
@@ -93,7 +98,7 @@ function CommentsContent() {
                 </header>
 
                 <main className="space-y-1 pb-32">
-                    {quote && (
+                    {quote && !commentsPaused && (
                         <section className="space-y-2 animate-in slide-in-from-top-4 duration-500 mb-2">
                              {chapter && (
                                 <div className="flex items-center gap-1.5 text-[9px] font-bold text-muted-foreground/60 uppercase tracking-widest ml-1">
@@ -109,7 +114,7 @@ function CommentsContent() {
                         </section>
                     )}
 
-                    {!quote && chapter && (
+                    {!quote && chapter && !commentsPaused && (
                         <section className="text-center py-6 space-y-1">
                              <h1 className="text-2xl md:text-3xl font-headline font-bold tracking-tight">{chapter.title}</h1>
                              <div className="flex items-center justify-center gap-2 text-primary font-bold text-[8px] uppercase tracking-[0.2em]">
@@ -119,7 +124,16 @@ function CommentsContent() {
                         </section>
                     )}
 
-                    <CommentSection storyId={storyId} chapterId={chapterId} quote={quote || undefined} />
+                    {commentsPaused ? (
+                        <div className="mt-8 rounded-3xl border border-border/70 bg-card p-8 text-center space-y-3">
+                            <MessageSquare className="h-10 w-10 text-muted-foreground/40 mx-auto" />
+                            <h3 className="font-headline text-lg font-bold">Comments Paused</h3>
+                            <p className="text-sm text-muted-foreground max-w-md mx-auto">The author has turned off comments for this story.</p>
+                            <Button variant="outline" className="rounded-full mt-2" onClick={() => router.back()}>Back to Chapter</Button>
+                        </div>
+                    ) : (
+                        <CommentSection storyId={storyId} chapterId={chapterId} quote={quote || undefined} />
+                    )}
                 </main>
             </div>
         </div>

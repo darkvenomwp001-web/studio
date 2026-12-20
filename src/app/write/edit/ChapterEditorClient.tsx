@@ -67,13 +67,14 @@ import {
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { cn } from '@/lib/utils';
 import { db } from '@/lib/firebase';
-import { doc, onSnapshot, updateDoc, serverTimestamp } from 'firebase/firestore';
+import { doc, onSnapshot, updateDoc, serverTimestamp, Timestamp } from 'firebase/firestore';
 import Image from 'next/image';
 import { useAuth } from '@/hooks/useAuth';
 import { useToast } from '@/hooks/use-toast';
 import { Textarea } from '@/components/ui/textarea';
 import { uploadToCloudinary } from '@/lib/cloudinary';
 import type { Chapter, Story } from '@/types';
+import { canWriteStories, getAccountRoleLabel, isAppOwner } from '@/lib/ownership';
 
 const SUGGESTED_FONTS = [
   { name: 'Plus Jakarta Sans', value: '"Plus Jakarta Sans", var(--font-inter), sans-serif' },
@@ -424,6 +425,7 @@ export default function ChapterEditorClient({
           title: title.trim() || c.title || 'Untitled Part',
           content: htmlContent,
           status: 'Published' as const,
+          publishedAt: c.publishedAt || Timestamp.now(),
           wordCount,
           warningTags: tags,
           headerImage,
@@ -665,7 +667,41 @@ export default function ChapterEditorClient({
     );
   }
 
-  if (storyLoadError || !storyDetails) {
+  const hasChapterEditRights =
+    Boolean(user) &&
+    canWriteStories(user) &&
+    Boolean(
+      storyDetails &&
+        (isAppOwner(user) ||
+          storyDetails.author?.id === user?.id ||
+          storyDetails.collaboratorIds?.includes(user?.id || ''))
+    );
+
+  if (!user || !canWriteStories(user)) {
+    return (
+      <div className="min-h-screen w-full flex flex-col items-center justify-center gap-4 px-6 bg-background text-center">
+        <h1 className="text-xl font-headline font-bold text-foreground">Writer Access Required</h1>
+        <p className="text-sm text-muted-foreground max-w-sm">
+          {user
+            ? `Your account tier (${getAccountRoleLabel(user)}) currently has Reader permissions only. Apply for Writer Access on your profile to edit and publish chapters.`
+            : 'Please sign in with an approved Writer account to edit chapters.'}
+        </p>
+        <div className="flex flex-wrap justify-center gap-3">
+          {user ? (
+            <Button onClick={() => router.push(`/profile/${user.id}?tab=works`)} className="min-h-[44px] rounded-xl px-6">
+              Apply for Writer Access
+            </Button>
+          ) : (
+            <Button onClick={() => router.push('/auth/signin')} className="min-h-[44px] rounded-xl px-6">
+              Sign In
+            </Button>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  if (storyLoadError || !storyDetails || !hasChapterEditRights) {
     return (
       <div className="min-h-screen w-full flex flex-col items-center justify-center gap-4 px-6 bg-background text-center">
         <div className="h-14 w-14 rounded-2xl bg-destructive/10 border border-destructive/20 flex items-center justify-center text-destructive">
@@ -673,7 +709,7 @@ export default function ChapterEditorClient({
         </div>
         <h1 className="text-xl font-headline font-bold text-foreground">Unable to open chapter</h1>
         <p className="text-sm text-muted-foreground max-w-sm">
-          {storyLoadError || 'This chapter could not be loaded.'}
+          {storyLoadError || 'You do not have permission to edit this chapter.'}
         </p>
         <Button onClick={() => router.push('/write')} className="min-h-[44px] rounded-xl px-6">
           Back to Writing Desk

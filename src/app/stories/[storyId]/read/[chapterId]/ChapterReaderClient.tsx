@@ -22,7 +22,7 @@ import {
   DialogDescription,
   DialogFooter,
   DialogClose,
-} from '@/components/ui/drawer';
+} from '@/components/ui/dialog';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -106,7 +106,7 @@ import { db, rtdb } from '@/lib/firebase';
 import { errorEmitter } from '@/firebase/error-emitter';
 import { FirestorePermissionError, type SecurityRuleContext } from '@/firebase/errors';
 import { ref, onValue } from 'firebase/database';
-import { doc, onSnapshot, updateDoc, Timestamp, addDoc, collection, serverTimestamp, increment, getDocs, query, where } from 'firebase/firestore';
+import { doc, onSnapshot, updateDoc, Timestamp, addDoc, collection, serverTimestamp, increment, getDocs, query, where, runTransaction } from 'firebase/firestore';
 import { EditorContent, useEditor, BubbleMenu } from '@tiptap/react'
 import StarterKit from '@tiptap/starter-kit'
 import TiptapUnderline from '@tiptap/extension-underline'
@@ -149,6 +149,14 @@ const AMBIENT_SOUNDS = [
     { id: 'storm', icon: CloudLightning, label: 'Storm', url: 'https://www.soundhelix.com/examples/mp3/SoundHelix-Song-5.mp3' },
     { id: 'library', icon: Library, label: 'Library', url: 'https://www.soundhelix.com/examples/mp3/SoundHelix-Song-6.mp3' },
 ];
+
+function getDisclaimerHash(text: string): string {
+  let hash = 5381;
+  for (let i = 0; i < text.length; i += 1) {
+    hash = ((hash << 5) + hash + text.charCodeAt(i)) >>> 0;
+  }
+  return hash.toString(36);
+}
 
 export default function ChapterReaderClient({ storyId, chapterId }: { storyId: string, chapterId: string }) {
   const router = useRouter();
@@ -201,6 +209,10 @@ export default function ChapterReaderClient({ storyId, chapterId }: { storyId: s
 
   // Disclaimer System State
   const [isDisclaimerOpen, setIsDisclaimerOpen] = useState(false);
+
+  // Real-time chapter read counter
+  const [liveChapterViews, setLiveChapterViews] = useState<number | null>(null);
+  const countedReadKeyRef = useRef<string | null>(null);
 
   // Highlight States
   const [isAnnotationDialogOpen, setIsAnnotationDialogOpen] = useState(false);
@@ -281,6 +293,7 @@ export default function ChapterReaderClient({ storyId, chapterId }: { storyId: s
 
   useEffect(() => {
     if (!editor) return;
+    const readerCommentsEnabled = story?.allowComments !== false;
     
     const scanDOM = () => {
         const paragraphs = document.querySelectorAll('.ProseMirror p');
@@ -289,7 +302,7 @@ export default function ChapterReaderClient({ storyId, chapterId }: { storyId: s
             if (!text) return;
             
             const count = paragraphCommentCounts[text];
-            if (count && !isOffline) {
+            if (count && !isOffline && readerCommentsEnabled) {
                 p.setAttribute('data-has-comments', 'true');
                 if (!p.querySelector('.discussion-node')) {
                     const node = document.createElement('div');
@@ -309,7 +322,7 @@ export default function ChapterReaderClient({ storyId, chapterId }: { storyId: s
     };
 
     scanDOM();
-  }, [editor, paragraphCommentCounts, activeStoryId, activeChapterId, router, isOffline]);
+  }, [editor, paragraphCommentCounts, activeStoryId, activeChapterId, router, isOffline, story?.allowComments]);
 
   const wordCount = useMemo(() => editor?.storage.characterCount.words() || 0, [editor?.storage.characterCount.words()]);
   const totalMinutes = useMemo(() => Math.max(1, Math.round(wordCount / 225)), [wordCount]);
@@ -443,9 +456,14 @@ export default function ChapterReaderClient({ storyId, chapterId }: { storyId: s
     setStory(storyData);
     setOfflineNotSaved(false);
 
-    const disclaimerKey = `disclaimer-seen-${activeStoryId}`;
-    if (storyData.disclaimer && typeof sessionStorage !== 'undefined' && !sessionStorage.getItem(disclaimerKey)) {
-      setIsDisclaimerOpen(true);
+    const trimmedDisclaimer = (storyData.disclaimer || '').trim();
+    if (trimmedDisclaimer && typeof sessionStorage !== 'undefined') {
+      const disclaimerKey = `disclaimer-seen-${activeStoryId}-${getDisclaimerHash(trimmedDisclaimer)}`;
+      if (!sessionStorage.getItem(disclaimerKey)) {
+        setIsDisclaimerOpen(true);
+      }
+    } else {
+      setIsDisclaimerOpen(false);
     }
 
     const chapters = storyData.chapters || [];
@@ -592,9 +610,89 @@ export default function ChapterReaderClient({ storyId, chapterId }: { storyId: s
     prefetchNextChapterForLibraryStory(story, currentChapter.id).catch(() => {});
   }, [isOffline, story, currentChapter?.id, currentUser?.readingList]);
 
+  // Live chapter read count subscription (synchronized across all readers & Manuscript Studio)
+  useEffect(() => {
+    const activeDb = db;
+    if (isOffline || !activeDb || !activeStoryId || !activeChapterId) {
+      setLiveChapterViews(null);
+      return;
+    }
+    const statsRef = doc(activeDb, 'stories', activeStoryId, 'chapterStats', activeChapterId);
+    const unsubscribe = onSnapshot(
+      statsRef,
+      (snap) => {
+        if (snap.exists()) {
+          const v = snap.data().views;
+          setLiveChapterViews(typeof v === 'number' ? v : 0);
+        } else {
+          setLiveChapterViews(0);
+        }
+      },
+      () => {
+        // Ignore read errors gracefully
+      }
+    );
+    return () => unsubscribe();
+  }, [isOffline, activeStoryId, activeChapterId]);
+
+  // Secure atomic +1 read counter (once per chapter per session, public/unlisted published stories only)
+  useEffect(() => {
+    const activeDb = db;
+    if (isOffline || !activeDb || !isAccessGranted || !story || !currentChapter) return;
+    const isReadablePublic =
+      (story.visibility === 'Public' || story.visibility === 'Unlisted') &&
+      currentChapter.status === 'Published';
+    if (!isReadablePublic) return;
+
+    const readKey = `read-counted-${story.id}-${currentChapter.id}`;
+    if (countedReadKeyRef.current === readKey) return;
+    if (typeof sessionStorage !== 'undefined' && sessionStorage.getItem(readKey)) {
+      countedReadKeyRef.current = readKey;
+      return;
+    }
+
+    countedReadKeyRef.current = readKey;
+    const storyRef = doc(activeDb, 'stories', story.id);
+    const statsRef = doc(activeDb, 'stories', story.id, 'chapterStats', currentChapter.id);
+
+    const recordRead = async () => {
+      try {
+        await Promise.allSettled([
+          runTransaction(activeDb, async (tx) => {
+            const snap = await tx.get(storyRef);
+            if (!snap.exists()) return;
+            const current = snap.data().views;
+            const next = typeof current === 'number' && Number.isInteger(current) ? current + 1 : 1;
+            tx.update(storyRef, { views: next });
+          }),
+          runTransaction(activeDb, async (tx) => {
+            const snap = await tx.get(statsRef);
+            if (!snap.exists()) {
+              tx.set(statsRef, { views: 1, updatedAt: serverTimestamp() });
+            } else {
+              const current = snap.data().views;
+              const next = typeof current === 'number' && Number.isInteger(current) ? current + 1 : 1;
+              tx.update(statsRef, { views: next, updatedAt: serverTimestamp() });
+            }
+          }),
+        ]);
+        if (typeof sessionStorage !== 'undefined') {
+          sessionStorage.setItem(readKey, 'true');
+        }
+      } catch {
+        countedReadKeyRef.current = null;
+      }
+    };
+
+    recordRead();
+  }, [isOffline, isAccessGranted, story?.id, story?.visibility, currentChapter?.id, currentChapter?.status]);
+
   const handleAcceptDisclaimer = () => {
-      const disclaimerKey = `disclaimer-seen-${activeStoryId}`;
-      sessionStorage.setItem(disclaimerKey, 'true');
+      const trimmedDisclaimer = (story?.disclaimer || '').trim();
+      if (trimmedDisclaimer && typeof sessionStorage !== 'undefined') {
+        const disclaimerKey = `disclaimer-seen-${activeStoryId}-${getDisclaimerHash(trimmedDisclaimer)}`;
+        sessionStorage.setItem(disclaimerKey, 'true');
+      }
       setIsDisclaimerOpen(false);
   };
 
@@ -636,9 +734,21 @@ export default function ChapterReaderClient({ storyId, chapterId }: { storyId: s
     else addToLibrary(story);
   };
 
+  const isCopyProtected = Boolean(story?.protectCopying);
+  const commentsEnabled = story?.allowComments !== false;
+  const highlightsEnabled = story?.allowHighlights !== false;
+
   const handleAnnotationAction = useCallback((type: 'highlight' | 'comment') => {
     if (isOffline) {
       toast({ title: "Unavailable Offline", description: "Highlighting and commenting require an internet connection.", variant: "destructive" });
+      return;
+    }
+    if (type === 'highlight' && !highlightsEnabled) {
+      toast({ title: "Highlights Disabled", description: "The author has turned off quote highlights for this story." });
+      return;
+    }
+    if (type === 'comment' && !commentsEnabled) {
+      toast({ title: "Comments Paused", description: "The author has turned off comments for this story." });
       return;
     }
     if (!editor) return;
@@ -653,10 +763,10 @@ export default function ChapterReaderClient({ storyId, chapterId }: { storyId: s
     } else {
         router.push(`/stories/${story?.id}/read/${currentChapter?.id}/comments?quote=${encodeURIComponent(text.trim())}`);
     }
-  }, [editor, story?.id, currentChapter?.id, router, isOffline, toast]);
+  }, [editor, story?.id, currentChapter?.id, router, isOffline, highlightsEnabled, commentsEnabled, toast]);
 
   const saveAnnotation = async () => {
-    if (!currentUser || !story || !currentChapter || !selectedText.trim() || isOffline) return;
+    if (!currentUser || !story || !currentChapter || !selectedText.trim() || isOffline || !highlightsEnabled) return;
     setIsSavingAnnotation(true);
     const annotationData: Omit<Annotation, 'id'> = {
         userId: currentUser.id,
@@ -680,8 +790,54 @@ export default function ChapterReaderClient({ storyId, chapterId }: { storyId: s
     } catch (error) { toast({ title: "Failed to save" }); } finally { setIsSavingAnnotation(false); }
   };
 
+  useEffect(() => {
+    if (!isCopyProtected) return;
+    if (typeof window !== 'undefined') {
+      window.getSelection()?.removeAllRanges();
+    }
+    editor?.commands.blur();
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) {
+        if (!target.closest('.ProseMirror')) return;
+      }
+      if ((e.ctrlKey || e.metaKey) && ['c', 'x', 'a'].includes(e.key.toLowerCase())) {
+        e.preventDefault();
+        window.getSelection()?.removeAllRanges();
+        if (e.key.toLowerCase() !== 'a') {
+          toast({ title: 'Protected Content', description: 'The author has enabled copy protection for this story.' });
+        }
+      }
+    };
+
+    const handleCopyOrCut = (e: ClipboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return;
+      e.preventDefault();
+      toast({ title: 'Protected Content', description: 'The author has enabled copy protection for this story.' });
+    };
+
+    document.addEventListener('keydown', handleKeyDown);
+    document.addEventListener('copy', handleCopyOrCut);
+    document.addEventListener('cut', handleCopyOrCut);
+    return () => {
+      document.removeEventListener('keydown', handleKeyDown);
+      document.removeEventListener('copy', handleCopyOrCut);
+      document.removeEventListener('cut', handleCopyOrCut);
+    };
+  }, [isCopyProtected, editor, toast]);
+
+  const chapterEndCardOverride = currentChapter ? story?.chapterSpotlights?.[currentChapter.id] : undefined;
+  const activeEndCard = chapterEndCardOverride?.enabled
+    ? chapterEndCardOverride
+    : story?.authorSpotlight?.enabled && story?.authorSpotlight?.applyToAll !== false
+      ? story.authorSpotlight
+      : null;
+
   const articleClasses = cn(
       "prose dark:prose-invert max-w-none pt-8 pb-32 px-4 sm:px-6 md:px-12 selection:bg-primary/40 transition-all duration-500 transform-gpu",
+      isCopyProtected && "copy-shield-active select-none",
       isZenFocus && "zen-mode",
       isParchmentMode && "parchment-mode",
       isVignette && "vignette-fx",
@@ -954,29 +1110,62 @@ export default function ChapterReaderClient({ storyId, chapterId }: { storyId: s
       </Sheet>
 
       <main className="pt-24 sm:pt-28 pb-0 min-h-screen w-full min-w-0">
-        <AlertDialog open={isDisclaimerOpen} onOpenChange={setIsDisclaimerOpen}>
-            <AlertDialogContent className="max-w-xl rounded-3xl sm:rounded-[3rem] border-none shadow-3xl p-0 overflow-hidden bg-background/95 backdrop-blur-3xl">
-                <AlertDialogHeader className="p-6 sm:p-10 bg-muted/30 border-b">
+        <AlertDialog open={isDisclaimerOpen} onOpenChange={(open) => { if (open) setIsDisclaimerOpen(true); }}>
+            <AlertDialogContent className="max-w-xl rounded-2xl border border-border shadow-2xl p-0 overflow-hidden bg-background">
+                <AlertDialogHeader className="p-6 sm:p-8 bg-muted/40 border-b border-border">
                     <div className="flex items-center gap-3 sm:gap-4">
-                        <div className="p-3 sm:p-4 bg-primary/10 rounded-2xl shrink-0"><ShieldCheck className="h-7 w-7 sm:h-8 sm:w-8 text-primary" /></div>
+                        <div className="p-3 bg-primary/10 rounded-xl shrink-0"><ShieldCheck className="h-6 w-6 sm:h-7 sm:w-7 text-primary" /></div>
                         <div className="min-w-0">
-                            <AlertDialogTitle className="font-headline text-2xl sm:text-3xl font-bold">Disclaimer</AlertDialogTitle>
-                            <AlertDialogDescription className="text-[10px] font-black uppercase tracking-widest text-muted-foreground/60">Important Information</AlertDialogDescription>
+                            <AlertDialogTitle className="font-headline text-2xl font-bold">Disclaimer</AlertDialogTitle>
+                            <AlertDialogDescription className="text-xs text-muted-foreground">Author note before you begin reading</AlertDialogDescription>
                         </div>
                     </div>
                 </AlertDialogHeader>
-                <div className="p-5 sm:p-10"><ScrollArea className="h-[40vh] pr-2 sm:pr-4"><p className="whitespace-pre-line text-base sm:text-lg text-foreground/80 leading-relaxed italic font-medium">{story.disclaimer}</p></ScrollArea></div>
-                <AlertDialogFooter className="p-5 sm:p-8 bg-muted/20 border-t"><Button onClick={handleAcceptDisclaimer} className="rounded-full px-8 sm:px-12 h-12 sm:h-14 bg-primary hover:bg-primary/90 text-white font-black uppercase text-xs tracking-widest shadow-2xl w-full sm:w-auto">I Accept</Button></AlertDialogFooter>
+                <div className="p-5 sm:p-8"><ScrollArea className="max-h-[42vh] pr-2 sm:pr-4"><p className="whitespace-pre-line text-sm sm:text-base text-foreground/90 leading-relaxed">{(story.disclaimer || '').trim()}</p></ScrollArea></div>
+                <AlertDialogFooter className="p-4 sm:p-6 bg-muted/20 border-t border-border"><Button onClick={handleAcceptDisclaimer} className="rounded-xl px-8 h-11 bg-primary hover:bg-primary/90 text-primary-foreground font-bold text-xs uppercase tracking-wider w-full sm:w-auto">I Understand & Continue</Button></AlertDialogFooter>
             </AlertDialogContent>
         </AlertDialog>
 
         {isAccessGranted ? (
-            <div className="relative w-full min-w-0" onClick={handleManuscriptClick}>
-                {editor && !isOffline && (
-                    <BubbleMenu editor={editor} shouldShow={({ editor }) => editor ? !editor.state.selection.empty : false} className="flex items-center gap-1.5 p-1.5 bg-card/95 backdrop-blur-3xl border border-white/20 rounded-full shadow-3xl transform-gpu animate-in zoom-in-95 duration-200">
-                        <Button variant="ghost" size="icon" onClick={() => handleAnnotationAction('highlight')} className="h-10 w-10 rounded-full text-muted-foreground hover:text-primary transition-all"><Highlighter className="h-5 w-5" /></Button>
-                        <div className="w-px h-6 bg-border/40 mx-0.5" />
-                        <Button variant="ghost" size="icon" onClick={() => handleAnnotationAction('comment')} className="h-10 w-10 rounded-full text-muted-foreground hover:text-primary transition-all"><MessageSquare className="h-5 w-5" /></Button>
+            <div
+              className={cn("relative w-full min-w-0", isCopyProtected && "copy-shield-active select-none")}
+              onClick={handleManuscriptClick}
+              onContextMenu={(e) => {
+                if (isCopyProtected) {
+                  e.preventDefault();
+                  toast({ title: 'Protected Content', description: 'The author has enabled copy protection for this story.' });
+                }
+              }}
+              onDragStart={(e) => {
+                if (isCopyProtected) e.preventDefault();
+              }}
+              onCopy={(e) => {
+                if (isCopyProtected) {
+                  e.preventDefault();
+                  toast({ title: 'Protected Content', description: 'The author has enabled copy protection for this story.' });
+                }
+              }}
+              onCut={(e) => {
+                if (isCopyProtected) e.preventDefault();
+              }}
+            >
+                {editor && !isOffline && !isCopyProtected && (highlightsEnabled || commentsEnabled) && (
+                    <BubbleMenu
+                      editor={editor}
+                      shouldShow={({ editor }) =>
+                        Boolean(editor && !editor.state.selection.empty && !isCopyProtected && (highlightsEnabled || commentsEnabled))
+                      }
+                      className="flex items-center gap-1.5 p-1.5 bg-card/95 backdrop-blur-3xl border border-white/20 rounded-full shadow-3xl transform-gpu animate-in zoom-in-95 duration-200"
+                    >
+                        {highlightsEnabled && (
+                          <Button variant="ghost" size="icon" onClick={() => handleAnnotationAction('highlight')} className="h-10 w-10 rounded-full text-muted-foreground hover:text-primary transition-all"><Highlighter className="h-5 w-5" /></Button>
+                        )}
+                        {highlightsEnabled && commentsEnabled && (
+                          <div className="w-px h-6 bg-border/40 mx-0.5" />
+                        )}
+                        {commentsEnabled && (
+                          <Button variant="ghost" size="icon" onClick={() => handleAnnotationAction('comment')} className="h-10 w-10 rounded-full text-muted-foreground hover:text-primary transition-all"><MessageSquare className="h-5 w-5" /></Button>
+                        )}
                     </BubbleMenu>
                 )}
                 <article className={articleClasses}>
@@ -984,7 +1173,7 @@ export default function ChapterReaderClient({ storyId, chapterId }: { storyId: s
                         <Badge variant="outline" className="rounded-full px-5 py-1.5 font-black text-[10px] uppercase tracking-[0.4em] bg-primary/5 text-primary border-primary/20 shadow-sm">Part {currentChapter?.order}</Badge>
                         <h2 className="font-headline text-3xl sm:text-5xl md:text-8xl font-bold tracking-tighter leading-none text-foreground [overflow-wrap:anywhere]">{currentChapter?.title}</h2>
                         <div className="flex flex-wrap items-center justify-center gap-4 sm:gap-8 mt-6 text-[10px] md:text-xs font-black uppercase tracking-widest text-muted-foreground/40">
-                            <div className="flex items-center gap-2"><Eye className="h-4 w-4 text-primary/30" /><span>{formatCompactNumber(currentChapter?.views || 0)} Reads</span></div>
+                            <div className="flex items-center gap-2"><Eye className="h-4 w-4 text-primary/30" /><span>{formatCompactNumber(Math.max(currentChapter?.views || 0, liveChapterViews ?? 0))} Reads</span></div>
                             <div className="flex items-center gap-2"><ThumbsUp className="h-4 w-4 text-primary/30" /><span>{formatCompactNumber(currentChapter?.votes || 0)} Votes</span></div>
                             <div className="flex items-center gap-2"><Timer className="h-4 w-4 text-primary/30" /><span>{totalMinutes} MIN READ</span></div>
                         </div>
@@ -1008,6 +1197,88 @@ export default function ChapterReaderClient({ storyId, chapterId }: { storyId: s
                             )}
                         </aside>
                     )}
+
+                    {activeEndCard && (activeEndCard.message || activeEndCard.prompt || activeEndCard.title) && (
+                        <aside className="not-prose mt-10 rounded-3xl bg-primary/5 border border-primary/20 p-6 sm:p-8 space-y-4 shadow-sm">
+                            <div className="flex items-center justify-between gap-3">
+                                <div className="flex items-center gap-2.5 min-w-0">
+                                    <div className="h-9 w-9 rounded-2xl bg-primary/15 text-primary flex items-center justify-center shrink-0">
+                                        <Sparkles className="h-4 w-4" />
+                                    </div>
+                                    <div className="min-w-0">
+                                        <h3 className="font-headline font-bold text-base sm:text-lg text-foreground truncate">
+                                            {activeEndCard.title || 'Thanks for reading!'}
+                                        </h3>
+                                        <p className="text-xs text-muted-foreground">by @{story.author?.username || 'author'}</p>
+                                    </div>
+                                </div>
+                            </div>
+
+                            {activeEndCard.message && (
+                                <p className="text-sm text-foreground/90 whitespace-pre-line leading-relaxed">
+                                    {activeEndCard.message}
+                                </p>
+                            )}
+
+                            {activeEndCard.prompt && (
+                                <div className="p-3.5 rounded-2xl bg-background/70 border border-border/60">
+                                    <p className="text-xs font-semibold uppercase tracking-wider text-primary mb-1">Reader Prompt</p>
+                                    <p className="text-sm italic text-foreground/90">“{activeEndCard.prompt}”</p>
+                                </div>
+                            )}
+
+                            {!isOffline && activeEndCard.ctaType && activeEndCard.ctaType !== 'none' && (
+                                <div className="flex flex-wrap items-center gap-2 pt-1">
+                                    {activeEndCard.ctaType === 'comment' && commentsEnabled && (
+                                        <Button
+                                            size="sm"
+                                            className="rounded-full px-5 gap-2"
+                                            onClick={() => {
+                                              const q = activeEndCard.prompt ? `?quote=${encodeURIComponent(activeEndCard.prompt)}` : '';
+                                              router.push(`/stories/${activeStoryId}/read/${activeChapterId}/comments${q}`);
+                                            }}
+                                        >
+                                            <MessageSquare className="h-4 w-4" /> Answer in Comments
+                                        </Button>
+                                    )}
+                                    {activeEndCard.ctaType === 'vote' && (
+                                        <Button
+                                            size="sm"
+                                            className="rounded-full px-5 gap-2"
+                                            onClick={handleVoteClick}
+                                            disabled={isVoting}
+                                        >
+                                            <ThumbsUp className="h-4 w-4" />
+                                            {currentChapter?.voterIds?.includes(currentUser?.id || '') ? 'Voted' : 'Support with a Vote'}
+                                        </Button>
+                                    )}
+                                    {activeEndCard.ctaType === 'follow' && story.author?.id && (
+                                        <Link href={`/profile/${story.author.id}`}>
+                                            <Button size="sm" className="rounded-full px-5 gap-2">
+                                                <Users className="h-4 w-4" /> Follow @{story.author.username}
+                                            </Button>
+                                        </Link>
+                                    )}
+                                </div>
+                            )}
+                        </aside>
+                    )}
+
+                    <div className="not-prose mt-8 pt-6 border-t border-border/30 flex flex-wrap items-center justify-center gap-3 text-[11px] text-muted-foreground/70">
+                        <span>
+                          {story.copyrightType === 'creative-commons'
+                            ? 'Creative Commons (Attribution)'
+                            : story.copyrightType === 'public-archive'
+                              ? 'Open Archive'
+                              : 'All Rights Reserved'}
+                        </span>
+                        {story.protectCopying && (
+                          <>
+                            <span>•</span>
+                            <span className="inline-flex items-center gap-1"><Lock className="h-3 w-3" /> Copy Protected</span>
+                          </>
+                        )}
+                    </div>
                 </article>
             </div>
         ) : (
@@ -1034,13 +1305,13 @@ export default function ChapterReaderClient({ storyId, chapterId }: { storyId: s
                   <span className="text-xs font-black">{formatCompactNumber(currentChapter?.votes || 0)}</span>
                 </Button>
 
-                {isOffline ? (
+                {isOffline || !commentsEnabled ? (
                   <Button
                     variant="ghost"
                     size="sm"
                     disabled
                     className="rounded-full h-10 md:h-12 px-5 gap-2.5 opacity-40 cursor-not-allowed"
-                    title="Comments unavailable offline"
+                    title={isOffline ? "Comments unavailable offline" : "Comments paused by author"}
                   >
                     <MessageSquare className="h-5 w-5" />
                     <span className="text-xs font-black">{formatCompactNumber(currentChapter?.commentsCount || 0)}</span>

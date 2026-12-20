@@ -3,12 +3,13 @@
 import { useState, useEffect, useMemo } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/hooks/useAuth';
-import { db } from '@/lib/firebase';
+import { auth, db } from '@/lib/firebase';
 import { 
     collection, 
     query, 
     where, 
     orderBy, 
+    limit,
     onSnapshot,
     doc,
     updateDoc
@@ -54,39 +55,56 @@ export default function ArchivesPage() {
     const [privateStories, setPrivateStories] = useState<any[]>([]);
 
     useEffect(() => {
-        if (!user) return;
+        if (!user || !db || !auth?.currentUser) return;
         setIsLoading(true);
 
         // Fetch hidden/archived posts
         const postsQuery = query(
             collection(db, 'feedPosts'),
             where('author.id', '==', user.id),
-            where('isHidden', '==', true)
+            where('isHidden', '==', true),
+            limit(100)
         );
-        const unsubPosts = onSnapshot(postsQuery, (snap) => {
-            setArchivedPosts(snap.docs.map(d => ({ id: d.id, ...d.data() })));
-        });
+        const unsubPosts = onSnapshot(
+            postsQuery,
+            (snap) => {
+                setArchivedPosts(snap.docs.map(d => ({ id: d.id, ...d.data() })));
+            },
+            () => {}
+        );
 
         // Fetch archived prompts
         const promptsQuery = query(
             collection(db, 'prompts'),
             where('author.id', '==', user.id),
-            where('isArchived', '==', true)
+            where('isArchived', '==', true),
+            limit(100)
         );
-        const unsubPrompts = onSnapshot(promptsQuery, (snap) => {
-            setArchivedPrompts(snap.docs.map(d => ({ id: d.id, ...d.data() })));
-        });
+        const unsubPrompts = onSnapshot(
+            promptsQuery,
+            (snap) => {
+                setArchivedPrompts(snap.docs.map(d => ({ id: d.id, ...d.data() })));
+            },
+            () => {}
+        );
 
         // Fetch private manuscripts/drafts
         const storiesQuery = query(
             collection(db, 'stories'),
             where('author.id', '==', user.id),
-            where('visibility', '!=', 'Public')
+            where('visibility', '!=', 'Public'),
+            limit(100)
         );
-        const unsubStories = onSnapshot(storiesQuery, (snap) => {
-            setPrivateStories(snap.docs.map(d => ({ id: d.id, ...d.data() })));
-            setIsLoading(false);
-        });
+        const unsubStories = onSnapshot(
+            storiesQuery,
+            (snap) => {
+                setPrivateStories(snap.docs.map(d => ({ id: d.id, ...d.data() })));
+                setIsLoading(false);
+            },
+            () => {
+                setIsLoading(false);
+            }
+        );
 
         return () => {
             unsubPosts();

@@ -30,8 +30,7 @@ import {
   ShieldCheck,
   UserPlus,
   AlertCircle,
-  ChevronUp,
-  ChevronDown,
+  GripVertical,
   Star,
   MessageSquare,
   Calendar,
@@ -42,13 +41,15 @@ import {
   TriangleAlert,
   Save,
   BookMarked,
-  ShieldAlert
+  ShieldAlert,
+  Highlighter
 } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth';
 import { useToast } from '@/hooks/use-toast';
 import { db } from '@/lib/firebase'; 
-import { doc, setDoc, updateDoc, deleteDoc, onSnapshot, collection, query, where, getDocs, serverTimestamp, arrayUnion, arrayRemove, Timestamp } from 'firebase/firestore';
+import { doc, setDoc, updateDoc, deleteDoc, onSnapshot, collection, query, where, limit, getDocs, serverTimestamp, arrayUnion, arrayRemove, Timestamp } from 'firebase/firestore';
 import type { Story, UserSummary, Chapter, User as AppUser } from '@/types';
+import { canWriteStories, getAccountRoleLabel } from '@/lib/ownership';
 import { Card, CardHeader, CardTitle, CardContent, CardDescription, CardFooter } from '@/components/ui/card';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
@@ -75,6 +76,28 @@ const GENRES = [
 ];
 
 const LANGUAGES = ['English', 'Filipino', 'Spanish', 'French', 'German', 'Japanese'];
+
+function formatNumericDate(val: any): string | null {
+  if (!val) return null;
+  let date: Date | null = null;
+  if (val instanceof Timestamp) {
+    date = val.toDate();
+  } else if (typeof val?.toDate === 'function') {
+    date = val.toDate();
+  } else if (typeof val?.seconds === 'number') {
+    date = new Date(val.seconds * 1000);
+  } else if (val instanceof Date) {
+    date = val;
+  } else if (typeof val === 'string' || typeof val === 'number') {
+    const parsed = new Date(val);
+    if (!Number.isNaN(parsed.getTime())) date = parsed;
+  }
+  if (!date || Number.isNaN(date.getTime())) return null;
+  const mm = String(date.getMonth() + 1).padStart(2, '0');
+  const dd = String(date.getDate()).padStart(2, '0');
+  const yyyy = String(date.getFullYear());
+  return `${mm}/${dd}/${yyyy}`;
+}
 
 function ChapterSchedulingDialog({ storyId, chapter, onUpdate }: { storyId: string, chapter: Chapter, onUpdate: (updates: Partial<Chapter>) => void }) {
     const [date, setDate] = useState('');
@@ -151,7 +174,7 @@ function ChapterAccessDialog({ storyId, chapter, onUpdate }: { storyId: string, 
     const handleInviteUser = async () => {
         if (!inviteUsername.trim()) return;
         setIsSearching(true);
-        const q = query(collection(db, 'users'), where('username', '==', inviteUsername.trim().toLowerCase()));
+        const q = query(collection(db, 'users'), where('username', '==', inviteUsername.trim().toLowerCase()), limit(1));
         const snap = await getDocs(q);
         if (!snap.empty) {
             const targetId = snap.docs[0].id;
@@ -264,13 +287,65 @@ function StoryDetailsInner() {
   const [tags, setTags] = useState<string[]>([]);
   const [tagInput, setTagInput] = useState('');
   const [disclaimer, setDisclaimer] = useState('');
+  const [protectCopying, setProtectCopying] = useState(false);
+  const [allowComments, setAllowComments] = useState(true);
+  const [allowHighlights, setAllowHighlights] = useState(true);
+  const [copyrightType, setCopyrightType] = useState<'all-rights-reserved' | 'creative-commons' | 'public-archive'>('all-rights-reserved');
+  const [spotlightScope, setSpotlightScope] = useState<'all' | string>('all');
+  const spotlightScopeRef = useRef<'all' | string>('all');
+  useEffect(() => {
+    spotlightScopeRef.current = spotlightScope;
+  }, [spotlightScope]);
+  const [spotlightEnabled, setSpotlightEnabled] = useState(false);
+  const [spotlightTitle, setSpotlightTitle] = useState('Thanks for reading!');
+  const [spotlightMessage, setSpotlightMessage] = useState('');
+  const [spotlightPrompt, setSpotlightPrompt] = useState('');
+  const [spotlightCta, setSpotlightCta] = useState<'comment' | 'vote' | 'follow' | 'none'>('comment');
+  const [spotlightDirty, setSpotlightDirty] = useState(false);
+  const spotlightDirtyRef = useRef(false);
+  useEffect(() => {
+    spotlightDirtyRef.current = spotlightDirty;
+  }, [spotlightDirty]);
   
   const [collaboratorUsername, setCollaboratorUsername] = useState('');
   const [isProcessingCollaboration, setIsProcessingCollaboration] = useState(false);
 
+  const [liveChapterStats, setLiveChapterStats] = useState<Record<string, number>>({});
+  const [orderedChapters, setOrderedChapters] = useState<Chapter[]>([]);
+  const [draggingChapterId, setDraggingChapterId] = useState<string | null>(null);
+  const [dragOffsetY, setDragOffsetY] = useState(0);
+  const orderedChaptersRef = useRef<Chapter[]>([]);
+  const chapterRowRefs = useRef<Record<string, HTMLDivElement | null>>({});
+  const holdTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const suppressClickRef = useRef(false);
+  const pendingHoldRef = useRef<{ chapterId: string; pointerId: number; startX: number; startY: number } | null>(null);
+  const dragStateRef = useRef<{
+    chapterId: string | null;
+    pointerId: number | null;
+    anchorY: number;
+    movedOrder: boolean;
+  }>({
+    chapterId: null,
+    pointerId: null,
+    anchorY: 0,
+    movedOrder: false,
+  });
+
+  const focusedFieldRef = useRef<string | null>(null);
+  const [disclaimerDirty, setDisclaimerDirty] = useState(false);
+  const disclaimerDirtyRef = useRef(false);
+  useEffect(() => {
+    disclaimerDirtyRef.current = disclaimerDirty;
+  }, [disclaimerDirty]);
+
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
+    if (authLoading) return;
+    if (!user || !canWriteStories(user)) {
+      setIsLoading(false);
+      return;
+    }
     if (!queryStoryId && user) {
       setIsLoading(true);
       const newStoryId = doc(collection(db, 'stories')).id;
@@ -302,46 +377,134 @@ function StoryDetailsInner() {
           setIsLoading(false);
         });
       return;
-    } 
+    }
 
     if (queryStoryId) {
-      const unsubscribe = onSnapshot(doc(db, 'stories', queryStoryId), (docSnap) => {
+      const activeDb = db;
+      if (!activeDb) {
+        setIsLoading(false);
+        return;
+      }
+      const unsubscribe = onSnapshot(doc(activeDb, 'stories', queryStoryId), (docSnap) => {
         if (docSnap.exists()) {
           const data = { id: docSnap.id, ...docSnap.data() } as Story;
           setStory(data);
-          setTitle(data.title || '');
-          setSummary(data.summary || '');
+          if (focusedFieldRef.current !== 'title') setTitle(data.title || '');
+          if (focusedFieldRef.current !== 'summary') setSummary(data.summary || '');
           setGenre(data.genre || 'Fantasy');
           setLanguage(data.language || 'English');
           setIsMature(data.isMature || false);
           setVisibility(data.visibility || 'Private');
           setTags(data.tags || []);
-          setDisclaimer(data.disclaimer || '');
+          if (focusedFieldRef.current !== 'disclaimer' && !disclaimerDirtyRef.current) {
+            setDisclaimer(data.disclaimer || '');
+          }
+          setProtectCopying(Boolean(data.protectCopying));
+          setAllowComments(data.allowComments !== false);
+          setAllowHighlights(data.allowHighlights !== false);
+          setCopyrightType(data.copyrightType || 'all-rights-reserved');
+          if (!spotlightDirtyRef.current && focusedFieldRef.current !== 'spotlight') {
+            const activeScope = spotlightScopeRef.current;
+            const cfg = activeScope === 'all' ? data.authorSpotlight : data.chapterSpotlights?.[activeScope];
+            setSpotlightEnabled(
+              activeScope === 'all'
+                ? Boolean(cfg?.enabled && cfg?.applyToAll !== false)
+                : Boolean(cfg?.enabled)
+            );
+            setSpotlightTitle(cfg?.title || 'Thanks for reading!');
+            setSpotlightMessage(cfg?.message || '');
+            setSpotlightPrompt(cfg?.prompt || '');
+            setSpotlightCta(cfg?.ctaType || 'comment');
+          }
         }
         setIsLoading(false);
-      }, (error) => {
+      }, () => {
         setIsLoading(false);
       });
-      return () => unsubscribe();
+
+      const unsubscribeStats = onSnapshot(
+        collection(activeDb, 'stories', queryStoryId, 'chapterStats'),
+        (snap) => {
+          const next: Record<string, number> = {};
+          snap.docs.forEach((d) => {
+            const v = d.data().views;
+            if (typeof v === 'number') next[d.id] = v;
+          });
+          setLiveChapterStats(next);
+        },
+        () => {
+          // Ignore stats listener errors gracefully
+        }
+      );
+
+      return () => {
+        unsubscribe();
+        unsubscribeStats();
+      };
     }
 
-  }, [queryStoryId, user, router]);
+  }, [queryStoryId, user, authLoading, router]);
 
   const handleUpdateField = useCallback(async (fieldName: string, value: any) => {
-    if (!story) return;
+    const activeDb = db;
+    if (!story || !activeDb) return;
     setSaveStatus('Saving...');
     
-    const storyRef = doc(db, 'stories', story.id);
+    const storyRef = doc(activeDb, 'stories', story.id);
     updateDoc(storyRef, {
         [fieldName]: value,
         lastUpdated: serverTimestamp()
     }).then(() => {
         setSaveStatus('Saved');
+        if (fieldName === 'disclaimer') setDisclaimerDirty(false);
+        if (fieldName === 'authorSpotlight' || fieldName.startsWith('chapterSpotlights.')) {
+          setSpotlightDirty(false);
+        }
     }).catch(() => {
         setSaveStatus('No Changes');
         toast({ title: "Update Failed", description: "Could not save your changes.", variant: "destructive" });
     });
   }, [story, toast]);
+
+  const handleSelectSpotlightScope = useCallback((nextScope: string) => {
+    setSpotlightScope(nextScope);
+    spotlightScopeRef.current = nextScope;
+    setSpotlightDirty(false);
+    const cfg = nextScope === 'all' ? story?.authorSpotlight : story?.chapterSpotlights?.[nextScope];
+    setSpotlightEnabled(
+      nextScope === 'all'
+        ? Boolean(cfg?.enabled && cfg?.applyToAll !== false)
+        : Boolean(cfg?.enabled)
+    );
+    setSpotlightTitle(cfg?.title || 'Thanks for reading!');
+    setSpotlightMessage(cfg?.message || '');
+    setSpotlightPrompt(cfg?.prompt || '');
+    setSpotlightCta(cfg?.ctaType || 'comment');
+  }, [story]);
+
+  const saveAuthorSpotlight = useCallback((overrides?: Partial<{
+    enabled: boolean;
+    title: string;
+    message: string;
+    prompt: string;
+    ctaType: 'comment' | 'vote' | 'follow' | 'none';
+  }>) => {
+    const scope = spotlightScopeRef.current;
+    const isEnabled = overrides?.enabled ?? spotlightEnabled;
+    const payload = {
+      enabled: isEnabled,
+      ...(scope === 'all' ? { applyToAll: isEnabled } : {}),
+      title: (overrides?.title ?? spotlightTitle).trim() || 'Thanks for reading!',
+      message: (overrides?.message ?? spotlightMessage).trim(),
+      prompt: (overrides?.prompt ?? spotlightPrompt).trim(),
+      ctaType: overrides?.ctaType ?? spotlightCta,
+    };
+    if (scope === 'all') {
+      handleUpdateField('authorSpotlight', payload);
+    } else {
+      handleUpdateField(`chapterSpotlights.${scope}`, payload);
+    }
+  }, [spotlightEnabled, spotlightTitle, spotlightMessage, spotlightPrompt, spotlightCta, handleUpdateField]);
 
   const handleUpdateChapter = async (chapterId: string, updates: Partial<Chapter>) => {
       if (!story) return;
@@ -352,19 +515,159 @@ function StoryDetailsInner() {
       handleUpdateField('chapters', updatedChapters);
   };
 
-  const handleReorderChapter = async (chapterId: string, direction: 'up' | 'down') => {
-      if (!story) return;
-      const sorted = [...story.chapters].sort((a,b) => a.order - b.order);
-      const index = sorted.findIndex(c => c.id === chapterId);
-      if (direction === 'up' && index > 0) {
-          [sorted[index], sorted[index-1]] = [sorted[index-1], sorted[index]];
-      } else if (direction === 'down' && index < sorted.length - 1) {
-          [sorted[index], sorted[index+1]] = [sorted[index+1], sorted[index]];
-      } else {
-          return;
+  useEffect(() => {
+    if (!story?.chapters || dragStateRef.current.chapterId) return;
+    const sorted = [...story.chapters].sort((a, b) => a.order - b.order);
+    setOrderedChapters(sorted);
+    orderedChaptersRef.current = sorted;
+  }, [story?.chapters]);
+
+  const cancelPendingHold = useCallback(() => {
+    if (holdTimerRef.current) {
+      clearTimeout(holdTimerRef.current);
+      holdTimerRef.current = null;
+    }
+    pendingHoldRef.current = null;
+  }, []);
+
+  useEffect(() => {
+    const handleWindowPointerMove = (e: PointerEvent) => {
+      const pending = pendingHoldRef.current;
+      if (pending && pending.pointerId === e.pointerId) {
+        const dist = Math.hypot(e.clientX - pending.startX, e.clientY - pending.startY);
+        if (dist > 8) {
+          cancelPendingHold();
+        }
+        return;
       }
-      const updated = sorted.map((ch, i) => ({ ...ch, order: i + 1 }));
-      handleUpdateField('chapters', updated);
+
+      const active = dragStateRef.current;
+      if (!active.chapterId || (active.pointerId !== null && e.pointerId !== active.pointerId)) return;
+
+      const currentDy = e.clientY - active.anchorY;
+      setDragOffsetY(currentDy);
+
+      const list = orderedChaptersRef.current;
+      const currentIndex = list.findIndex((c) => c.id === active.chapterId);
+      if (currentIndex === -1) return;
+
+      const draggedEl = chapterRowRefs.current[active.chapterId];
+      if (!draggedEl) return;
+      const draggedRect = draggedEl.getBoundingClientRect();
+      const draggedCenterY = draggedRect.top + draggedRect.height / 2;
+
+      if (currentIndex > 0) {
+        const prevChapter = list[currentIndex - 1];
+        const prevEl = chapterRowRefs.current[prevChapter.id];
+        if (prevEl) {
+          const prevRect = prevEl.getBoundingClientRect();
+          const prevCenterY = prevRect.top + prevRect.height / 2;
+          if (draggedCenterY < prevCenterY) {
+            const step = Math.max(1, draggedEl.offsetTop - prevEl.offsetTop);
+            const nextList = [...list];
+            [nextList[currentIndex], nextList[currentIndex - 1]] = [nextList[currentIndex - 1], nextList[currentIndex]];
+            orderedChaptersRef.current = nextList;
+            setOrderedChapters(nextList);
+            active.anchorY -= step;
+            active.movedOrder = true;
+            setDragOffsetY(e.clientY - active.anchorY);
+            if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+              navigator.vibrate(8);
+            }
+            return;
+          }
+        }
+      }
+
+      if (currentIndex < list.length - 1) {
+        const nextChapter = list[currentIndex + 1];
+        const nextEl = chapterRowRefs.current[nextChapter.id];
+        if (nextEl) {
+          const nextRect = nextEl.getBoundingClientRect();
+          const nextCenterY = nextRect.top + nextRect.height / 2;
+          if (draggedCenterY > nextCenterY) {
+            const step = Math.max(1, nextEl.offsetTop - draggedEl.offsetTop);
+            const nextList = [...list];
+            [nextList[currentIndex], nextList[currentIndex + 1]] = [nextList[currentIndex + 1], nextList[currentIndex]];
+            orderedChaptersRef.current = nextList;
+            setOrderedChapters(nextList);
+            active.anchorY += step;
+            active.movedOrder = true;
+            setDragOffsetY(e.clientY - active.anchorY);
+            if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+              navigator.vibrate(8);
+            }
+          }
+        }
+      }
+    };
+
+    const handleWindowPointerEnd = () => {
+      cancelPendingHold();
+      const active = dragStateRef.current;
+      if (!active.chapterId) return;
+
+      const didReorder = active.movedOrder;
+      dragStateRef.current = { chapterId: null, pointerId: null, anchorY: 0, movedOrder: false };
+      setDraggingChapterId(null);
+      setDragOffsetY(0);
+      setTimeout(() => {
+        suppressClickRef.current = false;
+      }, 180);
+
+      if (didReorder) {
+        const reordered = orderedChaptersRef.current.map((ch, i) => ({ ...ch, order: i + 1 }));
+        orderedChaptersRef.current = reordered;
+        setOrderedChapters(reordered);
+        handleUpdateField('chapters', reordered);
+      }
+    };
+
+    const handleWindowTouchMove = (e: TouchEvent) => {
+      if (dragStateRef.current.chapterId) {
+        e.preventDefault();
+      }
+    };
+
+    window.addEventListener('pointermove', handleWindowPointerMove);
+    window.addEventListener('pointerup', handleWindowPointerEnd);
+    window.addEventListener('pointercancel', handleWindowPointerEnd);
+    window.addEventListener('touchmove', handleWindowTouchMove, { passive: false });
+
+    return () => {
+      cancelPendingHold();
+      window.removeEventListener('pointermove', handleWindowPointerMove);
+      window.removeEventListener('pointerup', handleWindowPointerEnd);
+      window.removeEventListener('pointercancel', handleWindowPointerEnd);
+      window.removeEventListener('touchmove', handleWindowTouchMove);
+    };
+  }, [cancelPendingHold, handleUpdateField]);
+
+  const handleChapterPointerDown = (e: React.PointerEvent<HTMLDivElement>, chapterId: string) => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    const target = e.target as HTMLElement | null;
+    if (target?.closest('button, [role="menuitem"], [data-no-drag="true"]')) return;
+
+    cancelPendingHold();
+    const { clientX, clientY, pointerId } = e;
+    pendingHoldRef.current = { chapterId, pointerId, startX: clientX, startY: clientY };
+
+    holdTimerRef.current = setTimeout(() => {
+      pendingHoldRef.current = null;
+      holdTimerRef.current = null;
+      suppressClickRef.current = true;
+      dragStateRef.current = {
+        chapterId,
+        pointerId,
+        anchorY: clientY,
+        movedOrder: false,
+      };
+      setDraggingChapterId(chapterId);
+      setDragOffsetY(0);
+      if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+        navigator.vibrate(14);
+      }
+    }, 260);
   };
 
   const handleCoverUpload = async (e: ChangeEvent<HTMLInputElement>) => {
@@ -448,7 +751,7 @@ function StoryDetailsInner() {
   const handleAddCollaborator = async () => {
       if (!story || !collaboratorUsername.trim()) return;
       setIsProcessingCollaboration(true);
-      const q = query(collection(db, 'users'), where('username', '==', collaboratorUsername.trim().toLowerCase()));
+      const q = query(collection(db, 'users'), where('username', '==', collaboratorUsername.trim().toLowerCase()), limit(1));
       const snap = await getDocs(q);
       if (!snap.empty) {
           const collabUser = snap.docs[0].data() as AppUser;
@@ -470,7 +773,48 @@ function StoryDetailsInner() {
       setIsProcessingCollaboration(false);
   };
 
-  if (isLoading || authLoading || !story) {
+  if (isLoading || authLoading) {
+    return (
+      <div className="flex justify-center items-center min-h-[calc(100vh-12rem)]">
+        <Loader2 className="h-12 w-12 animate-spin text-primary" />
+      </div>
+    );
+  }
+
+  if (!user || !canWriteStories(user)) {
+    return (
+      <div className="max-w-lg mx-auto py-20 px-4 text-center space-y-6">
+        <div className="bg-primary/10 w-16 h-16 rounded-2xl flex items-center justify-center mx-auto text-primary">
+          <Lock className="h-8 w-8" />
+        </div>
+        <div className="space-y-2">
+          <p className="text-xs font-semibold text-primary">Account Tier: {getAccountRoleLabel(user)}</p>
+          <h1 className="text-2xl font-headline font-bold text-foreground">Writer Access Required</h1>
+          <p className="text-sm text-muted-foreground leading-relaxed">
+            {user
+              ? 'Reader accounts cannot create or edit manuscripts until approved as a Writer by the platform owner.'
+              : 'Please sign in with an approved Writer account to manage story manuscripts.'}
+          </p>
+        </div>
+        <div className="flex flex-wrap justify-center gap-3">
+          {user ? (
+            <Link href={`/profile/${user.id}?tab=works`}>
+              <Button className="min-h-[44px] rounded-xl px-6 font-semibold">Apply for Writer Access</Button>
+            </Link>
+          ) : (
+            <Link href="/auth/signin">
+              <Button className="min-h-[44px] rounded-xl px-6 font-semibold">Sign In</Button>
+            </Link>
+          )}
+          <Link href="/">
+            <Button variant="outline" className="min-h-[44px] rounded-xl px-6 font-semibold">Return Home</Button>
+          </Link>
+        </div>
+      </div>
+    );
+  }
+
+  if (!story) {
     return (
       <div className="flex justify-center items-center min-h-[calc(100vh-12rem)]">
         <Loader2 className="h-12 w-12 animate-spin text-primary" />
@@ -489,228 +833,355 @@ function StoryDetailsInner() {
               </Button>
               <h1 className="text-2xl sm:text-3xl md:text-5xl font-headline font-bold break-words">{title || 'Untitled Manuscript'}</h1>
           </div>
-          <div className={cn(
-              "flex items-center gap-2 text-[10px] font-bold uppercase tracking-widest px-4 py-2 rounded-full border shadow-sm shrink-0",
-              saveStatus === 'Saved' ? 'bg-green-500/10 text-green-600 border-green-500/20' : 'bg-yellow-500/10 text-yellow-600 border-yellow-500/20'
-          )}>
-              {saveStatus === 'Saving...' ? <Loader2 className="h-3 w-3 animate-spin" /> : <CheckCircle className="h-3 w-3" />}
-              {saveStatus}
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-widest px-3.5 py-2 rounded-full border border-border bg-card text-foreground shadow-sm">
+                  <Eye className="h-3 w-3 text-primary" />
+                  <span>{formatCompactNumber(story.views || 0)} Reads</span>
+              </div>
+              <div className={cn(
+                  "flex items-center gap-2 text-[10px] font-bold uppercase tracking-widest px-4 py-2 rounded-full border shadow-sm",
+                  saveStatus === 'Saved' ? 'bg-green-500/10 text-green-600 border-green-500/20' : 'bg-yellow-500/10 text-yellow-600 border-yellow-500/20'
+              )}>
+                  {saveStatus === 'Saving...' ? <Loader2 className="h-3 w-3 animate-spin" /> : <CheckCircle className="h-3 w-3" />}
+                  {saveStatus}
+              </div>
           </div>
       </header>
 
       <Tabs defaultValue="canvas" className="w-full min-w-0">
-          <TabsList className="bg-muted/50 p-1 rounded-full mb-8 sm:mb-10 shadow-inner flex w-full max-w-full overflow-x-auto scrollbar-none">
-              <TabsTrigger value="canvas" className="rounded-full font-bold flex-1 px-3 sm:px-4 text-xs sm:text-sm whitespace-nowrap">Manuscript</TabsTrigger>
-              <TabsTrigger value="chapters" className="rounded-full font-bold flex-1 px-3 sm:px-4 text-xs sm:text-sm whitespace-nowrap">Parts</TabsTrigger>
-              <TabsTrigger value="advanced" className="rounded-full font-bold flex-1 px-3 sm:px-4 text-xs sm:text-sm whitespace-nowrap">Settings</TabsTrigger>
-              <TabsTrigger value="team" className="rounded-full font-bold flex-1 px-3 sm:px-4 text-xs sm:text-sm whitespace-nowrap">Team</TabsTrigger>
+          <TabsList className="inline-flex flex-nowrap items-center justify-between sm:justify-start w-full sm:w-fit max-w-full gap-0.5 sm:gap-1.5 h-auto p-1 sm:p-1.5 mb-8 rounded-full bg-white/55 dark:bg-white/[0.06] backdrop-blur-xl backdrop-saturate-150 border border-white/60 dark:border-white/[0.14] shadow-[0_8px_28px_-6px_rgba(15,23,42,0.12),inset_0_1px_0_rgba(255,255,255,0.75)] dark:shadow-[0_10px_30px_-6px_rgba(0,0,0,0.45),inset_0_1px_0_rgba(255,255,255,0.12)]">
+              <TabsTrigger
+                value="canvas"
+                className="group flex-1 sm:flex-initial shrink-0 inline-flex items-center justify-center gap-1 sm:gap-2 h-9 sm:h-10 px-1.5 sm:px-4 md:px-5 rounded-full text-[11px] sm:text-sm font-semibold tracking-tight sm:tracking-normal whitespace-nowrap text-foreground/70 hover:text-foreground hover:bg-white/40 dark:hover:bg-white/[0.08] border border-transparent transition-all duration-200 data-[state=active]:bg-white/90 dark:data-[state=active]:bg-white/[0.16] data-[state=active]:text-foreground data-[state=active]:border-white/80 dark:data-[state=active]:border-white/25 data-[state=active]:backdrop-blur-md data-[state=active]:shadow-[0_4px_14px_-2px_rgba(15,23,42,0.12),inset_0_1px_0_rgba(255,255,255,0.95)] dark:data-[state=active]:shadow-[0_4px_16px_-2px_rgba(0,0,0,0.45),inset_0_1px_0_rgba(255,255,255,0.22)]"
+              >
+                <BookOpen className="h-3 w-3 sm:h-4 sm:w-4 shrink-0 text-foreground/60 group-data-[state=active]:text-primary transition-colors" />
+                <span>Manuscript</span>
+              </TabsTrigger>
+              <TabsTrigger
+                value="chapters"
+                className="group flex-1 sm:flex-initial shrink-0 inline-flex items-center justify-center gap-1 sm:gap-2 h-9 sm:h-10 px-1.5 sm:px-4 md:px-5 rounded-full text-[11px] sm:text-sm font-semibold tracking-tight sm:tracking-normal whitespace-nowrap text-foreground/70 hover:text-foreground hover:bg-white/40 dark:hover:bg-white/[0.08] border border-transparent transition-all duration-200 data-[state=active]:bg-white/90 dark:data-[state=active]:bg-white/[0.16] data-[state=active]:text-foreground data-[state=active]:border-white/80 dark:data-[state=active]:border-white/25 data-[state=active]:backdrop-blur-md data-[state=active]:shadow-[0_4px_14px_-2px_rgba(15,23,42,0.12),inset_0_1px_0_rgba(255,255,255,0.95)] dark:data-[state=active]:shadow-[0_4px_16px_-2px_rgba(0,0,0,0.45),inset_0_1px_0_rgba(255,255,255,0.22)]"
+              >
+                <BookMarked className="h-3 w-3 sm:h-4 sm:w-4 shrink-0 text-foreground/60 group-data-[state=active]:text-primary transition-colors" />
+                <span>Parts</span>
+                <span className="inline-flex items-center justify-center min-w-[16px] sm:min-w-[20px] h-4 sm:h-5 px-1 sm:px-1.5 rounded-full bg-black/[0.06] dark:bg-white/[0.1] border border-black/[0.05] dark:border-white/[0.1] text-[10px] sm:text-[11px] font-bold text-foreground/70 group-data-[state=active]:bg-primary/15 group-data-[state=active]:border-primary/25 group-data-[state=active]:text-primary tabular-nums transition-colors">
+                  {story.chapters?.length || 0}
+                </span>
+              </TabsTrigger>
+              <TabsTrigger
+                value="advanced"
+                className="group flex-1 sm:flex-initial shrink-0 inline-flex items-center justify-center gap-1 sm:gap-2 h-9 sm:h-10 px-1.5 sm:px-4 md:px-5 rounded-full text-[11px] sm:text-sm font-semibold tracking-tight sm:tracking-normal whitespace-nowrap text-foreground/70 hover:text-foreground hover:bg-white/40 dark:hover:bg-white/[0.08] border border-transparent transition-all duration-200 data-[state=active]:bg-white/90 dark:data-[state=active]:bg-white/[0.16] data-[state=active]:text-foreground data-[state=active]:border-white/80 dark:data-[state=active]:border-white/25 data-[state=active]:backdrop-blur-md data-[state=active]:shadow-[0_4px_14px_-2px_rgba(15,23,42,0.12),inset_0_1px_0_rgba(255,255,255,0.95)] dark:data-[state=active]:shadow-[0_4px_16px_-2px_rgba(0,0,0,0.45),inset_0_1px_0_rgba(255,255,255,0.22)]"
+              >
+                <Settings className="h-3 w-3 sm:h-4 sm:w-4 shrink-0 text-foreground/60 group-data-[state=active]:text-primary transition-colors" />
+                <span>Settings</span>
+              </TabsTrigger>
+              <TabsTrigger
+                value="team"
+                className="group flex-1 sm:flex-initial shrink-0 inline-flex items-center justify-center gap-1 sm:gap-2 h-9 sm:h-10 px-1.5 sm:px-4 md:px-5 rounded-full text-[11px] sm:text-sm font-semibold tracking-tight sm:tracking-normal whitespace-nowrap text-foreground/70 hover:text-foreground hover:bg-white/40 dark:hover:bg-white/[0.08] border border-transparent transition-all duration-200 data-[state=active]:bg-white/90 dark:data-[state=active]:bg-white/[0.16] data-[state=active]:text-foreground data-[state=active]:border-white/80 dark:data-[state=active]:border-white/25 data-[state=active]:backdrop-blur-md data-[state=active]:shadow-[0_4px_14px_-2px_rgba(15,23,42,0.12),inset_0_1px_0_rgba(255,255,255,0.95)] dark:data-[state=active]:shadow-[0_4px_16px_-2px_rgba(0,0,0,0.45),inset_0_1px_0_rgba(255,255,255,0.22)]"
+              >
+                <Users className="h-3 w-3 sm:h-4 sm:w-4 shrink-0 text-foreground/60 group-data-[state=active]:text-primary transition-colors" />
+                <span>Team</span>
+                <span className="inline-flex items-center justify-center min-w-[16px] sm:min-w-[20px] h-4 sm:h-5 px-1 sm:px-1.5 rounded-full bg-black/[0.06] dark:bg-white/[0.1] border border-black/[0.05] dark:border-white/[0.1] text-[10px] sm:text-[11px] font-bold text-foreground/70 group-data-[state=active]:bg-primary/15 group-data-[state=active]:border-primary/25 group-data-[state=active]:text-primary tabular-nums transition-colors">
+                  {(story.collaboratorIds?.length || 0) + 1}
+                </span>
+              </TabsTrigger>
           </TabsList>
 
           <TabsContent value="canvas" className="animate-in fade-in slide-in-from-bottom-2 duration-500">
-              <div className="flex flex-col md:flex-row gap-10">
-                  <div className="w-full md:w-64 space-y-8">
-                      <div className="space-y-2">
-                        <Label className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground ml-1">Cover Art</Label>
-                        <div 
-                          className="relative aspect-[2/3] rounded-2xl overflow-hidden border-2 border-dashed border-border/60 group cursor-pointer bg-muted/30 hover:bg-muted/50 transition-all"
-                          onClick={() => fileInputRef.current?.click()}
-                        >
-                            {story.coverImageUrl ? (
-                                <>
-                                  <NextImage src={story.coverImageUrl} alt="Cover" fill className="object-cover transition-transform group-hover:scale-105" />
-                                  <div className="absolute inset-0 bg-black/40 flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity">
-                                      <UploadCloud className="text-white h-10 w-10" />
-                                  </div>
-                                </>
-                            ) : (
-                                <div className="flex flex-col items-center justify-center h-full gap-2 p-6 text-center">
-                                    <UploadCloud className="h-10 w-10 text-muted-foreground/40" />
-                                    <p className="text-xs font-medium text-muted-foreground/60">Upload Cover</p>
-                                </div>
-                            )}
-                            {isUploading && (
-                                <div className="absolute inset-0 bg-background/80 backdrop-blur-sm flex items-center justify-center z-10">
-                                    <Loader2 className="h-8 w-8 animate-spin text-primary" />
-                                </div>
-                            )}
-                        </div>
-                        <input type="file" ref={fileInputRef} className="hidden" accept="image/*" onChange={handleCoverUpload} />
-                        <Button variant="outline" size="sm" className="w-full rounded-xl" onClick={() => fileInputRef.current?.click()}>
-                            {story.coverImageUrl ? 'Change Cover' : 'Upload Cover'}
-                        </Button>
-                      </div>
-                      
-                      <div className="h-[400px]">
-                        <StoryCompendium storyId={story.id} initialNotes={story.notes} />
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 sm:gap-8 items-start">
+                  <div className="lg:col-span-4 space-y-6">
+                      <Card className="rounded-3xl border border-border/70 bg-card shadow-sm overflow-hidden">
+                          <CardHeader className="pb-3 border-b border-border/50 bg-muted/20">
+                              <CardTitle className="text-sm font-headline font-bold uppercase tracking-wider text-muted-foreground">Cover Art</CardTitle>
+                          </CardHeader>
+                          <CardContent className="p-5 space-y-4">
+                              <div
+                                className="relative aspect-[2/3] max-w-[240px] mx-auto rounded-2xl overflow-hidden border-2 border-dashed border-border/70 group cursor-pointer bg-muted/30 hover:bg-muted/50 hover:border-primary/40 transition-all shadow-inner"
+                                onClick={() => fileInputRef.current?.click()}
+                              >
+                                  {story.coverImageUrl ? (
+                                      <>
+                                        <NextImage src={story.coverImageUrl} alt="Cover" fill className="object-cover transition-transform duration-300 group-hover:scale-105" />
+                                        <div className="absolute inset-0 bg-black/45 flex flex-col items-center justify-center gap-1.5 opacity-0 group-hover:opacity-100 transition-opacity">
+                                            <UploadCloud className="text-white h-8 w-8" />
+                                            <span className="text-[11px] font-semibold text-white">Replace Cover</span>
+                                        </div>
+                                      </>
+                                  ) : (
+                                      <div className="flex flex-col items-center justify-center h-full gap-2.5 p-6 text-center">
+                                          <div className="h-12 w-12 rounded-2xl bg-background/80 border border-border/60 flex items-center justify-center shadow-sm">
+                                              <UploadCloud className="h-6 w-6 text-muted-foreground" />
+                                          </div>
+                                          <div>
+                                              <p className="text-xs font-semibold text-foreground">Upload Cover</p>
+                                              <p className="text-[11px] text-muted-foreground mt-0.5">2:3 portrait recommended</p>
+                                          </div>
+                                      </div>
+                                  )}
+                                  {isUploading && (
+                                      <div className="absolute inset-0 bg-background/80 backdrop-blur-sm flex items-center justify-center z-10">
+                                          <Loader2 className="h-8 w-8 animate-spin text-primary" />
+                                      </div>
+                                  )}
+                              </div>
+                              <input type="file" ref={fileInputRef} className="hidden" accept="image/*" onChange={handleCoverUpload} />
+                              <Button variant="outline" size="sm" className="w-full rounded-xl h-10 font-semibold" onClick={() => fileInputRef.current?.click()} disabled={isUploading}>
+                                  <UploadCloud className="h-4 w-4 mr-2" />
+                                  {story.coverImageUrl ? 'Change Cover' : 'Choose Image'}
+                              </Button>
+                          </CardContent>
+                      </Card>
+
+                      <div className="h-[380px]">
+                          <StoryCompendium storyId={story.id} initialNotes={story.notes} />
                       </div>
                   </div>
 
-                  <div className="flex-1 space-y-8">
-                      <div className="space-y-2">
-                          <Label htmlFor="storyTitle" className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground ml-1">Story Title</Label>
-                          <Input 
-                            id="storyTitle"
-                            value={title} 
-                            onChange={e => setTitle(e.target.value)}
-                            onBlur={() => handleUpdateField('title', title)}
-                            placeholder="Enter title..."
-                            className="h-14 text-xl md:text-2xl font-bold rounded-2xl bg-card border-none shadow-inner focus-visible:ring-primary/30" 
-                          />
-                      </div>
-
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
-                           <div className="space-y-2">
-                                <Label className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground ml-1">Category</Label>
-                                <Select value={genre} onValueChange={(v) => { setGenre(v); handleUpdateField('genre', v); }}>
-                                    <SelectTrigger className="h-12 rounded-xl bg-card border-none shadow-inner">
-                                        <SelectValue placeholder="Select category..." />
-                                    </SelectTrigger>
-                                    <SelectContent>
-                                        {GENRES.map(g => <SelectItem key={g} value={g}>{g}</SelectItem>)}
-                                    </SelectContent>
-                                </Select>
-                           </div>
-                           <div className="space-y-2">
-                                <Label className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground ml-1">Language</Label>
-                                <Select value={language} onValueChange={(v) => { setLanguage(v); handleUpdateField('language', v); }}>
-                                    <SelectTrigger className="h-12 rounded-xl bg-card border-none shadow-inner">
-                                        <SelectValue placeholder="Language..." />
-                                    </SelectTrigger>
-                                    <SelectContent>
-                                        {LANGUAGES.map(l => <SelectItem key={l} value={l}>{l}</SelectItem>)}
-                                    </SelectContent>
-                                </Select>
-                           </div>
-                      </div>
-
-                      <div className="space-y-2">
-                          <Label htmlFor="summary" className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground ml-1">Summary</Label>
-                          <Textarea 
-                            id="summary"
-                            value={summary} 
-                            onChange={e => setSummary(e.target.value)}
-                            onBlur={() => handleUpdateField('summary', summary)}
-                            placeholder="Brief overview of the story..."
-                            rows={8} 
-                            className="rounded-2xl bg-card border-none shadow-inner resize-none text-base p-4 focus-visible:ring-primary/30" 
-                          />
-                      </div>
-
-                      <div className="space-y-3">
-                          <div className="flex justify-between items-center px-1">
-                              <Label className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground">Thematic Tags ({tags.length}/10)</Label>
-                              {tags.length >= 10 && <span className="text-[9px] text-orange-500 font-bold uppercase">Limit Reached</span>}
-                          </div>
-                          <div className="flex flex-wrap gap-2 mb-3">
-                              {tags.map(tag => (
-                                  <Badge key={tag} className="bg-primary/10 text-primary border-primary/20 gap-1 rounded-full px-3 h-8 font-bold text-[10px] uppercase shadow-sm">
-                                      {tag}
-                                      <button onClick={() => handleRemoveTag(tag)} className="ml-1 hover:text-destructive transition-colors"><X className="h-3.5 w-3.5" /></button>
-                                  </Badge>
-                              ))}
-                          </div>
-                          <div className="flex gap-2">
-                              <Input 
-                                placeholder="Add thematic tags (e.g., enemies-to-lovers)..." 
-                                value={tagInput} 
-                                onChange={e => setTagInput(e.target.value)}
-                                onKeyDown={e => e.key === 'Enter' && handleAddTag()}
-                                className="h-12 rounded-xl bg-card border-none shadow-inner text-sm"
-                                disabled={tags.length >= 10}
+                  <Card className="lg:col-span-8 rounded-3xl border border-border/70 bg-card shadow-sm overflow-hidden">
+                      <CardHeader className="pb-4 border-b border-border/50 bg-muted/20">
+                          <CardTitle className="font-headline text-xl">Story Details</CardTitle>
+                          <CardDescription>Title, genre, synopsis, and discovery tags for your manuscript.</CardDescription>
+                      </CardHeader>
+                      <CardContent className="p-5 sm:p-7 space-y-6">
+                          <div className="space-y-2">
+                              <Label htmlFor="storyTitle" className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">Story Title</Label>
+                              <Input
+                                id="storyTitle"
+                                value={title}
+                                onFocus={() => { focusedFieldRef.current = 'title'; }}
+                                onChange={e => setTitle(e.target.value)}
+                                onBlur={() => {
+                                  focusedFieldRef.current = null;
+                                  handleUpdateField('title', title.trim() || 'Untitled Manuscript');
+                                }}
+                                placeholder="Enter your story title..."
+                                className="h-12 text-lg sm:text-xl font-headline font-bold rounded-xl bg-muted/30 border border-border/70 focus-visible:ring-primary/30"
                               />
-                              <Button variant="secondary" onClick={handleAddTag} disabled={!tagInput.trim() || tags.length >= 10} className="rounded-xl h-12 px-6">Add</Button>
                           </div>
-                      </div>
-                  </div>
+
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                              <div className="space-y-2">
+                                  <Label className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">Category</Label>
+                                  <Select value={genre} onValueChange={(v) => { setGenre(v); handleUpdateField('genre', v); }}>
+                                      <SelectTrigger className="h-11 rounded-xl bg-muted/30 border border-border/70">
+                                          <SelectValue placeholder="Select category..." />
+                                      </SelectTrigger>
+                                      <SelectContent>
+                                          {GENRES.map(g => <SelectItem key={g} value={g}>{g}</SelectItem>)}
+                                      </SelectContent>
+                                  </Select>
+                              </div>
+                              <div className="space-y-2">
+                                  <Label className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">Language</Label>
+                                  <Select value={language} onValueChange={(v) => { setLanguage(v); handleUpdateField('language', v); }}>
+                                      <SelectTrigger className="h-11 rounded-xl bg-muted/30 border border-border/70">
+                                          <SelectValue placeholder="Language..." />
+                                      </SelectTrigger>
+                                      <SelectContent>
+                                          {LANGUAGES.map(l => <SelectItem key={l} value={l}>{l}</SelectItem>)}
+                                      </SelectContent>
+                                  </Select>
+                              </div>
+                          </div>
+
+                          <div className="space-y-2">
+                              <div className="flex items-center justify-between">
+                                  <Label htmlFor="summary" className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">Summary</Label>
+                                  <span className="text-[11px] text-muted-foreground tabular-nums">{summary.trim() ? `${summary.trim().split(/\s+/).length} words` : 'Optional'}</span>
+                              </div>
+                              <Textarea
+                                id="summary"
+                                value={summary}
+                                onFocus={() => { focusedFieldRef.current = 'summary'; }}
+                                onChange={e => setSummary(e.target.value)}
+                                onBlur={() => {
+                                  focusedFieldRef.current = null;
+                                  handleUpdateField('summary', summary);
+                                }}
+                                placeholder="Write a compelling synopsis that draws readers into your world..."
+                                rows={7}
+                                className="rounded-xl bg-muted/30 border border-border/70 resize-y text-sm sm:text-base p-4 leading-relaxed focus-visible:ring-primary/30"
+                              />
+                          </div>
+
+                          <div className="space-y-3 pt-2 border-t border-border/50">
+                              <div className="flex justify-between items-center">
+                                  <Label className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">Thematic Tags ({tags.length}/10)</Label>
+                                  {tags.length >= 10 && <span className="text-[10px] text-amber-600 font-bold uppercase">Limit Reached</span>}
+                              </div>
+                              {tags.length > 0 && (
+                                  <div className="flex flex-wrap gap-2">
+                                      {tags.map(tag => (
+                                          <Badge key={tag} variant="secondary" className="bg-primary/10 text-primary border border-primary/20 gap-1.5 rounded-full px-3 py-1 font-semibold text-xs">
+                                              #{tag}
+                                              <button
+                                                type="button"
+                                                onClick={() => handleRemoveTag(tag)}
+                                                className="hover:text-destructive transition-colors"
+                                                aria-label={`Remove tag ${tag}`}
+                                              >
+                                                  <X className="h-3.5 w-3.5" />
+                                              </button>
+                                          </Badge>
+                                      ))}
+                                  </div>
+                              )}
+                              <div className="flex gap-2">
+                                  <Input
+                                    placeholder="Add thematic tags (e.g., slow-burn, mystery)..."
+                                    value={tagInput}
+                                    onChange={e => setTagInput(e.target.value)}
+                                    onKeyDown={e => {
+                                      if (e.key === 'Enter') {
+                                        e.preventDefault();
+                                        handleAddTag();
+                                      }
+                                    }}
+                                    className="h-11 rounded-xl bg-muted/30 border border-border/70 text-sm"
+                                    disabled={tags.length >= 10}
+                                  />
+                                  <Button type="button" variant="secondary" onClick={handleAddTag} disabled={!tagInput.trim() || tags.length >= 10} className="rounded-xl h-11 px-5 font-semibold">Add</Button>
+                              </div>
+                          </div>
+                      </CardContent>
+                  </Card>
               </div>
           </TabsContent>
 
           <TabsContent value="chapters" className="animate-in fade-in slide-in-from-bottom-2 duration-500">
-              <Card className="rounded-3xl border-none shadow-xl overflow-hidden bg-card/50 backdrop-blur-sm">
-                  <CardHeader className="flex flex-col sm:flex-row items-start sm:items-center justify-between border-b bg-muted/20 gap-4">
-                      <div className="min-w-0">
-                          <CardTitle className="font-headline text-xl">Manuscript View</CardTitle>
-                          <CardDescription className="truncate">{story.chapters.length} Parts total & bull; Reorder and Schedule</CardDescription>
+              <Card className="rounded-3xl border border-border/70 shadow-sm overflow-hidden bg-card">
+                  <CardHeader className="flex flex-col sm:flex-row items-start sm:items-center justify-between border-b border-border/60 bg-muted/25 p-5 sm:p-6 gap-4">
+                      <div className="space-y-1 min-w-0">
+                          <div className="flex flex-wrap items-center gap-2">
+                              <CardTitle className="font-headline text-xl">Parts &amp; Chapters</CardTitle>
+                              <Badge variant="outline" className="rounded-full text-[11px] font-semibold">
+                                  {story.chapters.filter(c => c.status === 'Published').length} Published
+                              </Badge>
+                              <Badge variant="outline" className="rounded-full text-[11px] font-semibold text-muted-foreground">
+                                  {story.chapters.filter(c => c.status !== 'Published').length} Drafts
+                              </Badge>
+                          </div>
+                          <CardDescription>
+                              {story.chapters.length} {story.chapters.length === 1 ? 'part' : 'parts'} total • Tap and hold any part to lift and drag to reorder
+                          </CardDescription>
                       </div>
-                      <Button onClick={handleAddChapter} className="rounded-full shadow-lg shadow-primary/20 gap-2 w-full sm:w-auto">
+                      <Button onClick={handleAddChapter} className="rounded-full shadow-md shadow-primary/15 gap-2 w-full sm:w-auto px-6 h-10 font-semibold">
                           <Plus className="h-4 w-4" />
                           New Part
                       </Button>
                   </CardHeader>
                   <CardContent className="p-0">
-                      {story.chapters.length > 0 ? (
-                        <div className="divide-y divide-border/40">
-                            {story.chapters.sort((a,b) => a.order - b.order).map((ch, index) => (
-                                <div key={ch.id} className="p-3 sm:p-5 flex items-center justify-between hover:bg-primary/5 transition-colors group gap-2">
-                                    <div className="flex items-center gap-2 sm:gap-4 min-w-0 flex-1">
-                                        <div className="flex flex-col gap-0.5 sm:gap-1">
-                                            <Button 
-                                                variant="ghost" 
-                                                size="icon" 
-                                                className="h-6 w-6" 
-                                                onClick={() => handleReorderChapter(ch.id, 'up')}
-                                                disabled={index === 0}
-                                            >
-                                                <ChevronUp className="h-3 w-3" />
-                                            </Button>
-                                            <div className="h-8 w-8 sm:h-10 sm:w-10 rounded-xl sm:rounded-2xl bg-muted flex items-center justify-center text-xs sm:text-sm font-bold text-muted-foreground group-hover:bg-primary group-hover:text-white transition-colors">
+                      {orderedChapters.length > 0 ? (
+                        <div className="divide-y divide-border/50 relative">
+                            {orderedChapters.map((ch, index) => {
+                                const isDragging = draggingChapterId === ch.id;
+                                const publishedDate = ch.status === 'Published'
+                                  ? formatNumericDate(ch.publishedAt || (ch as any).createdAt || story.lastUpdated)
+                                  : null;
+
+                                return (
+                                <div
+                                    key={ch.id}
+                                    ref={(el) => {
+                                      chapterRowRefs.current[ch.id] = el;
+                                    }}
+                                    onPointerDown={(e) => handleChapterPointerDown(e, ch.id)}
+                                    onContextMenu={(e) => {
+                                      if (draggingChapterId || holdTimerRef.current) e.preventDefault();
+                                    }}
+                                    style={isDragging ? { transform: `translate3d(0, ${dragOffsetY}px, 0) scale(1.02)` } : undefined}
+                                    className={cn(
+                                        "p-4 sm:px-6 sm:py-4 flex items-center justify-between gap-3 select-none touch-pan-y cursor-grab",
+                                        isDragging
+                                            ? "relative z-30 rounded-2xl bg-card/95 backdrop-blur-md shadow-[0_20px_44px_-8px_rgba(15,23,42,0.28)] dark:shadow-[0_22px_48px_-8px_rgba(0,0,0,0.75)] ring-2 ring-primary/50 border border-primary/40 cursor-grabbing touch-none transition-shadow duration-150"
+                                            : "hover:bg-muted/30 transition-[background-color,transform] duration-150 group"
+                                    )}
+                                >
+                                    <div className="flex items-center gap-3 sm:gap-4 min-w-0 flex-1">
+                                        <div className="flex items-center gap-2 shrink-0">
+                                            <GripVertical className={cn(
+                                                "h-4 w-4 transition-colors",
+                                                isDragging ? "text-primary" : "text-muted-foreground/50 group-hover:text-muted-foreground"
+                                            )} />
+                                            <div className={cn(
+                                                "h-10 w-10 rounded-2xl border flex items-center justify-center text-sm font-bold transition-colors shrink-0 tabular-nums",
+                                                isDragging
+                                                    ? "bg-primary text-primary-foreground border-primary"
+                                                    : "bg-muted/70 border-border/60 text-foreground/80 group-hover:bg-primary group-hover:text-primary-foreground group-hover:border-primary"
+                                            )}>
                                                 {index + 1}
                                             </div>
-                                            <Button 
-                                                variant="ghost" 
-                                                size="icon" 
-                                                className="h-6 w-6" 
-                                                onClick={() => handleReorderChapter(ch.id, 'down')}
-                                                disabled={index === story.chapters.length - 1}
-                                            >
-                                                <ChevronDown className="h-3 w-3" />
-                                            </Button>
                                         </div>
-                                        <div className="truncate flex-1">
-                                            <h4 className="font-bold text-xs sm:text-sm truncate flex items-center gap-2">
-                                                {ch.title}
-                                                {ch.accessType === 'exclusive' && <Lock className="h-3 w-3 text-yellow-500" />}
-                                                {ch.scheduledAt && <Calendar className="h-3 w-3 text-primary" />}
-                                            </h4>
-                                            
-                                            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[10px] font-bold uppercase tracking-tighter text-muted-foreground mt-1">
-                                                <span className={cn(
-                                                    ch.status === 'Published' ? "text-green-600" : "text-yellow-600"
-                                                )}>{ch.status}</span>
-                                                
-                                                {ch.status === 'Published' && (
-                                                    <div className="flex items-center gap-3">
-                                                        <span className="flex items-center gap-1"><Eye className="h-2.5 w-2.5" /> {formatCompactNumber(ch.views || 0)}</span>
-                                                        <span className="flex items-center gap-1"><Star className="h-2.5 w-2.5" /> {formatCompactNumber(ch.votes || 0)}</span>
-                                                        <span className="flex items-center gap-1"><MessageSquare className="h-2.5 w-2.5" /> {formatCompactNumber(ch.commentsCount || 0)}</span>
-                                                    </div>
-                                                )}
 
+                                        <div className="min-w-0 flex-1 space-y-1">
+                                            <div className="flex flex-wrap items-center gap-2">
+                                                <Link
+                                                  href={`/write/edit?storyId=${story.id}&chapterId=${ch.id}`}
+                                                  draggable={false}
+                                                  onClick={(e) => {
+                                                    if (suppressClickRef.current) e.preventDefault();
+                                                  }}
+                                                  className="font-semibold text-sm sm:text-base text-foreground hover:text-primary transition-colors truncate"
+                                                >
+                                                    {ch.title || 'Untitled Part'}
+                                                </Link>
+                                                <span className={cn(
+                                                    "inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wide border",
+                                                    ch.status === 'Published'
+                                                      ? "bg-emerald-500/10 text-emerald-600 border-emerald-500/20"
+                                                      : "bg-amber-500/10 text-amber-600 border-amber-500/20"
+                                                )}>
+                                                    {ch.status}
+                                                </span>
+                                                {ch.accessType === 'exclusive' && (
+                                                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-yellow-500/10 text-yellow-600 border border-yellow-500/20">
+                                                        <Lock className="h-2.5 w-2.5" /> Exclusive
+                                                    </span>
+                                                )}
                                                 {ch.scheduledAt && (
-                                                    <div className="flex items-center gap-1 text-primary">
-                                                        <Timer className="h-2.5 w-2.5" />
-                                                        <span>Live: {formatDate(ch.scheduledAt)}</span>
-                                                    </div>
+                                                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-primary/10 text-primary border border-primary/20">
+                                                        <Timer className="h-2.5 w-2.5" /> {formatDate(ch.scheduledAt)}
+                                                    </span>
+                                                )}
+                                            </div>
+
+                                            {ch.status === 'Published' && (
+                                                <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground pt-0.5">
+                                                    <span className="inline-flex items-center gap-1 tabular-nums"><Eye className="h-3.5 w-3.5 text-primary/70" /> {formatCompactNumber(Math.max(ch.views || 0, liveChapterStats[ch.id] || 0))} reads</span>
+                                                    <span className="inline-flex items-center gap-1 tabular-nums"><Star className="h-3.5 w-3.5 text-amber-500/80" /> {formatCompactNumber(ch.votes || 0)}</span>
+                                                    <span className="inline-flex items-center gap-1 tabular-nums"><MessageSquare className="h-3.5 w-3.5" /> {formatCompactNumber(ch.commentsCount || 0)}</span>
+                                                </div>
+                                            )}
+
+                                            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+                                                <span className="tabular-nums font-medium">{(ch.wordCount || 0).toLocaleString()} words</span>
+                                                {publishedDate && (
+                                                    <span className="inline-flex items-center gap-1 tabular-nums">
+                                                        <Calendar className="h-3 w-3 text-muted-foreground/70" />
+                                                        <span>{publishedDate}</span>
+                                                    </span>
                                                 )}
                                                 {ch.accessType === 'exclusive' && (
-                                                    <div className="flex items-center gap-1 text-yellow-600">
-                                                        <Users className="h-2.5 w-2.5" />
-                                                        <span>{ch.invitedUserIds?.length || 0} Invited</span>
-                                                    </div>
+                                                    <span className="inline-flex items-center gap-1 text-yellow-600"><Users className="h-3.5 w-3.5" /> {ch.invitedUserIds?.length || 0} invited</span>
                                                 )}
                                             </div>
                                         </div>
                                     </div>
-                                    <div className="flex items-center gap-1 sm:gap-2 shrink-0">
-                                        <Link href={`/write/edit?storyId=${story.id}&chapterId=${ch.id}`} passHref>
-                                            <Button variant="ghost" size="icon" className="h-8 w-8 sm:h-9 sm:w-9 rounded-full hover:bg-primary/10 hover:text-primary" title="Edit Content"><Edit className="h-4 w-4" /></Button>
+
+                                    <div className="flex items-center gap-1 shrink-0" data-no-drag="true">
+                                        <Link href={`/write/edit?storyId=${story.id}&chapterId=${ch.id}`} passHref draggable={false}>
+                                            <Button variant="outline" size="sm" className="h-8 rounded-full px-3 gap-1.5 text-xs font-semibold border-border/70 hover:border-primary/40 hover:text-primary">
+                                                <Edit className="h-3.5 w-3.5" />
+                                                <span className="hidden sm:inline">Edit</span>
+                                            </Button>
                                         </Link>
-                                        
+
                                         <DropdownMenu>
                                             <DropdownMenuTrigger asChild>
-                                                <Button variant="ghost" size="icon" className="h-8 w-8 sm:h-9 sm:w-9 rounded-full hover:bg-muted"><EllipsisVertical className="h-4 w-4" /></Button>
+                                                <Button variant="ghost" size="icon" className="h-8 w-8 rounded-full hover:bg-muted" aria-label="Part options">
+                                                    <EllipsisVertical className="h-4 w-4" />
+                                                </Button>
                                             </DropdownMenuTrigger>
-                                            <DropdownMenuContent align="end" className="w-48 rounded-xl">
+                                            <DropdownMenuContent align="end" className="w-48 rounded-2xl">
                                                 <Dialog>
                                                     <DialogTrigger asChild>
                                                         <DropdownMenuItem onSelect={(e) => e.preventDefault()} className="gap-2">
@@ -750,34 +1221,43 @@ function StoryDetailsInner() {
                                         </DropdownMenu>
                                     </div>
                                 </div>
-                            ))}
+                                );
+                            })}
                         </div>
                       ) : (
-                          <div className="py-20 text-center space-y-4">
-                              <BookOpen className="h-10 w-10 text-muted-foreground/30 mx-auto mb-3" />
-                              <p className="text-muted-foreground font-medium">Your manuscript is empty.</p>
-                              <Button onClick={handleAddChapter} variant="outline" className="rounded-full px-8">Add First Part</Button>
+                          <div className="py-20 px-6 text-center space-y-4">
+                              <div className="h-14 w-14 rounded-2xl bg-muted/50 border border-border/60 flex items-center justify-center mx-auto">
+                                  <BookOpen className="h-7 w-7 text-muted-foreground/50" />
+                              </div>
+                              <div className="space-y-1">
+                                  <h3 className="font-headline text-lg font-bold">No parts yet</h3>
+                                  <p className="text-sm text-muted-foreground">Start writing your first chapter to bring this manuscript to life.</p>
+                              </div>
+                              <Button onClick={handleAddChapter} className="rounded-full px-7 gap-2">
+                                  <Plus className="h-4 w-4" /> Add First Part
+                              </Button>
                           </div>
                       )}
                   </CardContent>
               </Card>
           </TabsContent>
 
-          <TabsContent value="advanced" className="animate-in fade-in duration-500 space-y-8">
-              <div className="grid md:grid-cols-2 gap-8">
-                  <div className="space-y-8">
-                    <Card className="rounded-3xl border-none shadow-xl">
-                        <CardHeader>
-                            <CardTitle className="text-lg flex items-center gap-2"><Globe className="h-5 w-5 text-primary" /> Access &amp; Publication</CardTitle>
+          <TabsContent value="advanced" className="animate-in fade-in duration-500 space-y-6">
+              <div className="grid md:grid-cols-2 gap-6 items-start">
+                  <div className="space-y-6">
+                    <Card className="rounded-3xl border border-border/70 bg-card shadow-sm overflow-hidden">
+                        <CardHeader className="pb-4 border-b border-border/50 bg-muted/20">
+                            <CardTitle className="text-lg font-headline flex items-center gap-2"><Globe className="h-5 w-5 text-primary" /> Visibility &amp; Status</CardTitle>
+                            <CardDescription>Choose who can discover and read your manuscript.</CardDescription>
                         </CardHeader>
-                        <CardContent className="space-y-5">
+                        <CardContent className="p-5 sm:p-6 space-y-5">
                             <RadioGroup
                                 value={visibility}
                                 onValueChange={async (v) => {
                                     const nextVisibility = v as 'Public' | 'Private' | 'Unlisted';
                                     const wasPrivate = visibility !== 'Public';
                                     setVisibility(nextVisibility);
-                                    if (!story || !user) return;
+                                    if (!story || !user || !db) return;
                                     const nextStatus = nextVisibility === 'Public' && story.status === 'Draft' ? 'Ongoing' : story.status;
                                     await updateDoc(doc(db, 'stories', story.id), {
                                         visibility: nextVisibility,
@@ -804,38 +1284,73 @@ function StoryDetailsInner() {
                                         });
                                     }
                                 }}
-                                className="space-y-3"
+                                className="space-y-2.5"
                             >
-                                <div className="flex items-center space-x-3 p-3 border rounded-xl hover:bg-muted/50 cursor-pointer">
+                                <label
+                                  htmlFor="pub"
+                                  className={cn(
+                                    "flex items-center gap-3.5 p-3.5 rounded-2xl border cursor-pointer transition-all",
+                                    visibility === 'Public'
+                                      ? "border-primary/50 bg-primary/5 ring-1 ring-primary/20"
+                                      : "border-border/60 hover:bg-muted/40"
+                                  )}
+                                >
                                     <RadioGroupItem value="Public" id="pub" />
-                                    <Label htmlFor="pub" className="flex-1 cursor-pointer">
-                                        <span className="font-bold block">Public Space</span>
-                                        <span className="text-[10px] text-muted-foreground uppercase tracking-tight">Everyone can read &amp; followers are notified</span>
-                                    </Label>
-                                </div>
-                                <div className="flex items-center space-x-3 p-3 border rounded-xl hover:bg-muted/50 cursor-pointer">
+                                    <div className="h-9 w-9 rounded-xl bg-primary/10 text-primary flex items-center justify-center shrink-0">
+                                        <Globe className="h-4 w-4" />
+                                    </div>
+                                    <div className="flex-1 min-w-0">
+                                        <span className="font-bold text-sm block">Public</span>
+                                        <span className="text-xs text-muted-foreground block">Everyone can read &amp; followers get notified</span>
+                                    </div>
+                                </label>
+
+                                <label
+                                  htmlFor="unl"
+                                  className={cn(
+                                    "flex items-center gap-3.5 p-3.5 rounded-2xl border cursor-pointer transition-all",
+                                    visibility === 'Unlisted'
+                                      ? "border-primary/50 bg-primary/5 ring-1 ring-primary/20"
+                                      : "border-border/60 hover:bg-muted/40"
+                                  )}
+                                >
                                     <RadioGroupItem value="Unlisted" id="unl" />
-                                    <Label htmlFor="unl" className="flex-1 cursor-pointer">
-                                        <span className="font-bold block">Unlisted Space</span>
-                                        <span className="text-[10px] text-muted-foreground uppercase tracking-tight">Only those with the link</span>
-                                    </Label>
-                                </div>
-                                <div className="flex items-center space-x-3 p-3 border rounded-xl hover:bg-muted/50 cursor-pointer">
+                                    <div className="h-9 w-9 rounded-xl bg-muted text-foreground/70 flex items-center justify-center shrink-0">
+                                        <Eye className="h-4 w-4" />
+                                    </div>
+                                    <div className="flex-1 min-w-0">
+                                        <span className="font-bold text-sm block">Unlisted</span>
+                                        <span className="text-xs text-muted-foreground block">Only people with the direct link can open it</span>
+                                    </div>
+                                </label>
+
+                                <label
+                                  htmlFor="pri"
+                                  className={cn(
+                                    "flex items-center gap-3.5 p-3.5 rounded-2xl border cursor-pointer transition-all",
+                                    visibility === 'Private'
+                                      ? "border-primary/50 bg-primary/5 ring-1 ring-primary/20"
+                                      : "border-border/60 hover:bg-muted/40"
+                                  )}
+                                >
                                     <RadioGroupItem value="Private" id="pri" />
-                                    <Label htmlFor="pri" className="flex-1 cursor-pointer">
-                                        <span className="font-bold block">Private Space</span>
-                                        <span className="text-[10px] text-muted-foreground uppercase tracking-tight">Only you can see this</span>
-                                    </Label>
-                                </div>
+                                    <div className="h-9 w-9 rounded-xl bg-muted text-foreground/70 flex items-center justify-center shrink-0">
+                                        <Lock className="h-4 w-4" />
+                                    </div>
+                                    <div className="flex-1 min-w-0">
+                                        <span className="font-bold text-sm block">Private</span>
+                                        <span className="text-xs text-muted-foreground block">Visible only to you and your teammates</span>
+                                    </div>
+                                </label>
                             </RadioGroup>
 
-                            <div className="space-y-2 pt-2 border-t border-border/30">
-                                <Label className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground ml-1">Book Status</Label>
+                            <div className="space-y-2 pt-4 border-t border-border/50">
+                                <Label className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">Book Status</Label>
                                 <Select
                                     value={story.status || 'Draft'}
                                     onValueChange={(val) => handleUpdateField('status', val)}
                                 >
-                                    <SelectTrigger className="h-11 rounded-xl bg-muted/30 border-none">
+                                    <SelectTrigger className="h-11 rounded-xl bg-muted/30 border border-border/70">
                                         <SelectValue />
                                     </SelectTrigger>
                                     <SelectContent>
@@ -847,58 +1362,346 @@ function StoryDetailsInner() {
                             </div>
                         </CardContent>
                     </Card>
-                  </div>
 
-                  <div className="space-y-8">
-                    <Card className="rounded-3xl border-none shadow-xl">
-                        <CardHeader>
-                            <CardTitle className="text-lg flex items-center gap-2"><ShieldCheck className="h-5 w-5 text-orange-500" /> Maturity Rating</CardTitle>
+                    <Card className="rounded-3xl border border-border/70 bg-card shadow-sm overflow-hidden">
+                        <CardHeader className="pb-4 border-b border-border/50 bg-muted/20">
+                            <CardTitle className="text-lg font-headline flex items-center gap-2"><ShieldCheck className="h-5 w-5 text-amber-500" /> Content Rating</CardTitle>
                         </CardHeader>
-                        <CardContent>
-                             <div className="flex items-center justify-between p-4 bg-muted/20 rounded-2xl">
+                        <CardContent className="p-5 sm:p-6">
+                            <div className="flex items-center justify-between gap-4 p-4 bg-muted/30 border border-border/60 rounded-2xl">
                                 <div className="space-y-0.5">
                                     <Label className="text-sm font-bold block">Mature Content (18+)</Label>
-                                    <p className="text-[10px] text-muted-foreground uppercase tracking-tight">Requires age verification</p>
+                                    <p className="text-xs text-muted-foreground">Marks this book for adult readers only</p>
                                 </div>
-                                <Switch 
-                                    checked={isMature} 
-                                    onCheckedChange={(v) => { setIsMature(v); handleUpdateField('isMature', v); }} 
+                                <Switch
+                                    checked={isMature}
+                                    onCheckedChange={(v) => { setIsMature(v); handleUpdateField('isMature', v); }}
                                 />
                             </div>
                         </CardContent>
                     </Card>
+                  </div>
 
-                    <Card className="rounded-3xl border-destructive/20 bg-destructive/5 shadow-none overflow-hidden">
-                        <CardHeader className="bg-destructive/10 border-b border-destructive/10">
-                            <CardTitle className="text-lg text-destructive flex items-center gap-2 font-headline">
-                                <ShieldAlert className="h-5 w-5" /> Safety Zone
-                            </CardTitle>
-                            <CardDescription>Wipe all records for this manuscript.</CardDescription>
+                  <div className="space-y-6">
+                    <Card className="rounded-3xl border border-border/70 bg-card shadow-sm overflow-hidden">
+                        <CardHeader className="pb-4 border-b border-border/50 bg-muted/20">
+                            <CardTitle className="text-lg font-headline flex items-center gap-2"><AlertCircle className="h-5 w-5 text-primary" /> Reader Disclaimer</CardTitle>
+                            <CardDescription>Shown automatically before readers open your story or first chapter. Updating this text prompts readers to review the new note.</CardDescription>
                         </CardHeader>
-                        <CardContent className="p-6">
-                            <div className="flex items-center justify-between gap-6">
+                        <CardContent className="p-5 sm:p-6 space-y-3">
+                            <Textarea
+                                value={disclaimer}
+                                onFocus={() => { focusedFieldRef.current = 'disclaimer'; }}
+                                onChange={e => {
+                                  setDisclaimer(e.target.value);
+                                  setDisclaimerDirty(true);
+                                }}
+                                onBlur={() => {
+                                  focusedFieldRef.current = null;
+                                  if (disclaimerDirty) {
+                                    handleUpdateField('disclaimer', disclaimer.trim());
+                                  }
+                                }}
+                                placeholder="E.g. Content note: Includes intense themes, strong language, or sensitive subjects..."
+                                className="rounded-xl bg-muted/30 border border-border/70 resize-none text-sm h-36 p-3.5"
+                            />
+                            <div className="flex items-center justify-between gap-2 pt-1">
+                                <span className={cn("text-xs font-medium", disclaimerDirty ? "text-amber-600" : "text-muted-foreground")}>
+                                    {disclaimerDirty ? 'Unsaved changes' : disclaimer.trim() ? 'Active in reading mode' : 'No disclaimer set'}
+                                </span>
+                                <Button
+                                  type="button"
+                                  size="sm"
+                                  onClick={() => handleUpdateField('disclaimer', disclaimer.trim())}
+                                  disabled={saveStatus === 'Saving...' || !disclaimerDirty}
+                                  className="rounded-full px-4 gap-1.5"
+                                >
+                                  {saveStatus === 'Saving...' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
+                                  Save Disclaimer
+                                </Button>
+                            </div>
+                        </CardContent>
+                    </Card>
+
+                    <Card className="rounded-3xl border border-border/70 bg-card shadow-sm overflow-hidden">
+                        <CardHeader className="pb-4 border-b border-border/50 bg-muted/20">
+                            <div className="flex items-center justify-between gap-2">
+                                <CardTitle className="text-lg font-headline flex items-center gap-2">
+                                    <ShieldCheck className="h-5 w-5 text-emerald-500" />
+                                    Content Shield &amp; Reader Controls
+                                </CardTitle>
+                                <Badge variant="secondary" className="rounded-full text-[10px] font-bold uppercase tracking-wide bg-emerald-500/10 text-emerald-600 border border-emerald-500/20">
+                                    Full Access
+                                </Badge>
+                            </div>
+                            <CardDescription>Protect your writing and control how readers interact across every chapter.</CardDescription>
+                        </CardHeader>
+                        <CardContent className="p-5 sm:p-6 space-y-4">
+                            <div className="flex items-center justify-between gap-4 p-3.5 bg-muted/30 border border-border/60 rounded-2xl">
+                                <div className="space-y-0.5 min-w-0">
+                                    <Label className="text-sm font-bold flex items-center gap-1.5">
+                                        <Lock className="h-3.5 w-3.5 text-primary" /> Copy &amp; Selection Shield
+                                    </Label>
+                                    <p className="text-xs text-muted-foreground">Blocks copying, selecting, and right-clicking text in Reading Mode (full editing stays enabled in Chapter Studio)</p>
+                                </div>
+                                <Switch
+                                    checked={protectCopying}
+                                    onCheckedChange={(v) => {
+                                      setProtectCopying(v);
+                                      handleUpdateField('protectCopying', v);
+                                    }}
+                                />
+                            </div>
+
+                            <div className="flex items-center justify-between gap-4 p-3.5 bg-muted/30 border border-border/60 rounded-2xl">
+                                <div className="space-y-0.5 min-w-0">
+                                    <Label className="text-sm font-bold flex items-center gap-1.5">
+                                        <MessageSquare className="h-3.5 w-3.5 text-primary" /> Reader Comments
+                                    </Label>
+                                    <p className="text-xs text-muted-foreground">Let readers post reactions and discuss chapters</p>
+                                </div>
+                                <Switch
+                                    checked={allowComments}
+                                    onCheckedChange={(v) => {
+                                      setAllowComments(v);
+                                      handleUpdateField('allowComments', v);
+                                    }}
+                                />
+                            </div>
+
+                            <div className="flex items-center justify-between gap-4 p-3.5 bg-muted/30 border border-border/60 rounded-2xl">
+                                <div className="space-y-0.5 min-w-0">
+                                    <Label className="text-sm font-bold flex items-center gap-1.5">
+                                        <Highlighter className="h-3.5 w-3.5 text-primary" /> Quote Highlights
+                                    </Label>
+                                    <p className="text-xs text-muted-foreground">Allow readers to highlight and save favorite lines</p>
+                                </div>
+                                <Switch
+                                    checked={allowHighlights}
+                                    onCheckedChange={(v) => {
+                                      setAllowHighlights(v);
+                                      handleUpdateField('allowHighlights', v);
+                                    }}
+                                />
+                            </div>
+
+                            <div className="space-y-2 pt-2 border-t border-border/50">
+                                <Label className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">Rights &amp; Attribution</Label>
+                                <Select
+                                    value={copyrightType}
+                                    onValueChange={(val: 'all-rights-reserved' | 'creative-commons' | 'public-archive') => {
+                                      setCopyrightType(val);
+                                      handleUpdateField('copyrightType', val);
+                                    }}
+                                >
+                                    <SelectTrigger className="h-11 rounded-xl bg-muted/30 border border-border/70">
+                                        <SelectValue />
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                        <SelectItem value="all-rights-reserved">All Rights Reserved</SelectItem>
+                                        <SelectItem value="creative-commons">Creative Commons (Attribution)</SelectItem>
+                                        <SelectItem value="public-archive">Open Archive</SelectItem>
+                                    </SelectContent>
+                                </Select>
+                            </div>
+                        </CardContent>
+                    </Card>
+
+                    <Card className="rounded-3xl border border-border/70 bg-card shadow-sm overflow-hidden">
+                        <CardHeader className="pb-4 border-b border-border/50 bg-muted/20">
+                            <div className="flex items-center justify-between gap-2">
+                                <CardTitle className="text-lg font-headline flex items-center gap-2">
+                                    <Sparkles className="h-5 w-5 text-primary" />
+                                    Author End-Card &amp; Reader Prompt
+                                </CardTitle>
+                                <Badge variant="secondary" className="rounded-full text-[10px] font-bold uppercase tracking-wide bg-primary/10 text-primary border border-primary/20">
+                                    Reader Bonus
+                                </Badge>
+                            </div>
+                            <CardDescription>Create a custom closing card and reader prompt — pick a specific chapter for unique cards or apply one across all chapters.</CardDescription>
+                        </CardHeader>
+                        <CardContent className="p-5 sm:p-6 space-y-4">
+                            <div className="space-y-1.5">
+                                <Label className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">Select Chapter or Apply to All</Label>
+                                <Select value={spotlightScope} onValueChange={handleSelectSpotlightScope}>
+                                    <SelectTrigger className="h-11 rounded-xl bg-muted/30 border border-border/70 text-sm">
+                                        <SelectValue />
+                                    </SelectTrigger>
+                                    <SelectContent>
+                                        <SelectItem value="all">All Chapters (Apply to All)</SelectItem>
+                                        {orderedChapters.map((ch) => (
+                                            <SelectItem key={ch.id} value={ch.id}>
+                                                Part {ch.order}: {ch.title}{story.chapterSpotlights?.[ch.id]?.enabled ? ' (Custom)' : ''}
+                                            </SelectItem>
+                                        ))}
+                                    </SelectContent>
+                                </Select>
+                            </div>
+
+                            <div className="flex items-center justify-between gap-4 p-3.5 bg-muted/30 border border-border/60 rounded-2xl">
+                                <div className="space-y-0.5 min-w-0">
+                                    <Label className="text-sm font-bold block">
+                                        {spotlightScope === 'all' ? 'Apply to All Chapters' : 'Enable End-Card for This Chapter'}
+                                    </Label>
+                                    <p className="text-xs text-muted-foreground">
+                                        {spotlightScope === 'all'
+                                            ? 'Appears at the end of every chapter unless overridden per chapter'
+                                            : 'Shows this unique end-card when readers reach the end of this chapter'}
+                                    </p>
+                                </div>
+                                <Switch
+                                    checked={spotlightEnabled}
+                                    onCheckedChange={(v) => {
+                                      setSpotlightEnabled(v);
+                                      saveAuthorSpotlight({ enabled: v });
+                                    }}
+                                />
+                            </div>
+
+                            <div className="space-y-3">
+                                <div className="space-y-1.5">
+                                    <Label htmlFor="spotlightTitle" className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">Card Heading</Label>
+                                    <Input
+                                        id="spotlightTitle"
+                                        value={spotlightTitle}
+                                        onFocus={() => { focusedFieldRef.current = 'spotlight'; }}
+                                        onChange={e => { setSpotlightTitle(e.target.value); setSpotlightDirty(true); }}
+                                        onBlur={() => {
+                                          focusedFieldRef.current = null;
+                                          if (spotlightDirty) saveAuthorSpotlight();
+                                        }}
+                                        placeholder="Thanks for reading!"
+                                        className="h-10 rounded-xl bg-muted/30 border border-border/70 text-sm"
+                                    />
+                                </div>
+
+                                <div className="space-y-1.5">
+                                    <Label htmlFor="spotlightMessage" className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">Closing Message</Label>
+                                    <Textarea
+                                        id="spotlightMessage"
+                                        value={spotlightMessage}
+                                        onFocus={() => { focusedFieldRef.current = 'spotlight'; }}
+                                        onChange={e => { setSpotlightMessage(e.target.value); setSpotlightDirty(true); }}
+                                        onBlur={() => {
+                                          focusedFieldRef.current = null;
+                                          if (spotlightDirty) saveAuthorSpotlight();
+                                        }}
+                                        placeholder="Share an update schedule, personal sign-off, or shoutout to your readers..."
+                                        className="rounded-xl bg-muted/30 border border-border/70 resize-none text-sm h-24 p-3"
+                                    />
+                                </div>
+
+                                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                    <div className="space-y-1.5">
+                                        <Label htmlFor="spotlightPrompt" className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">Reader Prompt</Label>
+                                        <Input
+                                            id="spotlightPrompt"
+                                            value={spotlightPrompt}
+                                            onFocus={() => { focusedFieldRef.current = 'spotlight'; }}
+                                            onChange={e => { setSpotlightPrompt(e.target.value); setSpotlightDirty(true); }}
+                                            onBlur={() => {
+                                              focusedFieldRef.current = null;
+                                              if (spotlightDirty) saveAuthorSpotlight();
+                                            }}
+                                            placeholder="e.g. What happens next?"
+                                            className="h-10 rounded-xl bg-muted/30 border border-border/70 text-sm"
+                                        />
+                                    </div>
+                                    <div className="space-y-1.5">
+                                        <Label className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">Reader Action Button</Label>
+                                        <Select
+                                            value={spotlightCta}
+                                            onValueChange={(val: 'comment' | 'vote' | 'follow' | 'none') => {
+                                              setSpotlightCta(val);
+                                              saveAuthorSpotlight({ ctaType: val });
+                                            }}
+                                        >
+                                            <SelectTrigger className="h-10 rounded-xl bg-muted/30 border border-border/70 text-sm">
+                                                <SelectValue />
+                                            </SelectTrigger>
+                                            <SelectContent>
+                                                <SelectItem value="comment">Answer in Comments</SelectItem>
+                                                <SelectItem value="vote">Support with a Vote</SelectItem>
+                                                <SelectItem value="follow">Follow Author</SelectItem>
+                                                <SelectItem value="none">Message Only</SelectItem>
+                                            </SelectContent>
+                                        </Select>
+                                    </div>
+                                </div>
+                            </div>
+
+                            {(spotlightMessage.trim() || spotlightPrompt.trim()) && (
+                                <div className="p-4 rounded-2xl bg-primary/5 border border-primary/20 space-y-2">
+                                    <span className="text-[10px] font-bold uppercase tracking-wider text-primary block">Reader Preview</span>
+                                    <p className="font-headline font-bold text-sm text-foreground">{spotlightTitle.trim() || 'Thanks for reading!'}</p>
+                                    {spotlightMessage.trim() && (
+                                        <p className="text-xs text-muted-foreground whitespace-pre-line leading-relaxed">{spotlightMessage}</p>
+                                    )}
+                                    {spotlightPrompt.trim() && (
+                                        <p className="text-xs font-medium text-foreground/90 italic pt-1">“{spotlightPrompt}”</p>
+                                    )}
+                                </div>
+                            )}
+
+                            <div className="flex items-center justify-between gap-2 pt-1">
+                                <span className={cn("text-xs font-medium", spotlightDirty ? "text-amber-600" : "text-muted-foreground")}>
+                                    {spotlightDirty
+                                      ? 'Unsaved changes'
+                                      : spotlightScope === 'all'
+                                        ? spotlightEnabled
+                                          ? 'Active across all chapters (unless overridden)'
+                                          : 'Apply-to-All is off — only selected chapters show'
+                                        : spotlightEnabled
+                                          ? 'Custom end-card active for this chapter'
+                                          : story.authorSpotlight?.enabled && story.authorSpotlight?.applyToAll !== false
+                                            ? 'Using Apply-to-All default on this chapter'
+                                            : 'No end-card set for this chapter'}
+                                </span>
+                                <Button
+                                    type="button"
+                                    size="sm"
+                                    onClick={() => saveAuthorSpotlight()}
+                                    disabled={saveStatus === 'Saving...' || !spotlightDirty}
+                                    className="rounded-full px-4 gap-1.5"
+                                >
+                                    {saveStatus === 'Saving...' ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
+                                    Save End-Card
+                                </Button>
+                            </div>
+                        </CardContent>
+                    </Card>
+
+                    <Card className="rounded-3xl border border-destructive/25 bg-destructive/5 shadow-sm overflow-hidden">
+                        <CardHeader className="pb-4 bg-destructive/10 border-b border-destructive/15">
+                            <CardTitle className="text-lg text-destructive flex items-center gap-2 font-headline">
+                                <ShieldAlert className="h-5 w-5" /> Danger Zone
+                            </CardTitle>
+                            <CardDescription>Permanently remove this manuscript and everything inside it.</CardDescription>
+                        </CardHeader>
+                        <CardContent className="p-5 sm:p-6">
+                            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                                 <div className="space-y-1">
-                                    <h4 className="font-bold text-foreground">Delete Manuscript</h4>
-                                    <p className="text-xs text-muted-foreground leading-relaxed">Permanently remove the story and all parts. This cannot be undone.</p>
+                                    <h4 className="font-bold text-sm text-foreground">Delete Manuscript</h4>
+                                    <p className="text-xs text-muted-foreground leading-relaxed">Erases all parts, comments, and read history. This cannot be undone.</p>
                                 </div>
                                 <AlertDialog>
                                     <AlertDialogTrigger asChild>
-                                        <Button variant="destructive" className="rounded-2xl h-11 px-6 font-bold uppercase text-[10px] tracking-widest flex-shrink-0 shadow-lg shadow-destructive/20">
-                                            <Trash2 className="h-4 w-4 mr-2" /> Delete
+                                        <Button variant="destructive" className="rounded-full h-10 px-5 font-semibold text-xs shrink-0 shadow-sm">
+                                            <Trash2 className="h-4 w-4 mr-2" /> Delete Book
                                         </Button>
                                     </AlertDialogTrigger>
-                                    <AlertDialogContent className="rounded-[2.5rem] border-none shadow-3xl">
+                                    <AlertDialogContent className="rounded-3xl">
                                         <AlertDialogHeader>
-                                            <AlertDialogTitle className="text-2xl font-headline font-bold text-destructive">Erase this manuscript?</AlertDialogTitle>
+                                            <AlertDialogTitle className="text-xl font-headline font-bold text-destructive">Erase this manuscript?</AlertDialogTitle>
                                             <AlertDialogDescription className="text-sm">
                                                 Every part, comment, and read count will be deleted. This action is permanent.
                                             </AlertDialogDescription>
                                         </AlertDialogHeader>
                                         <AlertDialogFooter>
                                             <AlertDialogCancel className="rounded-full">Cancel</AlertDialogCancel>
-                                            <AlertDialogAction 
+                                            <AlertDialogAction
                                                 onClick={handleDeleteStory}
-                                                className="bg-destructive hover:bg-destructive/90 rounded-full px-8 font-bold"
+                                                className="bg-destructive hover:bg-destructive/90 rounded-full px-6 font-bold"
                                             >
                                                 Confirm Deletion
                                             </AlertDialogAction>
@@ -908,85 +1711,99 @@ function StoryDetailsInner() {
                             </div>
                         </CardContent>
                     </Card>
-
-                    <Card className="rounded-3xl border-none shadow-xl">
-                        <CardHeader>
-                            <CardTitle className="text-lg flex items-center gap-2"><AlertCircle className="h-5 w-5 text-primary" /> Disclaimer</CardTitle>
-                            <CardDescription>Warnings or notes shown before entry.</CardDescription>
-                        </CardHeader>
-                        <CardContent>
-                            <Textarea 
-                                value={disclaimer}
-                                onChange={e => setDisclaimer(e.target.value)}
-                                onBlur={() => handleUpdateField('disclaimer', disclaimer)}
-                                placeholder="E.g. Warning: Contains specific themes..."
-                                className="rounded-2xl bg-muted/20 border-none shadow-inner resize-none text-sm h-32"
-                            />
-                        </CardContent>
-                    </Card>
                   </div>
               </div>
           </TabsContent>
 
           <TabsContent value="team" className="animate-in fade-in duration-500">
               <div className="max-w-2xl mx-auto space-y-6">
-                <Card className="rounded-3xl border-none shadow-xl overflow-hidden">
-                    <CardHeader className="bg-muted/30 border-b">
-                        <CardTitle className="flex items-center gap-2"><UserPlus className="h-5 w-5" /> Teammates</CardTitle>
-                        <CardDescription>Add fellow writers to help manage and edit this manuscript.</CardDescription>
+                <Card className="rounded-3xl border border-border/70 bg-card shadow-sm overflow-hidden">
+                    <CardHeader className="pb-4 bg-muted/20 border-b border-border/50">
+                        <CardTitle className="font-headline text-xl flex items-center gap-2"><Users className="h-5 w-5 text-primary" /> Writing Team</CardTitle>
+                        <CardDescription>Invite co-authors to help write, edit parts, and update manuscript details.</CardDescription>
                     </CardHeader>
-                    <CardContent className="p-6 space-y-6">
+                    <CardContent className="p-5 sm:p-6 space-y-6">
                         {isOwner && (
-                            <div className="flex gap-2">
-                                <div className="relative flex-1">
-                                    <AtSign className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-                                    <Input 
-                                        placeholder="Teammate handle..." 
-                                        value={collaboratorUsername} 
-                                        onChange={e => setCollaboratorUsername(e.target.value)} 
-                                        className="pl-10 h-12 rounded-xl bg-muted/20 border-none"
-                                    />
+                            <div className="space-y-2">
+                                <Label className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">Invite by Username</Label>
+                                <div className="flex gap-2">
+                                    <div className="relative flex-1">
+                                        <AtSign className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+                                        <Input
+                                            placeholder="Enter teammate username..."
+                                            value={collaboratorUsername}
+                                            onChange={e => setCollaboratorUsername(e.target.value)}
+                                            onKeyDown={e => {
+                                              if (e.key === 'Enter' && collaboratorUsername.trim() && !isProcessingCollaboration) {
+                                                e.preventDefault();
+                                                handleAddCollaborator();
+                                              }
+                                            }}
+                                            className="pl-10 h-11 rounded-xl bg-muted/30 border border-border/70"
+                                        />
+                                    </div>
+                                    <Button onClick={handleAddCollaborator} disabled={isProcessingCollaboration || !collaboratorUsername.trim()} className="rounded-xl h-11 px-5 gap-1.5 font-semibold">
+                                        {isProcessingCollaboration ? <Loader2 className="h-4 w-4 animate-spin" /> : <><UserPlus className="h-4 w-4" /> Invite</>}
+                                    </Button>
                                 </div>
-                                <Button onClick={handleAddCollaborator} disabled={isProcessingCollaboration || !collaboratorUsername.trim()} className="rounded-xl h-12 px-6">
-                                    {isProcessingCollaboration ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Invite'}
-                                </Button>
                             </div>
                         )}
+
                         <div className="space-y-3">
-                             <Label className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground ml-1">Active Team</Label>
-                             <div className="grid gap-2">
+                             <Label className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">Members ({(story.collaborators?.length || 0) + 1})</Label>
+                             <div className="grid gap-2.5">
+                                {story.author && (
+                                    <div className="flex items-center justify-between p-3.5 bg-primary/5 rounded-2xl border border-primary/20">
+                                        <div className="flex items-center gap-3 min-w-0">
+                                            <Avatar className="h-10 w-10 border border-primary/30 shadow-sm">
+                                                <AvatarImage src={story.author.avatarUrl} />
+                                                <AvatarFallback>{(story.author.username || 'A').substring(0,1).toUpperCase()}</AvatarFallback>
+                                            </Avatar>
+                                            <div className="min-w-0">
+                                                <p className="font-bold text-sm truncate">@{story.author.username}</p>
+                                                <p className="text-xs text-muted-foreground truncate">{story.author.displayName || story.author.username}</p>
+                                            </div>
+                                        </div>
+                                        <Badge className="rounded-full bg-primary/15 text-primary border border-primary/25 font-semibold text-[11px]">Owner</Badge>
+                                    </div>
+                                )}
+
                                 {story.collaborators && story.collaborators.length > 0 ? story.collaborators.map(collab => (
-                                    <div key={collab.id} className="flex items-center justify-between p-3 bg-muted/10 rounded-2xl border border-transparent hover:border-primary/20 transition-all">
-                                        <div className="flex items-center gap-3">
-                                            <Avatar className="h-10 w-10 border shadow-sm">
+                                    <div key={collab.id} className="flex items-center justify-between p-3.5 bg-muted/25 rounded-2xl border border-border/60 hover:border-primary/30 transition-all">
+                                        <div className="flex items-center gap-3 min-w-0">
+                                            <Avatar className="h-10 w-10 border border-border shadow-sm">
                                                 <AvatarImage src={collab.avatarUrl} />
                                                 <AvatarFallback>{collab.username?.substring(0,1).toUpperCase()}</AvatarFallback>
                                             </Avatar>
-                                            <div>
-                                                <p className="font-bold text-sm">@{collab.username}</p>
-                                                <p className="text-[10px] text-muted-foreground uppercase tracking-tighter">{collab.displayName}</p>
+                                            <div className="min-w-0">
+                                                <p className="font-bold text-sm truncate">@{collab.username}</p>
+                                                <p className="text-xs text-muted-foreground truncate">{collab.displayName || collab.username}</p>
                                             </div>
                                         </div>
-                                        {isOwner && (
-                                            <Button 
-                                                variant="ghost" 
-                                                size="icon" 
-                                                className="h-8 w-8 text-destructive hover:bg-destructive/10 rounded-full"
-                                                onClick={() => {
-                                                    updateDoc(doc(db, 'stories', story.id), {
-                                                        collaborators: arrayRemove(collab),
-                                                        collaboratorIds: arrayRemove(collab.id)
-                                                    });
-                                                }}
-                                            >
-                                                <X className="h-4 w-4" />
-                                            </Button>
-                                        )}
+                                        <div className="flex items-center gap-2 shrink-0">
+                                            <Badge variant="outline" className="rounded-full text-[11px] font-semibold">Editor</Badge>
+                                            {isOwner && (
+                                                <Button
+                                                    variant="ghost"
+                                                    size="icon"
+                                                    className="h-8 w-8 text-muted-foreground hover:text-destructive hover:bg-destructive/10 rounded-full"
+                                                    aria-label={`Remove @${collab.username}`}
+                                                    onClick={() => {
+                                                        if (!db) return;
+                                                        updateDoc(doc(db, 'stories', story.id), {
+                                                            collaborators: arrayRemove(collab),
+                                                            collaboratorIds: arrayRemove(collab.id)
+                                                        });
+                                                    }}
+                                                >
+                                                    <X className="h-4 w-4" />
+                                                </Button>
+                                            )}
+                                        </div>
                                     </div>
                                 )) : (
-                                    <div className="text-center py-10 bg-muted/5 rounded-2xl border-2 border-dashed">
-                                        <Users className="h-8 w-8 mx-auto mb-2 opacity-10" />
-                                        <p className="text-xs text-muted-foreground italic">Writing solo</p>
+                                    <div className="text-center py-8 bg-muted/15 rounded-2xl border border-dashed border-border/70">
+                                        <p className="text-xs text-muted-foreground">No co-authors added yet — you are writing solo.</p>
                                     </div>
                                 )}
                              </div>

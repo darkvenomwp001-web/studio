@@ -30,7 +30,7 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription, CardFooter }
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
-import { db } from '@/lib/firebase';
+import { auth, db } from '@/lib/firebase';
 import { uploadToCloudinary as uploadCloudinaryAsset } from '@/lib/cloudinary';
 import { 
     collection, 
@@ -90,12 +90,22 @@ export default function CarouselAdminPage() {
             router.push('/');
             return;
         }
+        if (!db || !auth?.currentUser) {
+            setIsLoading(false);
+            return;
+        }
 
         const q = query(collection(db, 'featuredCarousel'), orderBy('order', 'asc'));
-        const unsub = onSnapshot(q, (snap) => {
-            setSlides(snap.docs.map(doc => ({ id: doc.id, ...doc.data() } as CarouselSlide)));
-            setIsLoading(false);
-        });
+        const unsub = onSnapshot(
+            q,
+            (snap) => {
+                setSlides(snap.docs.map(doc => ({ id: doc.id, ...doc.data() } as CarouselSlide)));
+                setIsLoading(false);
+            },
+            () => {
+                setIsLoading(false);
+            }
+        );
 
         return () => unsub();
     }, [user, authLoading, router]);

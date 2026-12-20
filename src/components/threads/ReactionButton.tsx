@@ -15,7 +15,7 @@ import {
   serverTimestamp,
   increment,
 } from 'firebase/firestore';
-import { db } from '@/lib/firebase';
+import { auth, db } from '@/lib/firebase';
 import {
   Dialog,
   DialogContent,
@@ -135,6 +135,7 @@ interface ReactionButtonProps {
   parentCollection?: 'feedPosts' | 'broadcasts' | 'annotations';
   initialReactionsCount: number;
   reactionCounts?: Record<string, number>;
+  compact?: boolean;
 }
 
 export default function ReactionButton({
@@ -143,6 +144,7 @@ export default function ReactionButton({
   parentCollection = 'feedPosts',
   initialReactionsCount,
   reactionCounts = {},
+  compact = false,
 }: ReactionButtonProps) {
   const { user, addNotification } = useAuth();
   const { toast } = useToast();
@@ -156,23 +158,31 @@ export default function ReactionButton({
   const openedViaLongPressRef = useRef(false);
 
   useEffect(() => {
-    if (!user || !postId || !db) return;
+    if (!user || !postId || !db || !auth?.currentUser) return;
     const reactionRef = doc(db, parentCollection, postId, 'reactions', user.id);
-    return onSnapshot(reactionRef, (docSnap) => {
-      setUserReaction(docSnap.exists() ? (docSnap.data().type as ReactionType) : null);
-    });
+    return onSnapshot(
+      reactionRef,
+      (docSnap) => {
+        setUserReaction(docSnap.exists() ? (docSnap.data().type as ReactionType) : null);
+      },
+      () => {}
+    );
   }, [postId, user, parentCollection]);
 
   useEffect(() => {
     if (!postId || !db) return;
     const postRef = doc(db, parentCollection, postId);
-    return onSnapshot(postRef, (snap) => {
-      if (snap.exists()) {
-        const data = snap.data();
-        setLiveReactionsCount(data.reactionsCount || 0);
-        setLiveReactionCounts(data.reactionCounts || {});
-      }
-    });
+    return onSnapshot(
+      postRef,
+      (snap) => {
+        if (snap.exists()) {
+          const data = snap.data();
+          setLiveReactionsCount(data.reactionsCount || 0);
+          setLiveReactionCounts(data.reactionCounts || {});
+        }
+      },
+      () => {}
+    );
   }, [postId, parentCollection]);
 
   const handleReaction = async (type: ReactionType) => {
@@ -302,7 +312,9 @@ export default function ReactionButton({
             variant="ghost"
             size="sm"
             className={cn(
-              'min-h-[44px] px-3 gap-2 rounded-xl transition-all text-xs font-semibold',
+              compact
+                ? 'h-8 px-2 gap-1 rounded-md transition-colors text-xs font-medium'
+                : 'min-h-[44px] px-3 gap-2 rounded-xl transition-all text-xs font-semibold',
               currentOption
                 ? 'bg-primary/10 text-primary'
                 : 'text-muted-foreground hover:text-primary hover:bg-primary/5'
@@ -334,7 +346,12 @@ export default function ReactionButton({
           side="top"
           align="start"
           sideOffset={8}
-          className="w-fit p-1.5 rounded-full bg-background/95 backdrop-blur-2xl border border-border/60 shadow-2xl"
+          className={cn(
+            'w-fit p-1.5 border shadow-lg',
+            compact
+              ? 'rounded-lg bg-popover border-border'
+              : 'rounded-full bg-background/95 backdrop-blur-2xl border-border/60 shadow-2xl'
+          )}
         >
           <div className="flex items-center gap-1">
             {REACTION_OPTIONS.map((option) => (
@@ -362,7 +379,12 @@ export default function ReactionButton({
               type="button"
               variant="ghost"
               size="sm"
-              className="min-h-[44px] px-2.5 gap-1.5 rounded-xl font-semibold text-xs text-muted-foreground hover:text-foreground tabular-nums"
+              className={cn(
+                'font-semibold text-xs text-muted-foreground hover:text-foreground tabular-nums',
+                compact
+                  ? 'h-8 px-1.5 gap-1 rounded-md'
+                  : 'min-h-[44px] px-2.5 gap-1.5 rounded-xl'
+              )}
             >
               <span className="flex -space-x-1">
                 {summaryIcons.map((o) => (

@@ -42,7 +42,7 @@ export async function notifyFollowersOnPublish({
     const followersQuery = query(
       collection(db, 'users'),
       where('followingIds', 'array-contains', author.id),
-      limit(400)
+      limit(200)
     );
     const snapshot = await getDocs(followersQuery);
     if (snapshot.empty) return 0;
@@ -150,7 +150,8 @@ export async function notifyMentionedUsers({
   try {
     const usersQuery = query(
       collection(db, 'users'),
-      where('username', 'in', matches)
+      where('username', 'in', matches),
+      limit(10)
     );
     const snap = await getDocs(usersQuery);
     if (snap.empty) return;

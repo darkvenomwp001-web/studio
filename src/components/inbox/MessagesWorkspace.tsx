@@ -91,7 +91,7 @@ import type {
   User as AppUserType,
   UserSummary,
 } from '@/types';
-import { db, rtdb } from '@/lib/firebase';
+import { auth, db, rtdb } from '@/lib/firebase';
 import { onDisconnect, onValue, ref, remove, set } from 'firebase/database';
 import {
   addDoc,
@@ -326,28 +326,33 @@ export default function MessagesWorkspace() {
 
   // Status Updates listener
   useEffect(() => {
-    if (!currentUser || !db) return;
+    if (!currentUser || !db || !auth?.currentUser) return;
     const now = Timestamp.now();
     const q = query(
       collection(db, 'statusUpdates'),
       where('status', '==', 'published'),
       where('expiresAt', '>', now),
-      where('isHidden', '==', false)
+      where('isHidden', '==', false),
+      limit(100)
     );
-    return onSnapshot(q, (snap) => {
-      const smap = new Map<string, StatusUpdate[]>();
-      snap.docs.forEach((d) => {
-        const data = { id: d.id, ...d.data() } as StatusUpdate;
-        if (!smap.has(data.authorId)) smap.set(data.authorId, []);
-        smap.get(data.authorId)!.push(data);
-      });
-      setStatusMap(smap);
-    });
+    return onSnapshot(
+      q,
+      (snap) => {
+        const smap = new Map<string, StatusUpdate[]>();
+        snap.docs.forEach((d) => {
+          const data = { id: d.id, ...d.data() } as StatusUpdate;
+          if (!smap.has(data.authorId)) smap.set(data.authorId, []);
+          smap.get(data.authorId)!.push(data);
+        });
+        setStatusMap(smap);
+      },
+      () => {}
+    );
   }, [currentUser]);
 
   // Conversations listener
   useEffect(() => {
-    if (!currentUser?.id || !db) {
+    if (!currentUser?.id || !db || !auth?.currentUser) {
       setIsLoadingConversations(false);
       return;
     }
@@ -370,17 +375,21 @@ export default function MessagesWorkspace() {
 
   // Fetch other participant live privacy & block preferences when switching active conversation
   useEffect(() => {
-    if (!activeConversation || !currentUser || !db) {
+    if (!activeConversation || !currentUser || !db || !auth?.currentUser) {
       setOtherUserPrefs(null);
       return;
     }
     const otherId = activeConversation.participantIds.find((id) => id !== currentUser.id);
     if (!otherId) return;
-    const unsub = onSnapshot(doc(db, 'users', otherId), (snap) => {
-      if (snap.exists()) {
-        setOtherUserPrefs({ ...(snap.data() as Omit<AppUserType, 'id'>), id: snap.id });
-      }
-    });
+    const unsub = onSnapshot(
+      doc(db, 'users', otherId),
+      (snap) => {
+        if (snap.exists()) {
+          setOtherUserPrefs({ ...(snap.data() as Omit<AppUserType, 'id'>), id: snap.id });
+        }
+      },
+      () => {}
+    );
     return () => unsub();
   }, [activeConversation?.id, currentUser?.id]);
 

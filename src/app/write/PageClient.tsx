@@ -11,8 +11,10 @@ import {
   Sparkles,
   TrendingUp,
   Clock,
-  Star
+  Star,
+  Lock
 } from 'lucide-react';
+import { canWriteStories, getAccountRoleLabel } from '@/lib/ownership';
 import { useState, useEffect, useMemo, Suspense } from 'react';
 import type { Story } from '@/types';
 import { useAuth } from '@/hooks/useAuth';
@@ -159,6 +161,31 @@ function DashboardContent() {
         </div>
         <h1 className="text-3xl font-headline font-bold text-foreground">My Stories</h1>
         <p className="text-muted-foreground max-w-xs mx-auto">Please <Link href="/auth/signin" className="text-primary font-bold hover:underline">sign in</Link> to begin your creative journey.</p>
+      </div>
+    );
+  }
+
+  if (!canWriteStories(user)) {
+    return (
+      <div className="max-w-lg mx-auto py-20 px-4 text-center space-y-6 animate-in fade-in duration-500">
+        <div className="bg-primary/10 w-20 h-20 rounded-2xl flex items-center justify-center mx-auto text-primary">
+          <Lock className="h-9 w-9" />
+        </div>
+        <div className="space-y-2">
+          <p className="text-xs font-semibold text-primary">Account Tier: {getAccountRoleLabel(user)}</p>
+          <h1 className="text-2xl sm:text-3xl font-headline font-bold text-foreground">Writer Approval Required</h1>
+          <p className="text-sm text-muted-foreground leading-relaxed">
+            Your account is currently registered as a Reader. Submit the Writer Application on your profile to unlock story creation and publishing once approved by the owner.
+          </p>
+        </div>
+        <div className="flex flex-wrap justify-center gap-3">
+          <Link href={`/profile/${user.id}?tab=works`}>
+            <Button className="min-h-[44px] rounded-xl px-6 font-semibold">Apply for Writer Access</Button>
+          </Link>
+          <Link href="/">
+            <Button variant="outline" className="min-h-[44px] rounded-xl px-6 font-semibold">Explore Stories</Button>
+          </Link>
+        </div>
       </div>
     );
   }

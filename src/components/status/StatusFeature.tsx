@@ -4,13 +4,14 @@ import { useState, useEffect, useMemo } from 'react';
 import { useAuth } from '@/hooks/useAuth';
 import { useDynamicIsland } from '@/context/DynamicIslandContext';
 import type { User, StatusUpdate, Song, SongMeta } from '@/types';
-import { db } from '@/lib/firebase';
+import { auth, db } from '@/lib/firebase';
 import {
   collection,
   query,
   where,
   onSnapshot,
   orderBy,
+  limit,
   Timestamp,
   addDoc,
   updateDoc,
@@ -649,7 +650,10 @@ export function ProfileNoteBubble({
     // Query only on single-field authorId so no composite Firestore index is required.
     const q = query(
       collection(activeDb, 'statusUpdates'),
-      where('authorId', '==', profileUserId)
+      where('authorId', '==', profileUserId),
+      where('status', '==', 'published'),
+      where('isHidden', '==', false),
+      limit(20)
     );
 
     const toMillis = (ts: any): number => {
@@ -785,7 +789,7 @@ function StatusBubble({
 }
 
 export default function StatusFeature() {
-  const { user } = useAuth();
+  const { user, loading: authLoading } = useAuth();
   const [allItems, setAllItems] = useState<StatusUpdate[]>([]);
   const [isLoading, setIsLoading] = useState(true);
 
@@ -800,8 +804,8 @@ export default function StatusFeature() {
 
   useEffect(() => {
     const activeDb = db;
-    if (!user || user.isAnonymous || !activeDb) {
-      setIsLoading(false);
+    if (authLoading || !user || user.isAnonymous || !activeDb || !auth?.currentUser) {
+      if (!authLoading) setIsLoading(false);
       return;
     }
 
@@ -838,7 +842,8 @@ export default function StatusFeature() {
       where('status', '==', 'published'),
       where('isHidden', '==', false),
       where('expiresAt', '>', now),
-      orderBy('expiresAt', 'desc')
+      orderBy('expiresAt', 'desc'),
+      limit(80)
     );
 
     const unsubPublished = onSnapshot(
@@ -850,7 +855,12 @@ export default function StatusFeature() {
         console.warn('Primary statusUpdates query failed, falling back:', err?.code || err?.message);
         if (!unsubFallback) {
           unsubFallback = onSnapshot(
-            query(collection(activeDb, 'statusUpdates')),
+            query(
+              collection(activeDb, 'statusUpdates'),
+              where('status', '==', 'published'),
+              where('isHidden', '==', false),
+              limit(80)
+            ),
             (fallbackSnap) => handleDocs(fallbackSnap.docs),
             () => setIsLoading(false)
           );
@@ -864,7 +874,7 @@ export default function StatusFeature() {
       unsubPublished();
       if (unsubFallback) unsubFallback();
     };
-  }, [user]);
+  }, [user, authLoading]);
 
   const { groupedStatuses, notesByUser, bubbleOrder, ownNote } = useMemo(() => {
     const groups = new Map<string, { user: User; statuses: StatusUpdate[] }>();

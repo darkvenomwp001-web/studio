@@ -1,28 +1,41 @@
 'use client';
 
 import { useAuth } from "@/hooks/useAuth";
-import type { Poll } from "@/types";
-import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "../ui/card";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "../ui/card";
 import { Button } from "../ui/button";
 import { Progress } from "../ui/progress";
-import { voteOnPoll } from "@/app/actions/userActions";
+import { db } from "@/lib/firebase";
+import { doc, runTransaction, type Timestamp } from "firebase/firestore";
 import { useToast } from "@/hooks/use-toast";
 import { useTransition } from "react";
 import { Loader2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { formatDistanceToNow } from 'date-fns';
 
+interface PollOption {
+    id: string;
+    text: string;
+    votes: string[];
+}
 
-export default function PollCard({ poll }: { poll: Poll }) {
+interface PollData {
+    id: string;
+    question: string;
+    options: PollOption[];
+    createdAt?: Timestamp | null;
+}
+
+export default function PollCard({ poll }: { poll: PollData }) {
     const { user } = useAuth();
     const { toast } = useToast();
     const [isVoting, startVotingTransition] = useTransition();
 
-    const userVote = user ? poll.options.find(opt => opt.votes.includes(user.id)) : null;
+    const userVote = user ? poll.options.find((opt) => opt.votes.includes(user.id)) : null;
     const totalVotes = poll.options.reduce((acc, opt) => acc + opt.votes.length, 0);
 
     const handleVote = (optionId: string) => {
-        if (!user) {
+        const activeDb = db;
+        if (!user || !activeDb) {
             toast({ title: 'Please sign in to vote.', variant: 'destructive' });
             return;
         }
@@ -31,9 +44,29 @@ export default function PollCard({ poll }: { poll: Poll }) {
             return;
         }
         startVotingTransition(async () => {
-            const result = await voteOnPoll(poll.id, optionId, user.id);
-            if (!result.success) {
-                toast({ title: 'Error', description: result.error, variant: 'destructive' });
+            try {
+                const pollRef = doc(activeDb, 'polls', poll.id);
+                await runTransaction(activeDb, async (tx) => {
+                    const snap = await tx.get(pollRef);
+                    if (!snap.exists()) throw new Error('Poll not found.');
+                    const data = snap.data();
+                    const options = Array.isArray(data?.options) ? (data.options as PollOption[]) : [];
+                    if (options.some((opt) => Array.isArray(opt.votes) && opt.votes.includes(user.id))) {
+                        throw new Error("You've already voted in this poll.");
+                    }
+                    const updatedOptions = options.map((opt) =>
+                        opt.id === optionId
+                            ? { ...opt, votes: [...(opt.votes || []), user.id] }
+                            : opt
+                    );
+                    tx.update(pollRef, { options: updatedOptions });
+                });
+            } catch (error) {
+                toast({
+                    title: 'Error',
+                    description: error instanceof Error ? error.message : 'Vote failed.',
+                    variant: 'destructive',
+                });
             }
         });
     };
@@ -47,7 +80,7 @@ export default function PollCard({ poll }: { poll: Poll }) {
                 </CardDescription>
             </CardHeader>
             <CardContent className="space-y-3">
-                {poll.options.map(option => {
+                {poll.options.map((option) => {
                     const percentage = totalVotes > 0 ? (option.votes.length / totalVotes) * 100 : 0;
                     const isUserChoice = userVote?.id === option.id;
                     return (

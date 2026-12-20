@@ -14,8 +14,12 @@ async function resolveSpotifyOEmbed(spotifyUrl: string): Promise<{
   cover?: string;
 } | null> {
   try {
+    const parsed = new URL(spotifyUrl);
+    if (parsed.protocol !== 'https:' || parsed.hostname !== 'open.spotify.com') {
+      return null;
+    }
     const res = await fetch(
-      `https://open.spotify.com/oembed?url=${encodeURIComponent(spotifyUrl)}`,
+      `https://open.spotify.com/oembed?url=${encodeURIComponent(parsed.toString())}`,
       {
         headers: { Accept: 'application/json' },
         signal: AbortSignal.timeout(5000),
@@ -45,11 +49,11 @@ export async function GET(request: NextRequest) {
   const mode = request.nextUrl.searchParams.get('mode');
 
   if (mode === 'lyrics') {
-    let title = request.nextUrl.searchParams.get('title')?.trim() || '';
-    let artist = request.nextUrl.searchParams.get('artist')?.trim() || '';
-    const trackUrl = request.nextUrl.searchParams.get('url')?.trim() || '';
+    let title = (request.nextUrl.searchParams.get('title')?.trim() || '').slice(0, 140);
+    let artist = (request.nextUrl.searchParams.get('artist')?.trim() || '').slice(0, 140);
+    const trackUrl = (request.nextUrl.searchParams.get('url')?.trim() || '').slice(0, 300);
     const rawDur = Number(request.nextUrl.searchParams.get('duration'));
-    let durationSec = Number.isFinite(rawDur) && rawDur > 0 ? Math.round(rawDur) : undefined;
+    let durationSec = Number.isFinite(rawDur) && rawDur > 0 && rawDur <= 3600 ? Math.round(rawDur) : undefined;
 
     if (!title && !trackUrl) {
       return NextResponse.json(
@@ -61,7 +65,7 @@ export async function GET(request: NextRequest) {
     let resolvedTrack: ResolvedTrackFallback | null = null;
 
     try {
-      if (trackUrl && trackUrl.includes('spotify.com')) {
+      if (trackUrl) {
         const oembed = await resolveSpotifyOEmbed(trackUrl);
         if (oembed) {
           if (!title && oembed.title) title = oembed.title;
@@ -138,7 +142,7 @@ export async function GET(request: NextRequest) {
     }
   }
 
-  const query = request.nextUrl.searchParams.get('q') || '';
+  const query = (request.nextUrl.searchParams.get('q') || '').slice(0, 140);
   if (!query.trim()) {
     return NextResponse.json({ songs: [] }, { status: 200 });
   }

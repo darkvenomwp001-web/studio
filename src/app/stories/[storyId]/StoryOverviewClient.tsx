@@ -220,6 +220,14 @@ export default function StoryOverviewClient({ storyId }: { storyId: string }) {
                   "px-3 py-1 rounded-full text-[10px] font-bold uppercase tracking-widest",
                   story.status === 'Completed' ? "bg-green-500/10 text-green-500 border-green-500/20" : "bg-blue-500/10 text-blue-500 border-blue-500/20"
               )}>{story.status || 'Ongoing'}</Badge>
+              <Badge variant="outline" className="px-3 py-1 rounded-full text-[10px] font-bold uppercase tracking-widest bg-muted/40 text-muted-foreground border-border/60">
+                  {story.copyrightType === 'creative-commons' ? 'Creative Commons' : story.copyrightType === 'public-archive' ? 'Open Archive' : 'All Rights Reserved'}
+              </Badge>
+              {story.protectCopying && (
+                <Badge variant="outline" className="px-3 py-1 rounded-full text-[10px] font-bold uppercase tracking-widest bg-emerald-500/10 text-emerald-600 border-emerald-500/20 gap-1">
+                  <Lock className="h-3 w-3" /> Protected
+                </Badge>
+              )}
           </div>
 
           <div className="flex items-center justify-center sm:justify-start gap-2.5 sm:gap-3 w-full sm:w-auto flex-wrap">

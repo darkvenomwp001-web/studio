@@ -45,7 +45,7 @@ import Link from 'next/link';
 import type { Story, User as AppUser, Announcement, ThreadPost, UserSummary } from '@/types';
 import { cn } from '@/lib/utils';
 import { useToast } from '@/hooks/use-toast';
-import { db } from '@/lib/firebase';
+import { auth, db } from '@/lib/firebase';
 import { uploadToCloudinary as uploadCloudinaryAsset } from '@/lib/cloudinary';
 import {
   doc,
@@ -84,6 +84,7 @@ import { errorEmitter } from '@/firebase/error-emitter';
 import { FirestorePermissionError, type SecurityRuleContext } from '@/firebase/errors';
 import BottomNavigationBar from '@/components/layout/BottomNavigationBar';
 import { ProfileNoteBubble } from '@/components/status/StatusFeature';
+import WriterRequestSection from '@/components/profile/WriterRequestSection';
 import { isAppOwner as checkAppOwner, isOwnerHandleOrId } from '@/lib/ownership';
 
 function ShareToMootsDialog({ post, currentUser }: { post: ThreadPost, currentUser: AppUser | null }) {
@@ -98,7 +99,7 @@ function ShareToMootsDialog({ post, currentUser }: { post: ThreadPost, currentUs
             try {
                 // Fetch mutual followers (moots)
                 const followingBatch = currentUser.followingIds!.slice(0, 20);
-                const q = query(collection(db, 'users'), where('__name__', 'in', followingBatch));
+                const q = query(collection(db, 'users'), where('__name__', 'in', followingBatch), limit(20));
                 const snap = await getDocs(q);
                 const mootsData: UserSummary[] = [];
                 snap.docs.forEach(d => {
@@ -182,11 +183,15 @@ function VisualGalleryPost({ post, isOwnProfile }: { post: ThreadPost, isOwnProf
     }, [api]);
 
     useEffect(() => {
-        if (!user || !post.id) return;
+        if (!user || !post.id || !auth?.currentUser) return;
         const reactionRef = doc(db, 'feedPosts', post.id, 'reactions', user.id);
-        const unsub = onSnapshot(reactionRef, (docSnap) => {
-            setIsLiked(docSnap.exists());
-        });
+        const unsub = onSnapshot(
+            reactionRef,
+            (docSnap) => {
+                setIsLiked(docSnap.exists());
+            },
+            () => {}
+        );
         return () => unsub();
     }, [user, post.id]);
 
@@ -430,12 +435,19 @@ function PhotoGallery({ profileUser, isOwnProfile }: { profileUser: AppUser, isO
             collection(db, 'feedPosts'),
             where('author.id', '==', profileUser.id),
             where('type', 'in', ['studio_journal', 'identity_visual']),
-            orderBy('timestamp', 'desc')
+            orderBy('timestamp', 'desc'),
+            limit(50)
         );
-        const unsubscribe = onSnapshot(q, (snapshot) => {
-            setPosts(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as ThreadPost)));
-            setIsLoading(false);
-        });
+        const unsubscribe = onSnapshot(
+            q,
+            (snapshot) => {
+                setPosts(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as ThreadPost)));
+                setIsLoading(false);
+            },
+            () => {
+                setIsLoading(false);
+            }
+        );
         return () => unsubscribe();
     }, [profileUser.id]);
 
@@ -624,7 +636,7 @@ function UpdatesTab({ profileUser, isOwnProfile }: { profileUser: AppUser, isOwn
             setNewAnnouncement('');
             toast({ title: 'Posted!' });
             
-            const followersQuery = query(collection(db, 'users'), where('followingIds', 'array-contains', user.id));
+            const followersQuery = query(collection(db, 'users'), where('followingIds', 'array-contains', user.id), limit(200));
             const followersSnapshot = await getDocs(followersQuery);
             followersSnapshot.forEach(followerDoc => {
                 addNotification({
@@ -888,24 +900,38 @@ export default function ProfilePageClient({ userId }: { userId: string }) {
 
     setIsLoadingData(true);
     const userDocRef = doc(db, 'users', userId);
-    const unsubscribeUser = onSnapshot(userDocRef, (docSnap) => {
-      if (docSnap.exists()) {
-        const u = { id: docSnap.id, ...docSnap.data() } as AppUser;
-        setProfileUser(u);
-        setBioInput(u.authorBio || '');
-      } else {
-        setProfileUser(null);
+    const unsubscribeUser = onSnapshot(
+      userDocRef,
+      (docSnap) => {
+        if (docSnap.exists()) {
+          const u = { id: docSnap.id, ...docSnap.data() } as AppUser;
+          setProfileUser(u);
+          setBioInput(u.authorBio || '');
+        } else {
+          setProfileUser(null);
+        }
+        setIsLoadingData(false);
+      },
+      () => {
+        setIsLoadingData(false);
       }
-      setIsLoadingData(false);
-    });
+    );
 
-    const followersQuery = query(collection(db, 'users'), where('followingIds', 'array-contains', userId));
-    const unsubscribeFollowersCount = onSnapshot(followersQuery, (snapshot) => {
-      setLiveFollowersCount(snapshot.size);
-    });
+    const followersQuery = query(collection(db, 'users'), where('followingIds', 'array-contains', userId), limit(200));
+    const unsubscribeFollowersCount = onSnapshot(
+      followersQuery,
+      (snapshot) => {
+        setLiveFollowersCount(snapshot.size);
+      },
+      () => {}
+    );
 
-    const annoQuery = query(collection(db, 'announcements'), where('author.id', '==', userId));
-    const unsubAnnoCount = onSnapshot(annoQuery, (snap) => setAnnouncementCount(snap.size));
+    const annoQuery = query(collection(db, 'announcements'), where('author.id', '==', userId), limit(50));
+    const unsubAnnoCount = onSnapshot(
+      annoQuery,
+      (snap) => setAnnouncementCount(snap.size),
+      () => {}
+    );
 
     return () => {
       unsubscribeUser();
@@ -917,20 +943,30 @@ export default function ProfilePageClient({ userId }: { userId: string }) {
   useEffect(() => {
     if (!profileUser) return;
 
-    const storiesQuery = isOwnProfile 
-        ? query(collection(db, 'stories'), where('author.id', '==', profileUser.id), orderBy('lastUpdated', 'desc'))
-        : query(collection(db, 'stories'), where('author.id', '==', profileUser.id), where('visibility', '==', 'Public'), orderBy('lastUpdated', 'desc'));
+    const canReadPrivateStories = Boolean(
+      !authLoading && isOwnProfile && auth?.currentUser && auth.currentUser.uid === profileUser.id
+    );
+
+    const storiesQuery = canReadPrivateStories
+        ? query(collection(db, 'stories'), where('author.id', '==', profileUser.id), orderBy('lastUpdated', 'desc'), limit(50))
+        : query(collection(db, 'stories'), where('author.id', '==', profileUser.id), where('visibility', '==', 'Public'), orderBy('lastUpdated', 'desc'), limit(50));
     
-    const unsubStories = onSnapshot(storiesQuery, (snapshot) => {
+    const unsubStories = onSnapshot(
+      storiesQuery,
+      (snapshot) => {
         const userWrittenStories = snapshot.docs.map(storyDoc => ({ id: storyDoc.id, ...storyDoc.data() } as Story));
         setPublishedWorks(userWrittenStories.filter(s => s.status !== 'Draft' && s.visibility === 'Public'));
-        if (isOwnProfile) {
+        if (canReadPrivateStories) {
             setPrivateWorks(userWrittenStories.filter(s => s.status === 'Draft' || s.visibility !== 'Public'));
+        } else {
+            setPrivateWorks([]);
         }
-    });
+      },
+      () => {}
+    );
 
     return () => unsubStories();
-  }, [profileUser, isOwnProfile]);
+  }, [profileUser, isOwnProfile, authLoading]);
 
   const handleSaveBio = async () => {
     if (!currentUser) return;
@@ -1092,7 +1128,7 @@ export default function ProfilePageClient({ userId }: { userId: string }) {
                 </p>
             </div>
         ) : (
-            <Tabs defaultValue="works" className="w-full">
+            <Tabs defaultValue={searchParams.get('tab') === 'announcements' ? 'announcements' : searchParams.get('tab') === 'feed' ? 'feed' : 'works'} className="w-full">
               <TabsList className="bg-transparent border-b rounded-none w-full justify-start h-auto p-0 gap-6 md:gap-10 overflow-x-auto no-scrollbar">
                 <TabsTrigger value="works" className="rounded-none border-b-2 border-transparent data-[state=active]:border-primary bg-transparent font-bold pb-4 px-0 transition-all text-xs md:text-sm uppercase tracking-widest">Stories</TabsTrigger>
                 <TabsTrigger value="feed" className="rounded-none border-b-2 border-transparent data-[state=active]:border-primary bg-transparent font-bold pb-4 px-0 transition-all text-xs md:text-sm uppercase tracking-widest">Social</TabsTrigger>
@@ -1102,6 +1138,9 @@ export default function ProfilePageClient({ userId }: { userId: string }) {
               </TabsList>
               
               <TabsContent value="works" className="mt-8 space-y-12">
+                {isOwnProfile && (
+                  <WriterRequestSection profileUser={profileUser} isOwnProfile={isOwnProfile} />
+                )}
                 {publishedWorks.length > 0 && (
                   <div>
                     <h2 className="text-xl font-headline font-bold mb-6 flex items-center gap-2 tracking-tight">

@@ -220,7 +220,7 @@ export default function BroadcastCard({ broadcast, isOwner }: { broadcast: Broad
                         <Button variant="ghost" size="sm" className="h-9 px-4 gap-2 rounded-full font-bold text-[10px] uppercase tracking-widest text-muted-foreground hover:text-primary hover:bg-primary/5 transition-all">
                             <MessageSquare className="h-4 w-4" />
                             <span>Discuss Update</span>
-                            <Badge variant="ghost" className="h-5 px-1.5 min-w-5 font-bold">{broadcast.commentsCount || 0}</Badge>
+                            <Badge variant="secondary" className="h-5 px-1.5 min-w-5 font-bold">{broadcast.commentsCount || 0}</Badge>
                         </Button>
                     </DialogTrigger>
                 </CardFooter>

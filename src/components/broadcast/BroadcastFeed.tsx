@@ -8,6 +8,7 @@ import {
   collection, 
   query, 
   orderBy, 
+  limit,
   onSnapshot, 
   Timestamp 
 } from 'firebase/firestore';
@@ -29,13 +30,20 @@ export default function BroadcastFeed() {
     const q = query(
       collection(db, 'broadcasts'),
       orderBy('isPinned', 'desc'),
-      orderBy('timestamp', 'desc')
+      orderBy('timestamp', 'desc'),
+      limit(50)
     );
 
-    const unsubscribe = onSnapshot(q, (snapshot) => {
-      setBroadcasts(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as Broadcast)));
-      setIsLoading(false);
-    });
+    const unsubscribe = onSnapshot(
+      q,
+      (snapshot) => {
+        setBroadcasts(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as Broadcast)));
+        setIsLoading(false);
+      },
+      () => {
+        setIsLoading(false);
+      }
+    );
 
     return () => unsubscribe();
   }, []);

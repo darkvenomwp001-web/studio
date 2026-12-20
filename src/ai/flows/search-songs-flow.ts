@@ -41,7 +41,8 @@ async function performMusicSearch(query: string): Promise<Song[]> {
         return [];
     }
     try {
-        return await searchItunesSongs(query);
+        const results = await searchItunesSongs(query);
+        return results.map((s) => ({ ...s, source: s.source || 'itunes' }));
     } catch (error) {
         console.error("Music Search Service Failure:", error);
         return [];

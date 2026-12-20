@@ -6,6 +6,7 @@ export interface OwnershipCandidate {
   username?: string | null;
   role?: string | null;
   xp?: number | null;
+  isBanned?: boolean | null;
 }
 
 export function isOwnerHandleOrId(id?: string | null, username?: string | null): boolean {
@@ -21,8 +22,27 @@ export function isAppOwner(user: OwnershipCandidate | null | undefined): boolean
   return isOwnerHandleOrId(user.id, user.username);
 }
 
+export function isBannedUser(user: OwnershipCandidate | null | undefined): boolean {
+  if (!user || isAppOwner(user)) return false;
+  return Boolean(user.isBanned);
+}
+
+export function canWriteStories(user: OwnershipCandidate | null | undefined): boolean {
+  if (!user || isBannedUser(user)) return false;
+  if (isAppOwner(user)) return true;
+  return user.role === 'writer' || user.role === 'moderator';
+}
+
+export function getAccountRoleLabel(user: OwnershipCandidate | null | undefined): 'Owner' | 'Moderator' | 'Writer' | 'Reader' {
+  if (!user) return 'Reader';
+  if (isAppOwner(user)) return 'Owner';
+  if (user.role === 'moderator') return 'Moderator';
+  if (user.role === 'writer') return 'Writer';
+  return 'Reader';
+}
+
 export function isPremiumOrOwner(user: OwnershipCandidate | null | undefined): boolean {
-  if (!user) return false;
+  if (!user || isBannedUser(user)) return false;
   if (isAppOwner(user)) return true;
   return Boolean(user.role === 'writer' || user.role === 'moderator' || (user.xp || 0) > 500);
 }

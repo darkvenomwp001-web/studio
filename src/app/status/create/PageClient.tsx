@@ -5,7 +5,7 @@ import { useAuth } from '@/hooks/useAuth';
 import { useDynamicIsland } from '@/context/DynamicIslandContext';
 import { useRouter } from 'next/navigation';
 import { db } from '@/lib/firebase';
-import { collection, addDoc, serverTimestamp, Timestamp, query, where, getDocs, limit } from 'firebase/firestore';
+import { collection, addDoc, serverTimestamp, Timestamp, query, where, getDocs, limit, doc, updateDoc, arrayUnion, arrayRemove } from 'firebase/firestore';
 import type { Song, User, TextOverlayStyle } from '@/types';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
@@ -41,7 +41,6 @@ import Image from 'next/image';
 import { cn } from '@/lib/utils';
 import EmojiPicker, { type EmojiClickData } from 'emoji-picker-react';
 import SongSearch from '@/components/status/SongSearch';
-import { toggleCloseFriend } from '@/app/actions/userActions';
 import { uploadToCloudinary } from '@/lib/cloudinary';
 
 const gradientBackgrounds = [
@@ -237,11 +236,15 @@ export default function CreateStatusPage() {
     };
 
     const handleToggleCF = async (friendId: string) => {
-        if (!user) return;
+        if (!user || !db) return;
         const isAdding = !user.closeFriendIds?.includes(friendId);
-        const result = await toggleCloseFriend(user.id, friendId, isAdding);
-        if (result.success) {
+        try {
+            await updateDoc(doc(db, 'users', user.id), {
+                closeFriendIds: isAdding ? arrayUnion(friendId) : arrayRemove(friendId),
+            });
             toast({ title: isAdding ? "Added to Close Friends" : "Removed from list" });
+        } catch {
+            toast({ title: "Error", description: "Could not update close friends list.", variant: "destructive" });
         }
     };
 
@@ -337,7 +340,7 @@ export default function CreateStatusPage() {
         setIsLoadingFollowers(true);
         setIsCloseFriendsPickerOpen(true);
         try {
-            const followersQuery = query(collection(db, 'users'), where('followingIds', 'array-contains', user.id));
+            const followersQuery = query(collection(db, 'users'), where('followingIds', 'array-contains', user.id), limit(200));
             const snap = await getDocs(followersQuery);
             setFollowers(snap.docs.map(d => ({ id: d.id, ...d.data() } as User)));
         } catch (e) {

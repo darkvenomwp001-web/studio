@@ -7,7 +7,7 @@ import { ArrowLeft, Sparkles, Star, TrendingUp, MessageSquare, Loader2, BookOpen
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { useAuth } from '@/hooks/useAuth';
 import { useState, useEffect } from 'react';
-import { db } from '@/lib/firebase';
+import { auth, db } from '@/lib/firebase';
 import { collection, query, where, orderBy, limit, onSnapshot } from 'firebase/firestore';
 import type { Story, Comment as CommentType } from '@/types';
 import Link from 'next/link';
@@ -29,14 +29,14 @@ export default function EchoesPage() {
   const [isLoading, setIsLoading] = useState(true);
 
   useEffect(() => {
-    if (!user) {
+    if (authLoading || !user || !db || !auth?.currentUser) {
         if (!authLoading) setIsLoading(false);
         return;
     }
     setIsLoading(true);
 
     // Fetch user's stories to find most voted chapter
-    const storiesQuery = query(collection(db, 'stories'), where('author.id', '==', user.id));
+    const storiesQuery = query(collection(db, 'stories'), where('author.id', '==', user.id), limit(50));
     const unsubStories = onSnapshot(storiesQuery, (snapshot) => {
         let topChapter: VotedChapter | null = null;
         snapshot.docs.forEach(doc => {
@@ -67,10 +67,14 @@ export default function EchoesPage() {
       orderBy('timestamp', 'desc'), 
       limit(3)
     );
-    const unsubComments = onSnapshot(commentsQuery, (snapshot) => {
+    const unsubComments = onSnapshot(
+      commentsQuery,
+      (snapshot) => {
         const comments = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as CommentType));
         setRecentComments(comments);
-    });
+      },
+      () => {}
+    );
 
     return () => {
         unsubStories();

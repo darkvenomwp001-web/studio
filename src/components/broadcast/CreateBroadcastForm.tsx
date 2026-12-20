@@ -18,7 +18,7 @@ import {
 } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
 import { db } from '@/lib/firebase';
-import { collection, addDoc, serverTimestamp, query, where, getDocs } from 'firebase/firestore';
+import { collection, addDoc, serverTimestamp, query, where, limit, getDocs } from 'firebase/firestore';
 import Image from 'next/image';
 import { cn } from '@/lib/utils';
 import { uploadToCloudinary } from '@/lib/cloudinary';
@@ -91,7 +91,8 @@ export default function CreateBroadcastForm() {
             try {
                 const followersQuery = query(
                     collection(db, 'users'), 
-                    where('followingIds', 'array-contains', user.id)
+                    where('followingIds', 'array-contains', user.id),
+                    limit(100)
                 );
                 const followersSnapshot = await getDocs(followersQuery);
                 

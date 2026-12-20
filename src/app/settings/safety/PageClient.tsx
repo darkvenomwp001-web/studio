@@ -21,7 +21,7 @@ import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
 import { useToast } from '@/hooks/use-toast';
 import { db } from '@/lib/firebase';
-import { collection, query, where, getDocs, doc, updateDoc, arrayRemove, arrayUnion } from 'firebase/firestore';
+import { collection, query, where, limit, getDocs, doc, updateDoc, arrayRemove, arrayUnion } from 'firebase/firestore';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Separator } from '@/components/ui/separator';
@@ -82,7 +82,7 @@ export default function SafetySettingsPage() {
             setIsLoadingBlocked(true);
             try {
                 const usersRef = collection(activeDb, 'users');
-                const q = query(usersRef, where('__name__', 'in', user.blockedUserIds!.slice(0, 10)));
+                const q = query(usersRef, where('__name__', 'in', user.blockedUserIds!.slice(0, 10)), limit(10));
                 const snap = await getDocs(q);
                 setBlockedUsers(snap.docs.map(d => ({ id: d.id, ...d.data() })));
             } catch (e) {

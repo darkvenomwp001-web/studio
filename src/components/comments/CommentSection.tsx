@@ -361,6 +361,9 @@ export default function CommentSection({ storyId, chapterId, quote }: CommentSec
         if (!storySnap.exists()) throw "Story not found";
         
         const storyData = storySnap.data() as Story;
+        if (storyData.allowComments === false) {
+            throw new Error("COMMENTS_DISABLED");
+        }
         storyAuthorId = storyData.author.id;
         storyTitle = storyData.title;
         const updatedChapters = storyData.chapters.map(ch => {

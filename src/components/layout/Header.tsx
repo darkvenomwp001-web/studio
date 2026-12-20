@@ -29,7 +29,7 @@ import {
 import { cn } from '@/lib/utils';
 import { Badge } from '../ui/badge';
 import { useOnlineStatus } from '@/hooks/useOnlineStatus';
-import { isPremiumOrOwner } from '@/lib/ownership';
+import { canWriteStories, isPremiumOrOwner } from '@/lib/ownership';
 
 export default function Header() {
   const [mounted, setMounted] = useState(false);
@@ -153,7 +153,7 @@ export default function Header() {
                 <Search className="h-5 w-5" /> Search
               </Button>
             )}
-            {user && (isOnline ? (
+            {canWriteStories(user) && (isOnline ? (
               <Link href="/write" passHref>
                 <Button variant="ghost" className="flex items-center gap-2 text-sm hover:bg-accent/50 hover:text-accent-foreground">
                   <Edit3 className="h-5 w-5" /> Write

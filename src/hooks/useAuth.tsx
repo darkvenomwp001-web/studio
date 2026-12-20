@@ -55,6 +55,7 @@ import {
   type RegisterPushResult,
 } from '@/lib/push-client';
 import { getNotificationAdminConfig, resolveNotificationContent } from '@/lib/notification-templates';
+import { isAppOwner as isAppOwnerCheck } from '@/lib/ownership';
 
 const USER_STORAGE_NAME = 'litverse_user_info';
 const OFFLINE_USER_STORAGE_NAME = 'litverse_offline_user';
@@ -483,7 +484,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
                 let recoveredFollowersCount = firestoreUserData.followersCount || 0;
                 try {
                   const followersSnap = await getDocs(
-                    query(collection(db, 'users'), where('followingIds', 'array-contains', firebaseUser.uid))
+                    query(collection(db, 'users'), where('followingIds', 'array-contains', firebaseUser.uid), limit(200))
                   );
                   if (followersSnap.size > recoveredFollowersCount) {
                     recoveredFollowersCount = followersSnap.size;
@@ -540,6 +541,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
               bio: effectiveBio,
               authorBio: firestoreUserData.authorBio,
               role: effectiveRole,
+              writerStatus: firestoreUserData.writerStatus || 'none',
+              writerApprovedAt: firestoreUserData.writerApprovedAt,
               level: firestoreUserData.level || 1,
               xp: firestoreUserData.xp || 0,
               achievements: firestoreUserData.achievements || [],
@@ -573,8 +576,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
               isAnonymous: firebaseUser.isAnonymous,
               isVerified: isOverwrittenOwner ? true : firestoreUserData.isVerified || false,
               isBanned: isOverwrittenOwner ? false : firestoreUserData.isBanned || false,
-              profileSongUrl: firestoreUserData.profileSongUrl,
-              profileSongNote: firestoreUserData.profileSongNote,
               appearanceSettings: firestoreUserData.appearanceSettings,
               readerSettings: firestoreUserData.readerSettings || { swipeToNavigate: true, navigationStyle: 'horizontal', autoNextChapter: false },
               createdAt: firestoreUserData.createdAt,
@@ -582,12 +583,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             };
           };
 
+          const sanitizeUserForClientCache = (u: AppUser): Partial<AppUser> => {
+            const { pushSubscriptions: _ps, fcmTokens: _ft, blockedUserIds: _bu, ...safeUser } = u;
+            return safeUser;
+          };
+
           const commitLoadedUser = (fullUser: AppUser) => {
             setUser(fullUser);
             if (typeof window !== 'undefined') {
-              sessionStorage.setItem(USER_STORAGE_NAME, JSON.stringify(fullUser));
+              const safeCached = JSON.stringify(sanitizeUserForClientCache(fullUser));
+              sessionStorage.setItem(USER_STORAGE_NAME, safeCached);
               try {
-                localStorage.setItem(OFFLINE_USER_STORAGE_NAME, JSON.stringify(fullUser));
+                localStorage.setItem(OFFLINE_USER_STORAGE_NAME, safeCached);
               } catch {
                 // ignore storage quota errors
               }
@@ -643,7 +650,35 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             const isAnonymous = firebaseUser.isAnonymous;
             const username = isAnonymous ? `Guest${firebaseUser.uid.substring(0, 6)}` : firebaseUser.displayName?.replace(/\s/g, '').toLowerCase() || firebaseUser.email?.split('@')[0].toLowerCase() || `user_${firebaseUser.uid.substring(0, 5)}`;
             const displayName = isAnonymous ? 'A Mysterious Guest' : (firebaseUser.displayName || username);
-            const newUserProfile: any = { id: firebaseUser.uid, username, displayName, email: firebaseUser.email || '', emailVerified: firebaseUser.emailVerified, avatarUrl: firebaseUser.photoURL || `https://placehold.co/100x100.png?text=${displayName.charAt(0).toUpperCase()}`, bio: isAnonymous ? 'Just visiting!' : 'New to DVHIDEOUT!', messagingPreference: 'everyone', privacySettings: { lastSeen: 'everyone', onlineStatus: 'everyone', profilePhoto: 'everyone', stories: 'everyone', readReceipts: true }, level: 1, xp: 0, achievements: [], notificationSettings: { emailOnNewFollower: true, emailOnCommentReply: true, emailOnNewLetter: true, emailOnNews: false }, followersCount: 0, followingCount: 0, followingIds: [], closeFriendIds: [], fcmTokens: [], readingList: [], readerSettings: { swipeToNavigate: true, navigationStyle: 'horizontal', autoNextChapter: false }, isAnonymous, createdAt: serverTimestamp(), updatedAt: serverTimestamp() };
+            const newUserProfile: any = {
+              id: firebaseUser.uid,
+              username,
+              displayName,
+              email: firebaseUser.email || '',
+              emailVerified: firebaseUser.emailVerified,
+              avatarUrl: firebaseUser.photoURL || `https://placehold.co/100x100.png?text=${displayName.charAt(0).toUpperCase()}`,
+              bio: isAnonymous ? 'Just visiting!' : 'New to DVHIDEOUT!',
+              role: 'reader',
+              writerStatus: 'none',
+              isVerified: false,
+              isBanned: false,
+              messagingPreference: 'everyone',
+              privacySettings: { lastSeen: 'everyone', onlineStatus: 'everyone', profilePhoto: 'everyone', stories: 'everyone', readReceipts: true },
+              level: 1,
+              xp: 0,
+              achievements: [],
+              notificationSettings: { emailOnNewFollower: true, emailOnCommentReply: true, emailOnNewLetter: true, emailOnNews: false },
+              followersCount: 0,
+              followingCount: 0,
+              followingIds: [],
+              closeFriendIds: [],
+              fcmTokens: [],
+              readingList: [],
+              readerSettings: { swipeToNavigate: true, navigationStyle: 'horizontal', autoNextChapter: false },
+              isAnonymous,
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            };
             setDoc(userRef, newUserProfile).catch(async () => {
                 if (typeof navigator === 'undefined' || navigator.onLine) {
                   errorEmitter.emit('permission-error', new FirestorePermissionError({ path: userRef.path, operation: 'create', requestResourceData: newUserProfile }));
@@ -651,9 +686,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             });
             setUser(newUserProfile); 
             if (typeof window !== 'undefined') {
-              sessionStorage.setItem(USER_STORAGE_NAME, JSON.stringify(newUserProfile));
+              const safeCached = JSON.stringify(sanitizeUserForClientCache(newUserProfile));
+              sessionStorage.setItem(USER_STORAGE_NAME, safeCached);
               try {
-                localStorage.setItem(OFFLINE_USER_STORAGE_NAME, JSON.stringify(newUserProfile));
+                localStorage.setItem(OFFLINE_USER_STORAGE_NAME, safeCached);
               } catch {
                 // ignore
               }
@@ -1187,7 +1223,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       let username = '';
       let avatarUrl: string | undefined;
       if (!email.includes('@')) {
-        const q = query(collection(db, 'users'), where('username', '==', email.toLowerCase()));
+        const q = query(collection(db, 'users'), where('username', '==', email.toLowerCase()), limit(1));
         const snapshot = await getDocs(q);
         if (!snapshot.empty) {
             const docData = snapshot.docs[0].data();
@@ -1245,12 +1281,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (!user) throw new Error('You must be signed in to save changes.');
     const userRef = doc(db, 'users', user.id);
 
-    // Strip undefined fields so Firestore never rejects the update
+    const PROTECTED_FIELDS = new Set(['role', 'isVerified', 'isBanned', 'xp', 'level', 'achievements', 'followersCount', 'writerApprovedAt']);
+    const isCurrentOwner = isAppOwnerCheck(user);
+
+    // Strip undefined and unauthorized privileged fields before persisting
     const cleanUpdates: Record<string, any> = {};
     Object.entries(updates).forEach(([key, value]) => {
-      if (value !== undefined) {
-        cleanUpdates[key] = value;
-      }
+      if (value === undefined) return;
+      if (!isCurrentOwner && PROTECTED_FIELDS.has(key)) return;
+      cleanUpdates[key] = value;
     });
 
     if (Object.keys(cleanUpdates).length === 0) return;
@@ -1264,9 +1303,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         await updateDoc(userRef, updateData);
 
         if (typeof window !== 'undefined') {
-            sessionStorage.setItem(USER_STORAGE_NAME, JSON.stringify(optimisticUser));
+            const { pushSubscriptions: _ps, fcmTokens: _ft, blockedUserIds: _bu, ...safeOptimistic } = optimisticUser;
+            const safeCached = JSON.stringify(safeOptimistic);
+            sessionStorage.setItem(USER_STORAGE_NAME, safeCached);
             try {
-              localStorage.setItem(OFFLINE_USER_STORAGE_NAME, JSON.stringify(optimisticUser));
+              localStorage.setItem(OFFLINE_USER_STORAGE_NAME, safeCached);
             } catch {}
         }
 

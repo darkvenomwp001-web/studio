@@ -5,7 +5,7 @@ import { useAuth } from '@/hooks/useAuth';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Label } from '@/components/ui/label';
-import { Loader2, ArrowLeft, BookMarked, MousePointer2, Smartphone, Zap, Eye, Timer, Vibration, MousePointer } from 'lucide-react';
+import { Loader2, ArrowLeft, BookMarked, Smartphone, Zap } from 'lucide-react';
 import { Switch } from '@/components/ui/switch';
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { useState, useEffect } from 'react';
@@ -17,19 +17,27 @@ export default function ReaderSettingsPage() {
   const router = useRouter();
   const { toast } = useToast();
   
-  const [localSettings, setLocalSettings] = useState(user?.readerSettings || {
+  const defaultReaderSettings = {
     swipeToNavigate: true,
-    navigationStyle: 'horizontal',
+    navigationStyle: 'horizontal' as 'horizontal' | 'vertical',
     autoNextChapter: false,
     lineFocus: false,
     autoScroll: false,
     hapticFeedback: true,
-    showReadingTime: true
+    showReadingTime: true,
+  };
+
+  const [localSettings, setLocalSettings] = useState({
+    ...defaultReaderSettings,
+    ...(user?.readerSettings || {}),
   });
 
   useEffect(() => {
     if (user?.readerSettings) {
-      setLocalSettings(user.readerSettings);
+      setLocalSettings((prev) => ({
+        ...prev,
+        ...user.readerSettings,
+      }));
     }
   }, [user?.readerSettings]);
 

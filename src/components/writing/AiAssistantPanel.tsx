@@ -4,7 +4,7 @@ import { useState, useTransition } from 'react';
 import { Button } from '@/components/ui/button';
 import { Textarea } from '@/components/ui/textarea';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
-import { Brain, ShieldCheck, Loader2, AlertTriangle, Wand2 } from 'lucide-react';
+import { Brain, ShieldCheck, Loader2, AlertTriangle, Wand2, CheckCircle } from 'lucide-react';
 import { getWritingSuggestions, checkPlagiarism } from '@/app/actions/aiActions';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { useToast } from '@/hooks/use-toast';

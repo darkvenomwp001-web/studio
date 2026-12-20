@@ -4,14 +4,13 @@
 import { useState, useEffect } from 'react';
 import { useAuth } from '@/hooks/useAuth';
 import { useRouter } from 'next/navigation';
-import { db } from '@/lib/firebase';
-import { collection, query, where, getDocs, onSnapshot, doc, DocumentData } from 'firebase/firestore';
+import { auth, db } from '@/lib/firebase';
+import { collection, query, where, limit, getDocs, onSnapshot, doc, DocumentData, updateDoc, arrayUnion, arrayRemove } from 'firebase/firestore';
 import type { User as AppUser } from '@/types';
 import { Loader2, ArrowLeft, Users, Check, Plus, UserPlus, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
-import { toggleCloseFriend } from '@/app/actions/userActions';
 import { useToast } from '@/hooks/use-toast';
 import { Input } from '@/components/ui/input';
 import { ScrollArea } from '@/components/ui/scroll-area';
@@ -29,10 +28,13 @@ export default function CloseFriendsPage() {
   const [searchTerm, setSearchTerm] = useState('');
   
   useEffect(() => {
-    if (!user) return;
+    if (loading || !user || !db || !auth?.currentUser) {
+      if (!loading) setIsLoading(false);
+      return;
+    }
     
     setIsLoading(true);
-    const followersQuery = query(collection(db, 'users'), where('followingIds', 'array-contains', user.id));
+    const followersQuery = query(collection(db, 'users'), where('followingIds', 'array-contains', user.id), limit(200));
     
     const unsubFollowers = onSnapshot(followersQuery, (snapshot) => {
       const followersData = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as AppUser));
@@ -45,30 +47,40 @@ export default function CloseFriendsPage() {
     });
 
     const userDocRef = doc(db, 'users', user.id);
-    const unsubUser = onSnapshot(userDocRef, (docSnap) => {
-      if (docSnap.exists()) {
-        const ids = docSnap.data().closeFriendIds || [];
-        setCloseFriendIds(ids);
-      }
-    });
+    const unsubUser = onSnapshot(
+      userDocRef,
+      (docSnap) => {
+        if (docSnap.exists()) {
+          const ids = docSnap.data().closeFriendIds || [];
+          setCloseFriendIds(ids);
+        }
+      },
+      () => {}
+    );
 
     return () => {
         unsubFollowers();
         unsubUser();
     };
-  }, [user, toast]);
+  }, [user, loading, toast]);
 
   useEffect(() => {
-    if (closeFriendIds.length === 0) {
-        setCloseFriends([]);
+    if (loading || !db || !auth?.currentUser || closeFriendIds.length === 0) {
+        if (closeFriendIds.length === 0) setCloseFriends([]);
         return;
     }
-    const cfQuery = query(collection(db, 'users'), where('__name__', 'in', closeFriendIds));
-    const unsubCF = onSnapshot(cfQuery, (snapshot) => {
+    const cfQuery = query(collection(db, 'users'), where('__name__', 'in', closeFriendIds.slice(0, 30)), limit(30));
+    const unsubCF = onSnapshot(
+      cfQuery,
+      (snapshot) => {
         setCloseFriends(snapshot.docs.map(d => ({id: d.id, ...d.data()} as AppUser)));
-    });
+      },
+      () => {
+        setCloseFriends([]);
+      }
+    );
     return () => unsubCF();
-  }, [closeFriendIds]);
+  }, [closeFriendIds, loading]);
 
   if (loading || !user) {
     return (
@@ -79,11 +91,14 @@ export default function CloseFriendsPage() {
   }
   
   const handleToggleCloseFriend = async (friendId: string) => {
-    if (!user) return;
+    if (!user || !db) return;
     const isAdding = !closeFriendIds.includes(friendId);
-    const result = await toggleCloseFriend(user.id, friendId, isAdding);
-    if (!result.success) {
-      toast({ title: 'Error', description: result.error, variant: 'destructive'});
+    try {
+      await updateDoc(doc(db, 'users', user.id), {
+        closeFriendIds: isAdding ? arrayUnion(friendId) : arrayRemove(friendId),
+      });
+    } catch {
+      toast({ title: 'Error', description: 'Could not update close friends.', variant: 'destructive' });
     }
   };
   
