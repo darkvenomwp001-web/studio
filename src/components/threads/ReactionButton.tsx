@@ -167,7 +167,7 @@ export default function ReactionButton({
       },
       () => {}
     );
-  }, [postId, user, parentCollection]);
+  }, [postId, user?.id, parentCollection]);
 
   useEffect(() => {
     if (!postId || !db) return;

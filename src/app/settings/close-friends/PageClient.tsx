@@ -27,14 +27,16 @@ export default function CloseFriendsPage() {
   const [isLoading, setIsLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
   
+  const userId = user?.id;
+
   useEffect(() => {
-    if (loading || !user || !db || !auth?.currentUser) {
+    if (loading || !userId || !db || !auth?.currentUser) {
       if (!loading) setIsLoading(false);
       return;
     }
     
     setIsLoading(true);
-    const followersQuery = query(collection(db, 'users'), where('followingIds', 'array-contains', user.id), limit(200));
+    const followersQuery = query(collection(db, 'users'), where('followingIds', 'array-contains', userId), limit(200));
     
     const unsubFollowers = onSnapshot(followersQuery, (snapshot) => {
       const followersData = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() } as AppUser));
@@ -46,7 +48,7 @@ export default function CloseFriendsPage() {
       setIsLoading(false);
     });
 
-    const userDocRef = doc(db, 'users', user.id);
+    const userDocRef = doc(db, 'users', userId);
     const unsubUser = onSnapshot(
       userDocRef,
       (docSnap) => {
@@ -62,7 +64,7 @@ export default function CloseFriendsPage() {
         unsubFollowers();
         unsubUser();
     };
-  }, [user, loading, toast]);
+  }, [userId, loading, toast]);
 
   useEffect(() => {
     if (loading || !db || !auth?.currentUser || closeFriendIds.length === 0) {

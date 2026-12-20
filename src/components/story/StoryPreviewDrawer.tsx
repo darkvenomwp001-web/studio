@@ -126,7 +126,7 @@ function StoryPreviewContent({ storyId }: { storyId: string }) {
       unsubscribeStory();
       unsubscribeComments();
     };
-  }, [storyId, user, onClose, toast, isOffline]);
+  }, [storyId, user?.id, onClose, toast, isOffline]);
 
   const publishedChapters = useMemo(() => {
     return story?.chapters?.filter(ch => ch.status === 'Published' || ch.accessType === 'premium') || [];

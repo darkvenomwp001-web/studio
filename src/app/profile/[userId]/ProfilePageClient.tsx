@@ -193,7 +193,7 @@ function VisualGalleryPost({ post, isOwnProfile }: { post: ThreadPost, isOwnProf
             () => {}
         );
         return () => unsub();
-    }, [user, post.id]);
+    }, [user?.id, post.id]);
 
     const toggleLike = () => {
         if (!user) {
@@ -966,7 +966,7 @@ export default function ProfilePageClient({ userId }: { userId: string }) {
     );
 
     return () => unsubStories();
-  }, [profileUser, isOwnProfile, authLoading]);
+  }, [profileUser?.id, isOwnProfile, authLoading]);
 
   const handleSaveBio = async () => {
     if (!currentUser) return;

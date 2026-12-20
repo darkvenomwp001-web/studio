@@ -339,20 +339,25 @@ function StoryDetailsInner() {
   }, [disclaimerDirty]);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const userRef = useRef(user);
+  userRef.current = user;
+  const userId = user?.id;
+  const userCanWrite = Boolean(user && canWriteStories(user));
 
   useEffect(() => {
     if (authLoading) return;
-    if (!user || !canWriteStories(user)) {
+    const activeUser = userRef.current;
+    if (!userId || !activeUser || !userCanWrite) {
       setIsLoading(false);
       return;
     }
-    if (!queryStoryId && user) {
+    if (!queryStoryId && activeUser) {
       setIsLoading(true);
       const newStoryId = doc(collection(db, 'stories')).id;
       const newStoryData: Story = {
         id: newStoryId,
         title: 'Untitled Manuscript',
-        author: { id: user.id, username: user.username, displayName: user.displayName || user.username, avatarUrl: user.avatarUrl },
+        author: { id: activeUser.id, username: activeUser.username, displayName: activeUser.displayName || activeUser.username, avatarUrl: activeUser.avatarUrl },
         genre: 'Fantasy',
         summary: '',
         tags: [],
@@ -443,7 +448,7 @@ function StoryDetailsInner() {
       };
     }
 
-  }, [queryStoryId, user, authLoading, router]);
+  }, [queryStoryId, userId, userCanWrite, authLoading, router]);
 
   const handleUpdateField = useCallback(async (fieldName: string, value: any) => {
     const activeDb = db;

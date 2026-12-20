@@ -34,7 +34,7 @@ const getFirebaseApp = (): FirebaseApp => {
 const createFirestoreInstance = (firebaseApp: FirebaseApp): Firestore => {
   try {
     return initializeFirestore(firebaseApp, {
-      experimentalForceLongPolling: true,
+      experimentalAutoDetectLongPolling: true,
       localCache: memoryLocalCache(),
     });
   } catch {

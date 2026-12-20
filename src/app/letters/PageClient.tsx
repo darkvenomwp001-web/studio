@@ -79,7 +79,7 @@ export default function LettersPage() {
       unsubscribeReceived();
       unsubscribeSent();
     };
-  }, [user, loading, toast]);
+  }, [user?.id, loading, toast]);
 
   const filteredReceived = useMemo(() => {
     let list = [...receivedLetters];

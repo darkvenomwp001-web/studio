@@ -18,7 +18,7 @@ const app: FirebaseApp = !getApps().length ? initializeApp(firebaseConfig) : get
 const getServerFirestore = (firebaseApp: FirebaseApp): Firestore => {
   try {
     return initializeFirestore(firebaseApp, {
-      experimentalForceLongPolling: true,
+      experimentalAutoDetectLongPolling: true,
     });
   } catch {
     return getFirestore(firebaseApp);

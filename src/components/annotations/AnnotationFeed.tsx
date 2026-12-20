@@ -1850,7 +1850,7 @@ export default function AnnotationFeed() {
     );
 
     return () => unsubscribe();
-  }, [user, retryToken]);
+  }, [user?.id, retryToken]);
 
   const allAnnotations = useMemo(() => {
     const map = new Map<string, Annotation>();

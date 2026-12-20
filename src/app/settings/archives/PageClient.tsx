@@ -54,14 +54,16 @@ export default function ArchivesPage() {
     const [archivedPrompts, setArchivedPrompts] = useState<any[]>([]);
     const [privateStories, setPrivateStories] = useState<any[]>([]);
 
+    const userId = user?.id;
+
     useEffect(() => {
-        if (!user || !db || !auth?.currentUser) return;
+        if (!userId || !db || !auth?.currentUser) return;
         setIsLoading(true);
 
         // Fetch hidden/archived posts
         const postsQuery = query(
             collection(db, 'feedPosts'),
-            where('author.id', '==', user.id),
+            where('author.id', '==', userId),
             where('isHidden', '==', true),
             limit(100)
         );
@@ -76,7 +78,7 @@ export default function ArchivesPage() {
         // Fetch archived prompts
         const promptsQuery = query(
             collection(db, 'prompts'),
-            where('author.id', '==', user.id),
+            where('author.id', '==', userId),
             where('isArchived', '==', true),
             limit(100)
         );
@@ -91,7 +93,7 @@ export default function ArchivesPage() {
         // Fetch private manuscripts/drafts
         const storiesQuery = query(
             collection(db, 'stories'),
-            where('author.id', '==', user.id),
+            where('author.id', '==', userId),
             where('visibility', '!=', 'Public'),
             limit(100)
         );
@@ -111,7 +113,7 @@ export default function ArchivesPage() {
             unsubPrompts();
             unsubStories();
         };
-    }, [user]);
+    }, [userId]);
 
     const handleRestore = async (type: string, id: string) => {
         const ref = doc(db, type, id);

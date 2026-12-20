@@ -874,7 +874,7 @@ export default function StatusFeature() {
       unsubPublished();
       if (unsubFallback) unsubFallback();
     };
-  }, [user, authLoading]);
+  }, [user?.id, user?.isAnonymous, authLoading]);
 
   const { groupedStatuses, notesByUser, bubbleOrder, ownNote } = useMemo(() => {
     const groups = new Map<string, { user: User; statuses: StatusUpdate[] }>();

@@ -125,7 +125,7 @@ function DashboardContent() {
       setIsLoadingStories(false);
       setUserStories([]);
     }
-  }, [user, authLoading, toast]);
+  }, [user?.id, authLoading, toast]);
 
 
   const { publishedStories, draftStories } = useMemo(() => {

@@ -84,9 +84,12 @@ export default function CarouselAdminPage() {
 
     const fileInputRef = useRef<HTMLInputElement>(null);
 
+    const userId = user?.id;
+    const userIsOwner = isAppOwner(user);
+
     useEffect(() => {
         if (authLoading) return;
-        if (!user || !isAppOwner(user)) {
+        if (!userId || !userIsOwner) {
             router.push('/');
             return;
         }
@@ -108,7 +111,7 @@ export default function CarouselAdminPage() {
         );
 
         return () => unsub();
-    }, [user, authLoading, router]);
+    }, [userId, userIsOwner, authLoading, router]);
 
     const handleSearchStories = async () => {
         if (!storySearch.trim()) return;

@@ -348,7 +348,7 @@ export default function MessagesWorkspace() {
       },
       () => {}
     );
-  }, [currentUser]);
+  }, [currentUser?.id]);
 
   // Conversations listener
   useEffect(() => {

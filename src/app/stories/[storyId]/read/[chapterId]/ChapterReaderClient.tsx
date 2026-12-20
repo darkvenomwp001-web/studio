@@ -452,7 +452,11 @@ export default function ChapterReaderClient({ storyId, chapterId }: { storyId: s
     return () => clearInterval(interval);
   }, [autoScrollSpeed]);
 
+  const currentUserRef = useRef(currentUser);
+  currentUserRef.current = currentUser;
+
   const applyStoryData = useCallback((storyData: Story) => {
+    const activeUser = currentUserRef.current;
     setStory(storyData);
     setOfflineNotSaved(false);
 
@@ -474,7 +478,7 @@ export default function ChapterReaderClient({ storyId, chapterId }: { storyId: s
     if (chapterData) {
       setCurrentChapter(chapterData);
       const authorId = storyData.author?.id;
-      const isOwner = currentUser && authorId && (authorId === currentUser.id || storyData.collaboratorIds?.includes(currentUser.id));
+      const isOwner = activeUser && authorId && (authorId === activeUser.id || storyData.collaboratorIds?.includes(activeUser.id));
       let hasAccess = false;
       let reason: 'locked' | 'scheduled' | 'exclusive' | 'none' = 'none';
 
@@ -490,7 +494,7 @@ export default function ChapterReaderClient({ storyId, chapterId }: { storyId: s
           }
         }
         if (chapterData.accessType === 'exclusive') {
-          if (currentUser && chapterData.invitedUserIds?.includes(currentUser.id)) {
+          if (activeUser && chapterData.invitedUserIds?.includes(activeUser.id)) {
             hasAccess = true;
           } else {
             hasAccess = false;
@@ -524,7 +528,7 @@ export default function ChapterReaderClient({ storyId, chapterId }: { storyId: s
         router.push(`/stories/${activeStoryId}`);
       }
     }
-  }, [activeStoryId, activeChapterId, currentUser, isOffline, router]);
+  }, [activeStoryId, activeChapterId, isOffline, router]);
 
   useEffect(() => {
     if (!activeStoryId || !activeChapterId) {

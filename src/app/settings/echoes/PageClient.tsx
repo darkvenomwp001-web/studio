@@ -28,15 +28,17 @@ export default function EchoesPage() {
   const [recentComments, setRecentComments] = useState<CommentType[]>([]);
   const [isLoading, setIsLoading] = useState(true);
 
+  const userId = user?.id;
+
   useEffect(() => {
-    if (authLoading || !user || !db || !auth?.currentUser) {
+    if (authLoading || !userId || !db || !auth?.currentUser) {
         if (!authLoading) setIsLoading(false);
         return;
     }
     setIsLoading(true);
 
     // Fetch user's stories to find most voted chapter
-    const storiesQuery = query(collection(db, 'stories'), where('author.id', '==', user.id), limit(50));
+    const storiesQuery = query(collection(db, 'stories'), where('author.id', '==', userId), limit(50));
     const unsubStories = onSnapshot(storiesQuery, (snapshot) => {
         let topChapter: VotedChapter | null = null;
         snapshot.docs.forEach(doc => {
@@ -54,16 +56,16 @@ export default function EchoesPage() {
             });
         });
         setMostVotedChapter(topChapter);
-        if (isLoading) setIsLoading(false);
+        setIsLoading(false);
     }, (error) => {
       console.error("Error fetching stories for echoes:", error);
-      if (isLoading) setIsLoading(false);
+      setIsLoading(false);
     });
 
     // Fetch user's recent comments
     const commentsQuery = query(
       collection(db, 'comments'), 
-      where('user.id', '==', user.id), 
+      where('user.id', '==', userId), 
       orderBy('timestamp', 'desc'), 
       limit(3)
     );
@@ -81,7 +83,7 @@ export default function EchoesPage() {
         unsubComments();
     };
 
-  }, [user, authLoading]);
+  }, [userId, authLoading]);
 
   if (authLoading) {
      return (
