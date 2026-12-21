@@ -35,6 +35,7 @@ service cloud.firestore {
       return isAppOwner() || (
         isSignedIn() && (
           !exists(/databases/$(database)/documents/users/$(request.auth.uid))
+          || !('isBanned' in userDoc())
           || userDoc().isBanned != true
         )
       );
@@ -87,7 +88,7 @@ service cloud.firestore {
       allow update: if isAppOwner()
                     || (
                       isOwner(userId)
-                      && resource.data.isBanned != true
+                      && (!('isBanned' in resource.data) || resource.data.isBanned != true)
                       && !request.resource.data.diff(resource.data).affectedKeys().hasAny([
                         'role',
                         'isVerified',

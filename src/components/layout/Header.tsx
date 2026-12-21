@@ -38,12 +38,18 @@ export default function Header() {
   const router = useRouter();
   
   const [isSwitcherOpen, setIsSwitcherOpen] = useState(false);
-  const [isLongPressDetected, setIsLongPressDetected] = useState(false);
   const [showHideoutPrompt, setShowHideoutPrompt] = useState(false);
   const longPressTimer = useRef<NodeJS.Timeout | null>(null);
+  const longPressTriggeredRef = useRef(false);
 
   useEffect(() => {
     setMounted(true);
+    return () => {
+      if (longPressTimer.current) {
+        clearTimeout(longPressTimer.current);
+        longPressTimer.current = null;
+      }
+    };
   }, []);
   
   if (!mounted) { 
@@ -61,22 +67,25 @@ export default function Header() {
     );
   }
 
-  const handleStart = () => {
-    setIsLongPressDetected(false);
-    longPressTimer.current = setTimeout(() => {
-        if (user) {
-            setIsLongPressDetected(true);
-            setIsSwitcherOpen(true);
-            if (window.navigator.vibrate) window.navigator.vibrate(20);
-        }
-    }, 4000); 
-  };
-
   const handleEnd = () => {
     if (longPressTimer.current) {
         clearTimeout(longPressTimer.current);
         longPressTimer.current = null;
     }
+  };
+
+  const handleStart = (e: React.PointerEvent<HTMLButtonElement>) => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    handleEnd();
+    longPressTriggeredRef.current = false;
+    longPressTimer.current = setTimeout(() => {
+        longPressTimer.current = null;
+        if (user) {
+            longPressTriggeredRef.current = true;
+            setIsSwitcherOpen(true);
+            if (window.navigator.vibrate) window.navigator.vibrate(20);
+        }
+    }, 550); 
   };
 
   const handleProfileClick = (e: React.MouseEvent | React.KeyboardEvent) => {
@@ -85,11 +94,12 @@ export default function Header() {
 
       if (!isOnline) return;
 
-      if (isLongPressDetected) {
-          setTimeout(() => setIsLongPressDetected(false), 200);
+      if (longPressTriggeredRef.current) {
+          longPressTriggeredRef.current = false;
           return;
       }
 
+      handleEnd();
       if (user) {
         router.push(`/profile/${user.id}`);
       }
@@ -225,7 +235,7 @@ export default function Header() {
               onOpenChange={(open) => {
                 if (!open) {
                   setIsSwitcherOpen(false);
-                  setIsLongPressDetected(false);
+                  longPressTriggeredRef.current = false;
                 }
               }}
             >
@@ -235,6 +245,12 @@ export default function Header() {
                         onPointerDown={handleStart}
                         onPointerUp={handleEnd}
                         onPointerLeave={handleEnd}
+                        onPointerCancel={handleEnd}
+                        onContextMenu={(e) => {
+                          if (longPressTriggeredRef.current || longPressTimer.current) {
+                            e.preventDefault();
+                          }
+                        }}
                         onClick={handleProfileClick}
                     >
                         <Avatar className={cn(
