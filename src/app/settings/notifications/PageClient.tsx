@@ -26,6 +26,7 @@ import {
   SlidersHorizontal,
   Sparkles,
   Timer,
+  Mail,
 } from 'lucide-react';
 import { Separator } from '@/components/ui/separator';
 import { useToast } from '@/hooks/use-toast';
@@ -38,6 +39,7 @@ import {
   sendSelfTestPush,
   type PushServerConfig,
 } from '@/lib/push-client';
+import { fetchEmailDeliveryStatus, sendEmailDirect } from '@/lib/email-client';
 import { usePWAInstall } from '@/hooks/usePWAInstall';
 import { PWAInstallButton } from '@/components/pwa/PWAInstallButton';
 import { APP_VERSION_LABEL, CANONICAL_APP_ORIGIN, CANONICAL_APP_URL } from '@/lib/app-version';
@@ -73,6 +75,8 @@ export default function NotificationsSettingsPage() {
     syncedWithAccount: boolean;
   } | null>(null);
   const [directUrl, setDirectUrl] = useState(`${CANONICAL_APP_ORIGIN}/settings/notifications`);
+  const [emailConfigured, setEmailConfigured] = useState<boolean | null>(null);
+  const [sendingTestEmail, setSendingTestEmail] = useState(false);
 
   const isOwner = isAppOwner(user);
   const isPremium = !isOwner && isPremiumOrOwner(user);
@@ -91,7 +95,45 @@ export default function NotificationsSettingsPage() {
       setIsNativeCapacitor(Boolean((window as any).Capacitor?.isNativePlatform?.()));
     }
     void refreshNotificationPermission();
+    void fetchEmailDeliveryStatus().then((status) => {
+      setEmailConfigured(status.configured);
+    });
   }, [refreshNotificationPermission]);
+
+  const handleSendTestEmail = async () => {
+    if (!user?.email) {
+      toast({
+        variant: 'destructive',
+        title: 'No email found',
+        description: 'Add an email address to your account before sending a test email.',
+      });
+      return;
+    }
+    setSendingTestEmail(true);
+    try {
+      const result = await sendEmailDirect({
+        to: user.email,
+        subject: 'DVHIDEOUT Test Email',
+        message: `Hi ${user.displayName || user.username}, your DVHIDEOUT email notifications are connected and working in real time!`,
+        actionUrl: typeof window !== 'undefined' ? `${window.location.origin}/settings/notifications` : undefined,
+      });
+      setEmailConfigured(result.configured);
+      if (result.delivered) {
+        toast({
+          title: 'Test email sent!',
+          description: `Check your inbox (${user.email}) — and your spam folder once if it is your first alert.`,
+        });
+      } else {
+        toast({
+          variant: 'destructive',
+          title: result.configured ? 'Could not deliver email' : 'Email service needs setup',
+          description: result.error || 'Please try again in a moment.',
+        });
+      }
+    } finally {
+      setSendingTestEmail(false);
+    }
+  };
 
   useEffect(() => {
     if (!user?.id) return;
@@ -838,10 +880,34 @@ export default function NotificationsSettingsPage() {
 
       <Card>
         <CardHeader>
-          <CardTitle>Email Notifications</CardTitle>
-          <CardDescription>Receive emails for important updates you might have missed.</CardDescription>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="space-y-1">
+              <CardTitle className="flex items-center gap-2">
+                <Mail className="h-5 w-5 text-primary" />
+                Email Notifications
+              </CardTitle>
+              <CardDescription>Receive real-time emails for important updates you might have missed.</CardDescription>
+            </div>
+            {emailConfigured !== null && (
+              <Badge
+                variant="outline"
+                className={
+                  emailConfigured
+                    ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/30'
+                    : 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/30'
+                }
+              >
+                {emailConfigured ? 'Live' : 'Setup needed'}
+              </Badge>
+            )}
+          </div>
         </CardHeader>
         <CardContent className="space-y-4">
+          {emailConfigured === false && (
+            <div className="p-3.5 rounded-2xl bg-amber-500/10 border border-amber-500/20 text-xs text-foreground leading-relaxed">
+              Live email delivery is waiting for server setup. Add your email sending key (<code>RESEND_API_KEY</code> and optional <code>EMAIL_FROM</code>) in your hosting environment to activate instant email alerts.
+            </div>
+          )}
           <div className="flex items-center justify-between gap-4 p-2 rounded-lg">
             <Label htmlFor="email-followers" className="font-normal">
               New Followers
@@ -884,6 +950,23 @@ export default function NotificationsSettingsPage() {
               checked={user?.notificationSettings?.emailOnNews ?? false}
               onCheckedChange={(checked) => handleSettingChange('emailOnNews', checked)}
             />
+          </div>
+          <Separator />
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+            <p className="text-xs text-muted-foreground min-w-0 truncate">
+              Alerts go to: <span className="font-semibold text-foreground">{user?.email || 'No email set'}</span>
+            </p>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={handleSendTestEmail}
+              disabled={sendingTestEmail || !user?.email}
+              className="rounded-full font-bold text-xs gap-1.5"
+            >
+              {sendingTestEmail ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />}
+              Send Test Email
+            </Button>
           </div>
         </CardContent>
       </Card>

@@ -172,14 +172,17 @@ export default function SpotifyPlayer({
   const effectiveYoutubeId = !ytFailed
     ? songMeta?.youtubeVideoId || resolvedFallback?.youtubeVideoId || null
     : null;
-  const useFullYouTubeAudio = variant === 'card' && Boolean(effectiveYoutubeId);
-
   const playableAudioUrl = useMemo(() => {
     if (songMeta?.previewUrl) return songMeta.previewUrl;
     if (resolvedFallback?.previewUrl) return resolvedFallback.previewUrl;
     if (rawUrl && !isRawSpotifyUrl) return rawUrl;
     return '';
   }, [songMeta?.previewUrl, resolvedFallback?.previewUrl, rawUrl, isRawSpotifyUrl]);
+
+  const useFullYouTubeAudio =
+    variant === 'card' &&
+    Boolean(effectiveYoutubeId) &&
+    !(isSnippetLoopMode && Boolean(playableAudioUrl));
 
   const legacy = parseLegacyTitleAndArtist(fallbackTitle || (!isRawSpotifyUrl ? '' : ''));
   const displayTitle = songMeta?.title?.trim() || resolvedFallback?.title?.trim() || legacy.title;
@@ -231,6 +234,12 @@ export default function SpotifyPlayer({
     window.addEventListener(AUDIO_PLAY_EVENT, onOtherPlay);
     return () => {
       window.removeEventListener(AUDIO_PLAY_EVENT, onOtherPlay);
+      if (audioRef.current && !audioRef.current.paused) {
+        audioRef.current.pause();
+      }
+      try {
+        ytPlayerRef.current?.pauseVideo?.();
+      } catch {}
     };
   }, [playerId]);
 
@@ -271,7 +280,7 @@ export default function SpotifyPlayer({
     const dur = duration || songMeta?.durationSec || 30;
     setCurrentTime(clip);
     setProgress(dur > 0 && clip > 0 ? Math.min(100, (clip / dur) * 100) : 0);
-  }, [readOnly, songMeta?.clipStartSec, songMeta?.durationSec, duration]);
+  }, [readOnly, songMeta?.clipStartSec, songMeta?.durationSec]);
 
   useEffect(() => {
     if (typeof songMeta?.durationSec === 'number' && songMeta.durationSec > 30 && duration <= 30) {
@@ -636,29 +645,14 @@ export default function SpotifyPlayer({
         } else {
           setProgress((elapsed / maxDur) * 100);
         }
-      }, 65);
+      }, 180);
       return () => window.clearInterval(timerId);
     }
 
-    const id = window.setInterval(() => {
-      const el = audioRef.current;
-      if (!el) return;
-      if (isSnippetLoopMode && el.currentTime >= SNIPPET_SECONDS - 0.1) {
-        el.currentTime = 0;
-        setCurrentTime(0);
-        setProgress(0);
-        return;
-      }
-      setCurrentTime(el.currentTime);
-      if (el.duration && Number.isFinite(el.duration)) {
-        setDuration(el.duration);
-        const cap = isSnippetLoopMode ? Math.min(el.duration, SNIPPET_SECONDS) : el.duration;
-        setProgress(Math.max(0, Math.min(100, (el.currentTime / cap) * 100)));
-      }
-    }, 65);
-    return () => window.clearInterval(id);
+    // Native <audio> drives playback updates smoothly via onTimeUpdate without fighting a fast polling interval.
+    return undefined;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isPlaying, isYtBuffering, useFullYouTubeAudio, ytReady, isSimulatedPlay, hasAudioError, playableAudioUrl, duration, initialClipStart]);
+  }, [isPlaying, isYtBuffering, useFullYouTubeAudio, ytReady, isSimulatedPlay, hasAudioError, playableAudioUrl, initialClipStart]);
 
   const lyricsLines = useMemo<SyncedLyricLine[]>(() => {
     if (hasTrustedStoredLyrics && songMeta?.lyrics) return songMeta.lyrics;
@@ -1142,12 +1136,19 @@ export default function SpotifyPlayer({
         <audio
           ref={audioRef}
           src={playableAudioUrl}
-          preload="metadata"
+          preload={isSnippetLoopMode ? 'auto' : 'metadata'}
+          playsInline
+          onWaiting={() => setIsYtBuffering(true)}
+          onPlaying={() => {
+            setIsYtBuffering(false);
+            setHasAudioError(false);
+          }}
+          onCanPlay={() => setIsYtBuffering(false)}
           onTimeUpdate={() => {
-            if (!audioRef.current || !audioRef.current.duration) return;
+            if (!audioRef.current || !audioRef.current.duration || !Number.isFinite(audioRef.current.duration)) return;
             const cur = audioRef.current.currentTime;
             const totalDur = audioRef.current.duration;
-            if (isSnippetLoopMode && cur >= SNIPPET_SECONDS - 0.1) {
+            if (isSnippetLoopMode && cur >= SNIPPET_SECONDS - 0.15) {
               audioRef.current.currentTime = 0;
               setCurrentTime(0);
               setProgress(0);
@@ -1176,6 +1177,7 @@ export default function SpotifyPlayer({
             setProgress(resetTime > 0 && maxDur > 0 ? (resetTime / maxDur) * 100 : 0);
           }}
           onError={() => {
+            setIsYtBuffering(false);
             setHasAudioError(true);
             if (isPlaying) {
               setIsSimulatedPlay(true);

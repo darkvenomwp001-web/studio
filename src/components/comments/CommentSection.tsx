@@ -452,7 +452,7 @@ export default function CommentSection({ storyId, chapterId, quote }: CommentSec
   const handleCommentDelete = async (commentId: string) => {
     const storyRef = doc(db, 'stories', storyId);
     
-    return runTransaction(db, async (transaction) => {
+    await runTransaction(db, async (transaction) => {
         const storySnap = await transaction.get(storyRef);
         if (!storySnap.exists()) throw "Story not found";
 

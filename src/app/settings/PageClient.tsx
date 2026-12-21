@@ -116,13 +116,13 @@ export default function SettingsHubPage() {
         </div>
         <div className="space-y-1.5 text-center sm:text-left flex-1 min-w-0 w-full">
             <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2 min-w-0">
-              <h1 className="text-xl sm:text-3xl font-headline font-bold text-foreground break-words">Settings & Control Hub</h1>
-              <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider px-2.5 py-1 rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 whitespace-nowrap shrink-0">
-                <CheckCircle2 className="h-3 w-3" /> {APP_VERSION_LABEL} Synced
+              <h1 className="text-xl sm:text-3xl font-headline font-bold text-foreground break-words">Settings</h1>
+              <span className="inline-flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider px-2.5 py-1 rounded-full bg-primary/10 text-primary whitespace-nowrap shrink-0">
+                <CheckCircle2 className="h-3 w-3" /> {APP_VERSION_LABEL}
               </span>
             </div>
             <p className="text-muted-foreground text-xs sm:text-sm font-medium break-words">
-              Manage your credentials, sunset automation, reading preferences, and profile appearance.
+              Manage your account, reading comfort, notifications, and privacy preferences.
             </p>
         </div>
       </header>
@@ -131,11 +131,11 @@ export default function SettingsHubPage() {
         {/* Owner Administration (Only visible to @arnv) */}
         {isOwner && (
           <section className="space-y-2.5 w-full min-w-0">
-            <h2 className="text-[10px] uppercase tracking-[0.22em] font-black text-primary px-2">Owner Control Room</h2>
+            <h2 className="text-[10px] uppercase tracking-[0.22em] font-black text-primary px-2">Administration</h2>
             <Card className="w-full min-w-0 rounded-3xl sm:rounded-[2.5rem] border-2 border-primary/40 shadow-2xl bg-primary/5 backdrop-blur-xl overflow-hidden">
               <CardContent className="p-1.5 sm:p-2 space-y-1 min-w-0">
-                  <SettingsLink href="/admin" icon={Crown} title="Admin Access Panel" description="Platform moderation, user management, and system status." iconColor="text-primary" bgColor="bg-primary/20" badge="Owner Only" />
-                  <SettingsLink href="/admin/carousel" icon={LayoutGrid} title="Homepage Carousel Studio" description="Manage homepage featured banner slides and action links." iconColor="text-accent" bgColor="bg-accent/20" badge="Admin" />
+                  <SettingsLink href="/admin" icon={Crown} title="Admin Panel" description="Manage members, moderation, and site settings." iconColor="text-primary" bgColor="bg-primary/20" badge="Owner Only" />
+                  <SettingsLink href="/admin/carousel" icon={LayoutGrid} title="Carousel Studio" description="Edit featured banners and resize homepage book cover cards." iconColor="text-accent" bgColor="bg-accent/20" badge="Admin" />
               </CardContent>
             </Card>
           </section>
@@ -155,58 +155,58 @@ export default function SettingsHubPage() {
 
         {/* Profile & Security */}
         <section className="space-y-2.5 w-full min-w-0">
-          <h2 className="text-[10px] uppercase tracking-[0.22em] font-black text-muted-foreground/60 px-2">Account & Credentials</h2>
+          <h2 className="text-[10px] uppercase tracking-[0.22em] font-black text-muted-foreground/60 px-2">Account & Security</h2>
           <Card className="w-full min-w-0 rounded-3xl sm:rounded-[2.5rem] border border-white/75 dark:border-white/[0.12] shadow-xl bg-card/60 backdrop-blur-xl overflow-hidden">
             <CardContent className="p-1.5 sm:p-2 space-y-1 min-w-0">
-                <SettingsLink href="/settings/profile" icon={UserCog} title="Edit Profile" description="Update your display name, bio, and avatar image." iconColor="text-blue-500" bgColor="bg-blue-500/10" />
-                <SettingsLink href="/settings/account" icon={KeyRound} title="Email & Password" description="Secure your login credentials and security keys." iconColor="text-orange-500" bgColor="bg-orange-500/10" />
-                <SettingsLink href="/settings/safety" icon={Shield} title="Safety & Privacy" description="Manage blocked users, close friends, and content filters." iconColor="text-red-500" bgColor="bg-red-500/10" />
+                <SettingsLink href="/settings/profile" icon={UserCog} title="Edit Profile" description="Update your display name, bio, and profile photo." iconColor="text-blue-500" bgColor="bg-blue-500/10" />
+                <SettingsLink href="/settings/account" icon={KeyRound} title="Email & Password" description="Update your sign-in email and password." iconColor="text-orange-500" bgColor="bg-orange-500/10" />
+                <SettingsLink href="/settings/safety" icon={Shield} title="Safety & Privacy" description="Manage blocked accounts, close friends, and content filters." iconColor="text-red-500" bgColor="bg-red-500/10" />
             </CardContent>
           </Card>
         </section>
 
         {/* Experience & Personalization */}
         <section className="space-y-2.5 w-full min-w-0">
-          <h2 className="text-[10px] uppercase tracking-[0.22em] font-black text-muted-foreground/60 px-2">Atmosphere & Reader</h2>
+          <h2 className="text-[10px] uppercase tracking-[0.22em] font-black text-muted-foreground/60 px-2">Appearance & Reading</h2>
           <Card className="w-full min-w-0 rounded-3xl sm:rounded-[2.5rem] border border-white/75 dark:border-white/[0.12] shadow-xl bg-card/60 backdrop-blur-xl overflow-hidden">
             <CardContent className="p-1.5 sm:p-2 space-y-1 min-w-0">
                 <SettingsLink 
                   href="/settings/appearance" 
                   icon={Palette} 
                   title="Appearance & Toolbar" 
-                  description="Bottom toolbar liquid glass styles, custom colors, and night mode." 
+                  description="Choose your theme colors, dark mode, and bottom bar style." 
                   iconColor="text-pink-500" 
                   bgColor="bg-pink-500/10" 
                   badge="New"
                 />
-                <SettingsLink href="/settings/reader" icon={BookMarked} title="Reader Preferences" description="Fine-tune navigation gestures, auto-scroll, and line-focus mode." iconColor="text-orange-400" bgColor="bg-orange-400/10" />
-                <SettingsLink href="/settings/notifications" icon={Bell} title="Alerts & Push" description="Configure chapter alerts and activity notifications." iconColor="text-yellow-500" bgColor="bg-yellow-500/10" />
-                <SettingsLink href="/settings/messaging" icon={MessageCircle} title="Chat & Inbox" description="Control who can send you direct messages and letters." iconColor="text-emerald-500" bgColor="bg-emerald-500/10" />
+                <SettingsLink href="/settings/reader" icon={BookMarked} title="Reader Preferences" description="Customize text size, reading comfort, and page controls." iconColor="text-orange-400" bgColor="bg-orange-400/10" />
+                <SettingsLink href="/settings/notifications" icon={Bell} title="Notifications & Email" description="Manage phone alerts, chapter updates, and email notifications." iconColor="text-yellow-500" bgColor="bg-yellow-500/10" />
+                <SettingsLink href="/settings/messaging" icon={MessageCircle} title="Chat & Inbox" description="Control who can message you, read receipts, and chat privacy." iconColor="text-emerald-500" bgColor="bg-emerald-500/10" />
             </CardContent>
           </Card>
         </section>
         
-        {/* Memory & Journey */}
+        {/* Library & Stats */}
         <section className="space-y-2.5 w-full min-w-0">
-          <h2 className="text-[10px] uppercase tracking-[0.22em] font-black text-muted-foreground/60 px-2">Memory & Archives</h2>
+          <h2 className="text-[10px] uppercase tracking-[0.22em] font-black text-muted-foreground/60 px-2">Library & Progress</h2>
           <Card className="w-full min-w-0 rounded-3xl sm:rounded-[2.5rem] border border-white/75 dark:border-white/[0.12] shadow-xl bg-card/60 backdrop-blur-xl overflow-hidden">
             <CardContent className="p-1.5 sm:p-2 space-y-1 min-w-0">
-                <SettingsLink href="/settings/data" icon={Database} title="Storage & Memory" description="Manage offline cache, downloaded stories, and storage cleanup." iconColor="text-teal-500" bgColor="bg-teal-500/10" />
-                <SettingsLink href="/settings/archives" icon={Archive} title="Archives & Hidden Nodes" description="View retracted chapters and hidden story items." iconColor="text-purple-400" bgColor="bg-purple-400/10" />
-                <SettingsLink href="/settings/echoes" icon={Star} title="My Journey & Echoes" description="Review earned achievements and reading milestones." iconColor="text-amber-500" bgColor="bg-amber-500/10" />
+                <SettingsLink href="/settings/data" icon={Database} title="Storage & Downloads" description="Manage saved offline stories and free up device space." iconColor="text-teal-500" bgColor="bg-teal-500/10" />
+                <SettingsLink href="/settings/archives" icon={Archive} title="Archived Stories" description="View stories and chapters you have archived or hidden." iconColor="text-purple-400" bgColor="bg-purple-400/10" />
+                <SettingsLink href="/settings/echoes" icon={Star} title="Writer Stats" description="Track your story reads, votes, top chapters, and milestones." iconColor="text-amber-500" bgColor="bg-amber-500/10" badge="Updated" />
             </CardContent>
           </Card>
         </section>
 
-        {/* Support & Legal */}
+        {/* Help & Policies */}
         <section className="space-y-2.5 w-full min-w-0">
-          <h2 className="text-[10px] uppercase tracking-[0.22em] font-black text-muted-foreground/60 px-2">Support & Rules</h2>
+          <h2 className="text-[10px] uppercase tracking-[0.22em] font-black text-muted-foreground/60 px-2">Help & Policies</h2>
           <Card className="w-full min-w-0 rounded-3xl sm:rounded-[2.5rem] border border-white/75 dark:border-white/[0.12] shadow-xl bg-card/60 backdrop-blur-xl overflow-hidden">
             <CardContent className="p-1.5 sm:p-2 space-y-1 min-w-0">
-              <SettingsLink href="/settings/features" icon={HelpCircle} title="Platform Guide" description="Overview of features, collaboration, and writing tools." iconColor="text-blue-400" bgColor="bg-blue-400/10" />
-              <SettingsLink href="/settings/terms" icon={FileText} title="Rules & Terms" description="Read our community guidelines and terms of service." iconColor="text-muted-foreground" bgColor="bg-muted" />
-              <SettingsLink href="/settings/privacy" icon={ShieldCheck} title="Privacy Policy" description="How your data is protected and stored." iconColor="text-muted-foreground" bgColor="bg-muted" />
-              <SettingsLink href="/settings/help" icon={Info} title="Help & Feedback" description="Report issues or contact platform support." iconColor="text-muted-foreground" bgColor="bg-muted" />
+              <SettingsLink href="/settings/features" icon={HelpCircle} title="Platform Guide" description="Interactive walkthrough of reading, library, writing, and chat features." iconColor="text-blue-400" bgColor="bg-blue-400/10" badge="Interactive" />
+              <SettingsLink href="/settings/terms" icon={FileText} title="Rules & Terms" description="Community guidelines, author rights, and platform terms." iconColor="text-muted-foreground" bgColor="bg-muted" />
+              <SettingsLink href="/settings/privacy" icon={ShieldCheck} title="Privacy Policy" description="How we collect, protect, and respect your personal information." iconColor="text-muted-foreground" bgColor="bg-muted" />
+              <SettingsLink href="/settings/help" icon={Info} title="Help & Feedback" description="Report a problem or reach out to our support team." iconColor="text-muted-foreground" bgColor="bg-muted" />
             </CardContent>
           </Card>
         </section>
@@ -224,8 +224,8 @@ export default function SettingsHubPage() {
       </div>
       
       <footer className="pt-8 text-center w-full min-w-0">
-        <p className="text-[10px] text-muted-foreground/40 uppercase tracking-[0.2em] sm:tracking-[0.35em] font-black break-words">
-          DVHIDEOUT {APP_VERSION_LABEL.toUpperCase()} • SETTINGS HUB
+        <p className="text-[11px] text-muted-foreground/60 font-medium break-words">
+          DVHIDEOUT • {APP_VERSION_LABEL}
         </p>
       </footer>
     </div>

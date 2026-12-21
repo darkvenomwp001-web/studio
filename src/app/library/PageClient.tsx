@@ -1,31 +1,33 @@
 'use client';
 
-import { useAuth } from '@/hooks/useAuth';
-import Link from 'next/link';
-import {
-  Loader2,
-  Library,
-  BookOpen,
-  Search,
-  LayoutGrid,
-  List,
-  DownloadCloud,
-  CheckCircle2,
-  WifiOff,
-  X,
-  Trash2,
-} from 'lucide-react';
-import { Button } from '@/components/ui/button';
-import YourStoryCard from '@/components/shared/YourStoryCard';
 import { useState, useMemo, useEffect, useCallback } from 'react';
-import { Input } from '@/components/ui/input';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import LibraryListItemCard from '@/components/shared/LibraryListItemCard';
-import { doc, getDoc } from 'firebase/firestore';
+import Link from 'next/link';
+import { doc, getDoc, updateDoc } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
+import { useAuth } from '@/hooks/useAuth';
 import { useToast } from '@/hooks/use-toast';
+import { useOnlineStatus } from '@/hooks/useOnlineStatus';
 import Header from '@/components/layout/Header';
 import BottomNavigationBar from '@/components/layout/BottomNavigationBar';
+import LibraryStoryTile from '@/components/library/LibraryStoryTile';
+import ReadingListsTab from '@/components/library/ReadingListsTab';
+import ShelfNotesTab from '@/components/library/ShelfNotesTab';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -38,7 +40,25 @@ import {
   AlertDialogTrigger,
 } from '@/components/ui/alert-dialog';
 import { cn } from '@/lib/utils';
-import { useOnlineStatus } from '@/hooks/useOnlineStatus';
+import {
+  Loader2,
+  Library,
+  BookOpen,
+  Archive,
+  Layers,
+  NotebookPen,
+  Search,
+  LayoutGrid,
+  List,
+  ArrowUpDown,
+  DownloadCloud,
+  Check,
+  WifiOff,
+  X,
+  Trash2,
+  Star,
+  Plus,
+} from 'lucide-react';
 import {
   saveStoryOffline,
   clearAllOfflineStories,
@@ -49,12 +69,55 @@ import {
   type OfflineStory,
   type ReadingProgress,
 } from '@/lib/offline-db';
-import type { ReadingListItem } from '@/types';
+import type { CustomReadingList, ReadingListItem, ShelfNote } from '@/types';
 
-type FilterTab = 'all' | 'reading' | 'offline' | 'ongoing' | 'completed';
+type LibraryTab = 'current' | 'archive' | 'lists' | 'shelf-notes';
+type SortOption = 'progress-desc' | 'updated-desc' | 'added-desc' | 'title-asc';
+type SavedFilter = 'all' | 'starred';
+
+interface LibraryMeta {
+  archivedStoryIds: string[];
+  starredStoryIds: string[];
+  customReadingLists: CustomReadingList[];
+  shelfNotes: ShelfNote[];
+}
+
+const SORT_LABELS: Record<SortOption, string> = {
+  'progress-desc': 'Recently read',
+  'updated-desc': 'Recently updated',
+  'added-desc': 'Recently added',
+  'title-asc': 'Title (A–Z)',
+};
 
 const LIBRARY_VERIFY_TTL_MS = 60_000;
 let cachedVerifiedIds: { key: string; ids: Set<string>; at: number } | null = null;
+
+function getStorageKey(uid?: string | null) {
+  return `dvhideout_library_meta_${uid || 'guest'}`;
+}
+
+function readLocalMeta(uid?: string | null): Partial<LibraryMeta> {
+  if (typeof window === 'undefined') return {};
+  try {
+    const raw = localStorage.getItem(getStorageKey(uid));
+    return raw ? (JSON.parse(raw) as Partial<LibraryMeta>) : {};
+  } catch {
+    return {};
+  }
+}
+
+function writeLocalMeta(uid: string | null | undefined, meta: LibraryMeta) {
+  if (typeof window === 'undefined') return;
+  try {
+    localStorage.setItem(getStorageKey(uid), JSON.stringify(meta));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+function sanitizeForFirestore<T>(val: T): T {
+  return JSON.parse(JSON.stringify(val));
+}
 
 export default function LibraryPage() {
   const { user, loading } = useAuth();
@@ -62,18 +125,98 @@ export default function LibraryPage() {
   const isOnline = useOnlineStatus();
   const isOffline = !isOnline;
 
+  const [activeTab, setActiveTab] = useState<LibraryTab>('current');
+  const [searchOpen, setSearchOpen] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
-  const [sortBy, setSortBy] = useState('updated-desc');
-  const [filterStatus, setFilterStatus] = useState<FilterTab>('all');
+  const [sortBy, setSortBy] = useState<SortOption>('progress-desc');
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
+  const [savedFilter, setSavedFilter] = useState<SavedFilter>('all');
+
   const [isSyncingAll, setIsSyncingAll] = useState(false);
   const [syncProgress, setSyncProgress] = useState<{ done: number; total: number } | null>(null);
   const [isClearingOffline, setIsClearingOffline] = useState(false);
-  const [existingStoryIds, setExistingStoryIds] = useState<Set<string> | null>(() => cachedVerifiedIds?.ids ?? null);
+  const [existingStoryIds, setExistingStoryIds] = useState<Set<string> | null>(
+    () => cachedVerifiedIds?.ids ?? null
+  );
   const [offlineStories, setOfflineStories] = useState<OfflineStory[]>([]);
   const [progressMap, setProgressMap] = useState<Record<string, ReadingProgress>>({});
 
+  // Custom library organization metadata (Archive, Starred, Reading Lists, Shelf Notes)
+  const [meta, setMeta] = useState<LibraryMeta>({
+    archivedStoryIds: [],
+    starredStoryIds: [],
+    customReadingLists: [],
+    shelfNotes: [],
+  });
+
+  // Cross-tab quick actions
+  const [addToListStory, setAddToListStory] = useState<ReadingListItem | OfflineStory | null>(null);
+  const [quickListName, setQuickListName] = useState('');
+  const [shelfNoteEditStory, setShelfNoteEditStory] = useState<ReadingListItem | OfflineStory | null>(null);
+
   const readingList = user?.readingList || [];
+
+  // Read ?tab= query param cleanly on mount without requiring a Suspense boundary
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    const tabParam = params.get('tab');
+    if (tabParam === 'archive' || tabParam === 'lists' || tabParam === 'shelf-notes' || tabParam === 'current') {
+      setActiveTab(tabParam);
+    }
+  }, []);
+
+  // Hydrate library metadata from user profile + localStorage mirror
+  useEffect(() => {
+    const local = readLocalMeta(user?.id);
+    const next: LibraryMeta = {
+      archivedStoryIds: Array.isArray(user?.archivedStoryIds)
+        ? user!.archivedStoryIds!
+        : Array.isArray(local.archivedStoryIds)
+        ? local.archivedStoryIds
+        : [],
+      starredStoryIds: Array.isArray(user?.starredStoryIds)
+        ? user!.starredStoryIds!
+        : Array.isArray(local.starredStoryIds)
+        ? local.starredStoryIds
+        : [],
+      customReadingLists: Array.isArray(user?.customReadingLists)
+        ? user!.customReadingLists!
+        : Array.isArray(local.customReadingLists)
+        ? local.customReadingLists
+        : [],
+      shelfNotes: Array.isArray(user?.shelfNotes)
+        ? user!.shelfNotes!
+        : Array.isArray(local.shelfNotes)
+        ? local.shelfNotes
+        : [],
+    };
+    setMeta(next);
+    writeLocalMeta(user?.id, next);
+  }, [
+    user?.id,
+    user?.archivedStoryIds,
+    user?.starredStoryIds,
+    user?.customReadingLists,
+    user?.shelfNotes,
+  ]);
+
+  const persistMetaPatch = useCallback(
+    async (patch: Partial<LibraryMeta>) => {
+      setMeta((prev) => {
+        const merged = { ...prev, ...patch };
+        writeLocalMeta(user?.id, merged);
+        return merged;
+      });
+      if (!user?.id || !db || isOffline) return;
+      try {
+        await updateDoc(doc(db, 'users', user.id), sanitizeForFirestore(patch));
+      } catch {
+        // Optimistic localStorage copy remains intact if network drops momentarily
+      }
+    },
+    [user?.id, isOffline]
+  );
 
   const refreshOfflineData = useCallback(async () => {
     const [saved, progress] = await Promise.all([
@@ -101,6 +244,14 @@ export default function LibraryPage() {
     }
     return map;
   }, [offlineStories]);
+
+  const offlineStoryIds = useMemo(() => new Set(offlineStoryMap.keys()), [offlineStoryMap]);
+  const archivedStoryIds = useMemo(() => new Set(meta.archivedStoryIds), [meta.archivedStoryIds]);
+  const starredStoryIds = useMemo(() => new Set(meta.starredStoryIds), [meta.starredStoryIds]);
+  const shelfNoteStoryIds = useMemo(
+    () => new Set(meta.shelfNotes.map((n) => n.storyId)),
+    [meta.shelfNotes]
+  );
 
   // Silently verify cloud reading list items in the background without blocking navigation or UI
   useEffect(() => {
@@ -152,8 +303,7 @@ export default function LibraryPage() {
         }
       } catch {
         if (!cancelled) {
-          const fallback = new Set(ids);
-          setExistingStoryIds(fallback);
+          setExistingStoryIds(new Set(ids));
         }
       }
     };
@@ -189,7 +339,7 @@ export default function LibraryPage() {
     return Array.from(map.values());
   }, [isOffline, readingList, existingStoryIds, offlineStories, offlineStoryMap]);
 
-  // Automatically background-cache the next chapter for library stories when connected
+  // Background-cache next chapter for library stories when online
   useEffect(() => {
     if (isOffline || isSyncingAll || combinedLibraryStories.length === 0) return;
 
@@ -197,7 +347,11 @@ export default function LibraryPage() {
     const backgroundCacheNextChapters = async () => {
       for (const item of combinedLibraryStories) {
         if (cancelled) break;
-        await prefetchNextChapterForLibraryStory(item, undefined, progressMap[item.id] || null).catch(() => {});
+        await prefetchNextChapterForLibraryStory(
+          item,
+          undefined,
+          progressMap[item.id] || null
+        ).catch(() => {});
       }
     };
 
@@ -207,100 +361,214 @@ export default function LibraryPage() {
     };
   }, [isOffline, isSyncingAll, combinedLibraryStories, progressMap]);
 
-  const counts = useMemo(() => {
-    let offline = 0;
-    let reading = 0;
-    let ongoing = 0;
-    let completed = 0;
-
-    for (const s of combinedLibraryStories) {
-      if (offlineStoryMap.has(s.id)) offline++;
-      if (progressMap[s.id]) reading++;
-      const status = s.status?.toLowerCase();
-      if (status === 'ongoing') ongoing++;
-      if (status === 'completed') completed++;
-    }
-
-    return {
-      all: combinedLibraryStories.length,
-      reading,
-      offline,
-      ongoing,
-      completed,
-    };
-  }, [combinedLibraryStories, offlineStoryMap, progressMap]);
-
-  const filteredAndSortedList = useMemo(() => {
-    // Strictly deduplicate before filtering/sorting
-    const uniqueMap = new Map<string, ReadingListItem | OfflineStory>();
-    for (const s of combinedLibraryStories) {
-      if (s && s.id && !uniqueMap.has(s.id)) {
-        uniqueMap.set(s.id, s);
-      }
-    }
-    let stories = Array.from(uniqueMap.values());
-
-    if (searchTerm.trim()) {
-      const term = searchTerm.trim().toLowerCase();
-      stories = stories.filter(
-        (s) =>
-          s.title.toLowerCase().includes(term) ||
-          s.author?.username?.toLowerCase().includes(term)
-      );
-    }
-
-    switch (filterStatus) {
-      case 'reading':
-        stories = stories.filter((s) => Boolean(progressMap[s.id]));
-        break;
-      case 'offline':
-        stories = stories.filter((s) => offlineStoryMap.has(s.id));
-        break;
-      case 'ongoing':
-        stories = stories.filter((s) => s.status?.toLowerCase() === 'ongoing');
-        break;
-      case 'completed':
-        stories = stories.filter((s) => s.status?.toLowerCase() === 'completed');
-        break;
-      case 'all':
-      default:
-        break;
-    }
-
-    const indexMap = new Map<string, number>();
+  const indexMap = useMemo(() => {
+    const m = new Map<string, number>();
     readingList.forEach((story, index) => {
-      if (story?.id && !indexMap.has(story.id)) {
-        indexMap.set(story.id, index);
-      }
+      if (story?.id && !m.has(story.id)) m.set(story.id, index);
     });
+    return m;
+  }, [readingList]);
 
-    stories.sort((a, b) => {
-      switch (sortBy) {
-        case 'title-asc':
-          return a.title.localeCompare(b.title);
-        case 'progress-desc': {
-          const pA = progressMap[a.id]?.updatedAt || 0;
-          const pB = progressMap[b.id]?.updatedAt || 0;
-          return pB - pA;
+  const sortStories = useCallback(
+    (list: (ReadingListItem | OfflineStory)[], prioritizeStarred = false) => {
+      const copy = [...list];
+      copy.sort((a, b) => {
+        if (prioritizeStarred) {
+          const sa = starredStoryIds.has(a.id) ? 1 : 0;
+          const sb = starredStoryIds.has(b.id) ? 1 : 0;
+          if (sa !== sb) return sb - sa;
         }
-        case 'added-desc':
-          return (indexMap.get(b.id) ?? -1) - (indexMap.get(a.id) ?? -1);
-        case 'updated-desc':
-        default: {
-          const dateA = parseSafeTimestamp(a.lastUpdated)?.getTime() || 0;
-          const dateB = parseSafeTimestamp(b.lastUpdated)?.getTime() || 0;
-          return dateB - dateA;
+        switch (sortBy) {
+          case 'title-asc':
+            return a.title.localeCompare(b.title);
+          case 'added-desc':
+            return (indexMap.get(b.id) ?? -1) - (indexMap.get(a.id) ?? -1);
+          case 'updated-desc': {
+            const dateA = parseSafeTimestamp(a.lastUpdated)?.getTime() || 0;
+            const dateB = parseSafeTimestamp(b.lastUpdated)?.getTime() || 0;
+            return dateB - dateA;
+          }
+          case 'progress-desc':
+          default: {
+            const pA = progressMap[a.id]?.updatedAt || 0;
+            const pB = progressMap[b.id]?.updatedAt || 0;
+            if (pA !== pB) return pB - pA;
+            const dA = parseSafeTimestamp(a.lastUpdated)?.getTime() || 0;
+            const dB = parseSafeTimestamp(b.lastUpdated)?.getTime() || 0;
+            return dB - dA;
+          }
         }
-      }
-    });
+      });
+      return copy;
+    },
+    [sortBy, progressMap, indexMap, starredStoryIds]
+  );
 
-    return stories;
-  }, [combinedLibraryStories, searchTerm, filterStatus, sortBy, readingList, progressMap, offlineStoryMap]);
+  const filterBySearch = useCallback(
+    (list: (ReadingListItem | OfflineStory)[]) => {
+      const q = searchTerm.trim().toLowerCase();
+      if (!q) return list;
+      return list.filter(
+        (s) =>
+          s.title.toLowerCase().includes(q) ||
+          s.author?.username?.toLowerCase().includes(q)
+      );
+    },
+    [searchTerm]
+  );
+
+  const currentReadStories = useMemo(
+    () => combinedLibraryStories.filter((s) => !archivedStoryIds.has(s.id)),
+    [combinedLibraryStories, archivedStoryIds]
+  );
+
+  const archivedStories = useMemo(
+    () => sortStories(filterBySearch(combinedLibraryStories.filter((s) => archivedStoryIds.has(s.id)))),
+    [combinedLibraryStories, archivedStoryIds, filterBySearch, sortStories]
+  );
+
+  const availableOfflineStories = useMemo(
+    () =>
+      sortStories(
+        filterBySearch(currentReadStories.filter((s) => offlineStoryIds.has(s.id)))
+      ),
+    [currentReadStories, offlineStoryIds, filterBySearch, sortStories]
+  );
+
+  const savedStories = useMemo(() => {
+    const base =
+      savedFilter === 'starred'
+        ? currentReadStories.filter((s) => starredStoryIds.has(s.id))
+        : currentReadStories;
+    return sortStories(filterBySearch(base), savedFilter === 'all');
+  }, [currentReadStories, savedFilter, starredStoryIds, filterBySearch, sortStories]);
+
+  const totalOfflineCount = useMemo(
+    () => combinedLibraryStories.filter((s) => offlineStoryIds.has(s.id)).length,
+    [combinedLibraryStories, offlineStoryIds]
+  );
 
   const allSavedOffline = useMemo(() => {
     if (combinedLibraryStories.length === 0) return false;
-    return combinedLibraryStories.every((s) => offlineStoryMap.has(s.id));
-  }, [combinedLibraryStories, offlineStoryMap]);
+    return combinedLibraryStories.every((s) => offlineStoryIds.has(s.id));
+  }, [combinedLibraryStories, offlineStoryIds]);
+
+  // Actions
+  const handleToggleStar = useCallback(
+    async (storyId: string) => {
+      const isStarred = meta.starredStoryIds.includes(storyId);
+      const next = isStarred
+        ? meta.starredStoryIds.filter((id) => id !== storyId)
+        : [storyId, ...meta.starredStoryIds];
+      await persistMetaPatch({ starredStoryIds: next });
+      toast({
+        title: isStarred ? 'Removed from starred' : 'Starred to Saved Stories',
+      });
+    },
+    [meta.starredStoryIds, persistMetaPatch, toast]
+  );
+
+  const handleToggleArchive = useCallback(
+    async (storyId: string) => {
+      const isArchived = meta.archivedStoryIds.includes(storyId);
+      const next = isArchived
+        ? meta.archivedStoryIds.filter((id) => id !== storyId)
+        : [storyId, ...meta.archivedStoryIds];
+      await persistMetaPatch({ archivedStoryIds: next });
+      toast({
+        title: isArchived ? 'Moved to Current Reads' : 'Moved to Archive',
+      });
+    },
+    [meta.archivedStoryIds, persistMetaPatch, toast]
+  );
+
+  const handleCreateReadingList = useCallback(
+    async (name: string, description: string, isPublic: boolean) => {
+      const now = new Date().toISOString();
+      const newList: CustomReadingList = {
+        id: `list_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+        name,
+        description: description || undefined,
+        storyIds: [],
+        isPublic,
+        createdAt: now,
+        updatedAt: now,
+      };
+      await persistMetaPatch({ customReadingLists: [newList, ...meta.customReadingLists] });
+    },
+    [meta.customReadingLists, persistMetaPatch]
+  );
+
+  const handleUpdateReadingList = useCallback(
+    async (
+      listId: string,
+      patch: Partial<Pick<CustomReadingList, 'name' | 'description' | 'isPublic' | 'storyIds'>>
+    ) => {
+      const now = new Date().toISOString();
+      const next = meta.customReadingLists.map((list) =>
+        list.id === listId ? { ...list, ...patch, updatedAt: now } : list
+      );
+      await persistMetaPatch({ customReadingLists: next });
+    },
+    [meta.customReadingLists, persistMetaPatch]
+  );
+
+  const handleDeleteReadingList = useCallback(
+    async (listId: string) => {
+      const next = meta.customReadingLists.filter((list) => list.id !== listId);
+      await persistMetaPatch({ customReadingLists: next });
+    },
+    [meta.customReadingLists, persistMetaPatch]
+  );
+
+  const handleQuickToggleStoryInList = useCallback(
+    async (list: CustomReadingList, storyId: string) => {
+      const exists = list.storyIds.includes(storyId);
+      const nextIds = exists
+        ? list.storyIds.filter((id) => id !== storyId)
+        : [...list.storyIds, storyId];
+      await handleUpdateReadingList(list.id, { storyIds: nextIds });
+    },
+    [handleUpdateReadingList]
+  );
+
+  const handleQuickCreateAndAdd = useCallback(async () => {
+    const trimmed = quickListName.trim();
+    if (!trimmed || !addToListStory) return;
+    const now = new Date().toISOString();
+    const newList: CustomReadingList = {
+      id: `list_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+      name: trimmed,
+      storyIds: [addToListStory.id],
+      isPublic: true,
+      createdAt: now,
+      updatedAt: now,
+    };
+    await persistMetaPatch({ customReadingLists: [newList, ...meta.customReadingLists] });
+    setQuickListName('');
+    toast({ title: 'Created & added', description: `Added to "${trimmed}".` });
+  }, [quickListName, addToListStory, meta.customReadingLists, persistMetaPatch, toast]);
+
+  const handleSaveShelfNote = useCallback(
+    async (note: ShelfNote) => {
+      const others = meta.shelfNotes.filter((n) => n.storyId !== note.storyId);
+      await persistMetaPatch({ shelfNotes: [note, ...others] });
+    },
+    [meta.shelfNotes, persistMetaPatch]
+  );
+
+  const handleDeleteShelfNote = useCallback(
+    async (storyId: string) => {
+      const next = meta.shelfNotes.filter((n) => n.storyId !== storyId);
+      await persistMetaPatch({ shelfNotes: next });
+    },
+    [meta.shelfNotes, persistMetaPatch]
+  );
+
+  const handleOpenShelfNoteForStory = useCallback((story: ReadingListItem | OfflineStory) => {
+    setShelfNoteEditStory(story);
+    setActiveTab('shelf-notes');
+  }, []);
 
   const handleSyncAll = async () => {
     if (combinedLibraryStories.length === 0 || isOffline || isSyncingAll) return;
@@ -309,18 +577,16 @@ export default function LibraryPage() {
     setIsSyncingAll(true);
     setSyncProgress({ done: 0, total: toSync.length });
     toast({
-      title: 'Saving to device',
-      description: `Downloading ${toSync.length} ${toSync.length === 1 ? 'story' : 'stories'} for offline reading...`,
+      title: 'Saving offline',
+      description: `Downloading ${toSync.length} ${toSync.length === 1 ? 'story' : 'stories'} to this device...`,
     });
 
     let savedCount = 0;
     let failedCount = 0;
 
     for (let i = 0; i < toSync.length; i++) {
-      const item = toSync[i];
       try {
-        // Silent per-item saves prevent mid-loop state cascades and card duplication
-        await saveStoryOffline(item, { silent: true });
+        await saveStoryOffline(toSync[i], { silent: true });
         savedCount++;
       } catch {
         failedCount++;
@@ -334,19 +600,19 @@ export default function LibraryPage() {
 
     if (failedCount === 0) {
       toast({
-        title: 'Stories Saved',
-        description: `${savedCount} ${savedCount === 1 ? 'story is' : 'stories are'} ready to read offline.`,
+        title: 'All stories saved',
+        description: `${savedCount} ${savedCount === 1 ? 'story is' : 'stories are'} available offline.`,
       });
     } else if (savedCount > 0) {
       toast({
-        title: 'Partially Saved',
-        description: `Saved ${savedCount} stories. ${failedCount} failed to sync.`,
+        title: 'Partially saved',
+        description: `Saved ${savedCount} stories. ${failedCount} failed.`,
         variant: 'destructive',
       });
     } else {
       toast({
-        title: 'Save Failed',
-        description: 'Make sure you have a stable connection to finish saving.',
+        title: 'Save failed',
+        description: 'Check your connection and try again.',
         variant: 'destructive',
       });
     }
@@ -357,7 +623,7 @@ export default function LibraryPage() {
     try {
       await clearAllOfflineStories();
       await refreshOfflineData();
-      toast({ title: 'Offline storage cleared', description: 'Removed downloaded stories from this device.' });
+      toast({ title: 'Offline storage cleared' });
     } finally {
       setIsClearingOffline(false);
     }
@@ -365,34 +631,179 @@ export default function LibraryPage() {
 
   const showSignInPrompt = !user && !isOffline && offlineStories.length === 0;
   const isInitialLoading = loading && !user && offlineStories.length === 0;
+  const syncPercent = syncProgress
+    ? Math.round((syncProgress.done / Math.max(1, syncProgress.total)) * 100)
+    : 0;
 
-  const filterTabs: { id: FilterTab; label: string; count: number }[] = [
-    { id: 'all', label: 'All', count: counts.all },
-    { id: 'reading', label: 'In Progress', count: counts.reading },
-    { id: 'offline', label: 'Offline Saved', count: counts.offline },
-    { id: 'ongoing', label: 'Ongoing', count: counts.ongoing },
-    { id: 'completed', label: 'Completed', count: counts.completed },
+  const tabs: { id: LibraryTab; label: string; icon: typeof BookOpen }[] = [
+    { id: 'current', label: 'Current Reads', icon: BookOpen },
+    { id: 'archive', label: 'Archive', icon: Archive },
+    { id: 'lists', label: 'Reading Lists', icon: Layers },
+    { id: 'shelf-notes', label: 'Shelf Notes', icon: NotebookPen },
   ];
 
-  const syncPercent = syncProgress ? Math.round((syncProgress.done / Math.max(1, syncProgress.total)) * 100) : 0;
+  const renderUtilityBar = (count: number, noun = 'story') => (
+    <div className="space-y-3">
+      <div className="flex items-center justify-between gap-2 min-h-[40px]">
+        <span className="text-sm text-muted-foreground tabular-nums whitespace-nowrap">
+          {count} {count === 1 ? noun : noun === 'story' ? 'stories' : `${noun}s`}
+        </span>
+
+        <div className="flex items-center gap-1.5 shrink-0">
+          {/* Icon-only Search toggle */}
+          <button
+            type="button"
+            onClick={() => {
+              setSearchOpen((prev) => {
+                if (prev) setSearchTerm('');
+                return !prev;
+              });
+            }}
+            aria-label="Search library"
+            className={cn(
+              'h-9 w-9 rounded-full flex items-center justify-center transition-colors',
+              searchOpen
+                ? 'bg-primary/15 text-primary'
+                : 'text-muted-foreground hover:text-foreground hover:bg-muted/70'
+            )}
+          >
+            {searchOpen ? <X className="h-[18px] w-[18px]" /> : <Search className="h-[18px] w-[18px]" />}
+          </button>
+
+          {/* Compact Sort pill matching reference */}
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <button
+                type="button"
+                className="h-9 px-3 rounded-full bg-muted/70 hover:bg-muted text-foreground text-xs sm:text-sm font-medium inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
+              >
+                <ArrowUpDown className="h-3.5 w-3.5 text-muted-foreground" />
+                <span>{SORT_LABELS[sortBy]}</span>
+              </button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-48 rounded-xl">
+              {(Object.keys(SORT_LABELS) as SortOption[]).map((opt) => (
+                <DropdownMenuItem
+                  key={opt}
+                  onClick={() => setSortBy(opt)}
+                  className="justify-between cursor-pointer py-2.5"
+                >
+                  <span>{SORT_LABELS[opt]}</span>
+                  {sortBy === opt && <Check className="h-4 w-4 text-primary" />}
+                </DropdownMenuItem>
+              ))}
+            </DropdownMenuContent>
+          </DropdownMenu>
+
+          {/* Icon-only Grid / List toggle (no unnecessary text label) */}
+          <button
+            type="button"
+            onClick={() => setViewMode((v) => (v === 'grid' ? 'list' : 'grid'))}
+            aria-label={viewMode === 'grid' ? 'Switch to list view' : 'Switch to grid view'}
+            title={viewMode === 'grid' ? 'List view' : 'Grid view'}
+            className="h-9 w-9 rounded-full flex items-center justify-center text-foreground hover:bg-muted/70 transition-colors"
+          >
+            {viewMode === 'grid' ? (
+              <List className="h-[19px] w-[19px]" />
+            ) : (
+              <LayoutGrid className="h-[19px] w-[19px]" />
+            )}
+          </button>
+        </div>
+      </div>
+
+      {searchOpen && (
+        <div className="relative">
+          <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground pointer-events-none" />
+          <Input
+            autoFocus
+            value={searchTerm}
+            onChange={(e) => setSearchTerm(e.target.value)}
+            placeholder="Search stories or authors..."
+            className="pl-10 pr-10 h-10 rounded-xl bg-muted/40 border-border/50"
+          />
+          {searchTerm && (
+            <button
+              type="button"
+              onClick={() => setSearchTerm('')}
+              aria-label="Clear search"
+              className="absolute right-2 top-1/2 -translate-y-1/2 h-7 w-7 rounded-full flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          )}
+        </div>
+      )}
+    </div>
+  );
+
+  const renderStoryCollection = (stories: (ReadingListItem | OfflineStory)[]) => {
+    if (viewMode === 'list') {
+      return (
+        <div className="space-y-2.5 max-w-4xl">
+          {stories.map((story) => (
+            <LibraryStoryTile
+              key={story.id}
+              story={story}
+              viewMode="list"
+              isOffline={isOffline}
+              isSavedOffline={offlineStoryIds.has(story.id)}
+              isStarred={starredStoryIds.has(story.id)}
+              isArchived={archivedStoryIds.has(story.id)}
+              hasShelfNote={shelfNoteStoryIds.has(story.id)}
+              progress={progressMap[story.id] || null}
+              onOfflineStatusChange={refreshOfflineData}
+              onToggleStar={handleToggleStar}
+              onToggleArchive={handleToggleArchive}
+              onOpenAddToList={(s) => setAddToListStory(s)}
+              onOpenShelfNote={handleOpenShelfNoteForStory}
+            />
+          ))}
+        </div>
+      );
+    }
+
+    return (
+      <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 gap-x-3 gap-y-6 sm:gap-x-4 sm:gap-y-7">
+        {stories.map((story) => (
+          <LibraryStoryTile
+            key={story.id}
+            story={story}
+            viewMode="grid"
+            isOffline={isOffline}
+            isSavedOffline={offlineStoryIds.has(story.id)}
+            isStarred={starredStoryIds.has(story.id)}
+            isArchived={archivedStoryIds.has(story.id)}
+            hasShelfNote={shelfNoteStoryIds.has(story.id)}
+            progress={progressMap[story.id] || null}
+            onOfflineStatusChange={refreshOfflineData}
+            onToggleStar={handleToggleStar}
+            onToggleArchive={handleToggleArchive}
+            onOpenAddToList={(s) => setAddToListStory(s)}
+            onOpenShelfNote={handleOpenShelfNoteForStory}
+          />
+        ))}
+      </div>
+    );
+  };
 
   return (
     <>
       <Header />
-      <main className="w-full min-w-0 max-w-7xl mx-auto pt-5 sm:pt-6 pb-28 md:pb-14 px-3 sm:px-6 lg:px-8">
+      <main className="w-full min-w-0 max-w-7xl mx-auto pt-4 sm:pt-5 pb-28 md:pb-14 px-3 sm:px-6 lg:px-8">
         {isInitialLoading ? (
           <div className="flex flex-col justify-center items-center min-h-[55vh] gap-3">
             <Loader2 className="h-8 w-8 animate-spin text-primary" />
             <p className="text-sm font-medium text-muted-foreground">Loading your library...</p>
           </div>
         ) : showSignInPrompt ? (
-          <div className="flex flex-col items-center justify-center min-h-[60vh] text-center p-8 bg-card/50 rounded-3xl border border-border/50 max-w-xl mx-auto">
+          <div className="flex flex-col items-center justify-center min-h-[60vh] text-center p-8 bg-card/50 rounded-3xl border border-border/50 max-w-xl mx-auto mt-6">
             <div className="h-16 w-16 rounded-2xl bg-muted flex items-center justify-center mb-5">
               <Library className="h-8 w-8 text-muted-foreground" />
             </div>
-            <h1 className="text-2xl font-headline font-bold mb-2">Your Reading Library</h1>
+            <h1 className="text-2xl font-headline font-bold mb-2">Your Library</h1>
             <p className="text-sm text-muted-foreground max-w-xs mx-auto mb-6 leading-relaxed">
-              Sign in to save stories, track your reading progress, and download chapters for offline reading.
+              Sign in to save stories, organize reading lists, write shelf notes, and download chapters offline.
             </p>
             <Link href="/auth/signin">
               <Button size="lg" className="rounded-xl px-8 h-11 font-semibold">
@@ -401,277 +812,431 @@ export default function LibraryPage() {
             </Link>
           </div>
         ) : (
-          <div className="space-y-6">
-            {/* Editorial Library Header */}
-            <header className="flex flex-col gap-5 border-b border-border/50 pb-6">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                <div className="space-y-1">
-                  <h1 className="text-2xl sm:text-3xl font-headline font-bold tracking-tight text-foreground">
-                    My Library
-                  </h1>
-                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground tabular-nums">
-                    <span>{counts.all} {counts.all === 1 ? 'story' : 'stories'}</span>
-                    <span aria-hidden="true">·</span>
-                    <span>{counts.offline} saved offline</span>
-                    {counts.reading > 0 && (
-                      <>
-                        <span aria-hidden="true">·</span>
-                        <span>{counts.reading} in progress</span>
-                      </>
-                    )}
-                    {isOffline && (
-                      <>
-                        <span aria-hidden="true">·</span>
-                        <span className="inline-flex items-center gap-1.5 text-amber-500 font-medium">
-                          <WifiOff className="h-3.5 w-3.5" />
-                          Offline Mode
-                        </span>
-                      </>
-                    )}
-                  </div>
-                </div>
+          <div>
+            {/* Clean Title Row */}
+            <div className="flex items-center justify-between gap-3 pb-3">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <h1 className="text-2xl sm:text-3xl font-headline font-bold tracking-tight text-foreground">
+                  Library
+                </h1>
+                {isOffline && (
+                  <span className="inline-flex items-center gap-1 text-xs font-medium text-amber-500">
+                    <WifiOff className="h-3.5 w-3.5" />
+                    <span>Offline</span>
+                  </span>
+                )}
+              </div>
 
-                <div className="flex items-center gap-2.5 flex-wrap">
-                  <Button
-                    variant={allSavedOffline ? 'outline' : 'default'}
+              <div className="flex items-center gap-1 shrink-0">
+                {combinedLibraryStories.length > 0 && !isOffline && (
+                  <button
+                    type="button"
                     onClick={handleSyncAll}
-                    disabled={isSyncingAll || combinedLibraryStories.length === 0 || isOffline}
+                    disabled={isSyncingAll}
                     className={cn(
-                      'rounded-xl h-11 px-4 font-semibold gap-2 whitespace-nowrap shrink-0',
-                      allSavedOffline && 'border-emerald-500/40 text-emerald-500 hover:bg-emerald-500/10'
+                      'flex flex-col items-center justify-center min-w-[54px] px-2.5 py-1.5 rounded-xl transition-colors disabled:opacity-60',
+                      allSavedOffline
+                        ? 'text-emerald-500 hover:bg-emerald-500/10'
+                        : 'text-muted-foreground hover:text-foreground hover:bg-muted/70'
                     )}
                   >
                     {isSyncingAll ? (
-                      <Loader2 className="h-4 w-4 animate-spin" />
+                      <Loader2 className="h-[18px] w-[18px] animate-spin" />
                     ) : allSavedOffline ? (
-                      <CheckCircle2 className="h-4 w-4" />
+                      <Check className="h-[18px] w-[18px]" strokeWidth={2.4} />
                     ) : (
-                      <DownloadCloud className="h-4 w-4" />
+                      <DownloadCloud className="h-[18px] w-[18px]" />
                     )}
-                    {isSyncingAll && syncProgress
-                      ? `Saving ${syncProgress.done}/${syncProgress.total}`
-                      : isOffline
-                      ? 'Offline Ready'
-                      : allSavedOffline
-                      ? 'All Saved Offline'
-                      : 'Save All Offline'}
-                  </Button>
+                    <span className="text-[10px] font-medium mt-0.5 whitespace-nowrap">
+                      {isSyncingAll && syncProgress
+                        ? `${syncProgress.done}/${syncProgress.total}`
+                        : allSavedOffline
+                        ? 'Saved'
+                        : 'Save All'}
+                    </span>
+                  </button>
+                )}
 
-                  {counts.offline > 0 && !isOffline && (
-                    <AlertDialog>
-                      <AlertDialogTrigger asChild>
-                        <Button
-                          variant="outline"
-                          disabled={isSyncingAll || isClearingOffline}
-                          className="rounded-xl h-11 px-3.5 font-medium gap-1.5 text-muted-foreground hover:text-destructive hover:border-destructive/40 whitespace-nowrap shrink-0"
+                {totalOfflineCount > 0 && !isOffline && (
+                  <AlertDialog>
+                    <AlertDialogTrigger asChild>
+                      <button
+                        type="button"
+                        disabled={isSyncingAll || isClearingOffline}
+                        aria-label="Clear offline downloads"
+                        title="Clear offline downloads"
+                        className="h-10 w-10 rounded-xl flex items-center justify-center text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-colors disabled:opacity-60"
+                      >
+                        <Trash2 className="h-[18px] w-[18px]" />
+                      </button>
+                    </AlertDialogTrigger>
+                    <AlertDialogContent className="rounded-2xl">
+                      <AlertDialogHeader>
+                        <AlertDialogTitle>Clear offline downloads?</AlertDialogTitle>
+                        <AlertDialogDescription>
+                          This removes {totalOfflineCount} downloaded{' '}
+                          {totalOfflineCount === 1 ? 'story' : 'stories'} from this device. Your cloud library stays safe.
+                        </AlertDialogDescription>
+                      </AlertDialogHeader>
+                      <AlertDialogFooter>
+                        <AlertDialogCancel className="rounded-xl">Cancel</AlertDialogCancel>
+                        <AlertDialogAction
+                          onClick={handleClearAllOffline}
+                          className="rounded-xl bg-destructive hover:bg-destructive/90"
                         >
-                          <Trash2 className="h-4 w-4" />
-                          <span className="hidden sm:inline">Clear Offline</span>
-                        </Button>
-                      </AlertDialogTrigger>
-                      <AlertDialogContent className="rounded-2xl">
-                        <AlertDialogHeader>
-                          <AlertDialogTitle>Clear offline downloads?</AlertDialogTitle>
-                          <AlertDialogDescription>
-                            This removes {counts.offline} downloaded {counts.offline === 1 ? 'story' : 'stories'} from your device storage. Your cloud library remains untouched.
-                          </AlertDialogDescription>
-                        </AlertDialogHeader>
-                        <AlertDialogFooter>
-                          <AlertDialogCancel className="rounded-xl">Cancel</AlertDialogCancel>
-                          <AlertDialogAction
-                            onClick={handleClearAllOffline}
-                            className="rounded-xl bg-destructive hover:bg-destructive/90"
-                          >
-                            Clear Downloads
-                          </AlertDialogAction>
-                        </AlertDialogFooter>
-                      </AlertDialogContent>
-                    </AlertDialog>
-                  )}
-                </div>
+                          Clear Downloads
+                        </AlertDialogAction>
+                      </AlertDialogFooter>
+                    </AlertDialogContent>
+                  </AlertDialog>
+                )}
               </div>
+            </div>
 
-              {isSyncingAll && syncProgress && (
-                <div className="space-y-1.5">
-                  <div className="flex items-center justify-between text-xs text-muted-foreground tabular-nums">
-                    <span>Downloading stories and chapters for offline reading</span>
-                    <span>{syncPercent}%</span>
-                  </div>
-                  <div className="h-1.5 w-full rounded-full bg-muted overflow-hidden">
-                    <div
-                      className="h-full bg-primary transition-all duration-300"
-                      style={{ width: `${syncPercent}%` }}
-                    />
-                  </div>
-                </div>
-              )}
-
-              {isOffline && (
-                <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm text-foreground/90 flex items-center gap-3">
-                  <WifiOff className="h-4 w-4 text-amber-500 shrink-0" />
-                  <p>
-                    You&apos;re offline. Tap any saved story to jump straight into reading. Voting, commenting, and library edits are paused until you reconnect.
-                  </p>
-                </div>
-              )}
-
-              {/* Filter Tabs + Search / Sort / View Controls */}
-              <div className="flex flex-col gap-3">
-                <div className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-hide">
-                  {filterTabs.map((tab) => {
-                    const isActive = filterStatus === tab.id;
-                    return (
-                      <button
-                        key={tab.id}
-                        type="button"
-                        onClick={() => setFilterStatus(tab.id)}
-                        className={cn(
-                          'px-3.5 h-10 rounded-xl text-sm font-medium transition-colors whitespace-nowrap shrink-0 flex items-center gap-1.5 tabular-nums',
-                          isActive
-                            ? 'bg-primary text-primary-foreground shadow-sm'
-                            : 'bg-muted/60 text-muted-foreground hover:text-foreground hover:bg-muted'
-                        )}
-                      >
-                        <span>{tab.label}</span>
-                        <span className={cn('text-xs', isActive ? 'opacity-90' : 'opacity-65')}>
-                          {tab.count}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-
-                <div className="flex flex-col sm:flex-row gap-2.5 items-stretch sm:items-center">
-                  <div className="relative flex-grow">
-                    <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground pointer-events-none" />
-                    <Input
-                      placeholder="Search saved stories or authors..."
-                      className="pl-10 pr-10 rounded-xl bg-muted/40 border-border/50 h-11"
-                      value={searchTerm}
-                      onChange={(e) => setSearchTerm(e.target.value)}
-                    />
-                    {searchTerm && (
-                      <button
-                        type="button"
-                        onClick={() => setSearchTerm('')}
-                        aria-label="Clear search"
-                        className="absolute right-1.5 top-1/2 -translate-y-1/2 h-8 w-8 rounded-lg flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted"
-                      >
-                        <X className="h-4 w-4" />
-                      </button>
+            {/* 4-Tab Underline Toolbar directly below Library title (icon + small text below) */}
+            <nav
+              aria-label="Library sections"
+              className="grid grid-cols-4 border-b border-border/60 -mx-3 px-3 sm:mx-0 sm:px-0"
+            >
+              {tabs.map((tab) => {
+                const Icon = tab.icon;
+                const isActive = activeTab === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setActiveTab(tab.id)}
+                    aria-current={isActive ? 'page' : undefined}
+                    className={cn(
+                      'relative flex flex-col items-center justify-center gap-1 py-2.5 px-1 transition-colors min-h-[56px]',
+                      isActive
+                        ? 'text-foreground'
+                        : 'text-muted-foreground hover:text-foreground/85'
                     )}
-                  </div>
-
-                  <div className="flex gap-2 h-11">
-                    <Select value={sortBy} onValueChange={setSortBy}>
-                      <SelectTrigger className="flex-1 sm:w-44 h-11 rounded-xl bg-card border-border/50">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent className="rounded-xl">
-                        <SelectItem value="updated-desc">Recently Updated</SelectItem>
-                        <SelectItem value="added-desc">Recently Added</SelectItem>
-                        <SelectItem value="progress-desc">Last Read</SelectItem>
-                        <SelectItem value="title-asc">Title (A–Z)</SelectItem>
-                      </SelectContent>
-                    </Select>
-
-                    <div className="flex items-center rounded-xl border border-border/50 bg-card p-1 gap-0.5">
-                      <Button
-                        type="button"
-                        variant={viewMode === 'grid' ? 'secondary' : 'ghost'}
-                        size="icon"
-                        onClick={() => setViewMode('grid')}
-                        aria-label="Grid view"
-                        className="rounded-lg h-9 w-9"
-                      >
-                        <LayoutGrid className="h-4 w-4" />
-                      </Button>
-                      <Button
-                        type="button"
-                        variant={viewMode === 'list' ? 'secondary' : 'ghost'}
-                        size="icon"
-                        onClick={() => setViewMode('list')}
-                        aria-label="List view"
-                        className="rounded-lg h-9 w-9"
-                      >
-                        <List className="h-4 w-4" />
-                      </Button>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </header>
-
-            {filteredAndSortedList.length > 0 ? (
-              viewMode === 'grid' ? (
-                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-x-4 gap-y-8">
-                  {filteredAndSortedList.map((item) => (
-                    <YourStoryCard
-                      key={item.id}
-                      story={item}
-                      isOffline={isOffline}
-                      isSavedOffline={offlineStoryMap.has(item.id)}
-                      progress={progressMap[item.id] || null}
-                      onOfflineStatusChange={refreshOfflineData}
-                    />
-                  ))}
-                </div>
-              ) : (
-                <div className="space-y-3 max-w-4xl">
-                  {filteredAndSortedList.map((item) => (
-                    <LibraryListItemCard
-                      key={item.id}
-                      story={item}
-                      isOffline={isOffline}
-                      isSavedOffline={offlineStoryMap.has(item.id)}
-                      progress={progressMap[item.id] || null}
-                      onOfflineStatusChange={refreshOfflineData}
-                    />
-                  ))}
-                </div>
-              )
-            ) : (
-              <div className="text-center py-20 px-6 bg-card/40 rounded-3xl border border-dashed border-border/60 max-w-xl mx-auto flex flex-col items-center">
-                <div className="h-14 w-14 rounded-2xl bg-muted/60 flex items-center justify-center mb-4">
-                  <BookOpen className="h-7 w-7 text-muted-foreground" />
-                </div>
-                <h2 className="text-xl font-headline font-bold text-foreground mb-2">
-                  {searchTerm || filterStatus !== 'all'
-                    ? 'No matching stories'
-                    : isOffline
-                    ? 'No Saved Offline Stories'
-                    : 'Your library is empty'}
-                </h2>
-                <p className="text-sm text-muted-foreground max-w-sm leading-relaxed">
-                  {searchTerm || filterStatus !== 'all'
-                    ? 'No stories matched your current search or filter.'
-                    : isOffline
-                    ? 'Connect to the internet and tap "Save All Offline" or the download button on any story to read offline.'
-                    : 'Save stories you want to read later or download to your device.'}
-                </p>
-                {searchTerm || filterStatus !== 'all' ? (
-                  <Button
-                    variant="outline"
-                    onClick={() => {
-                      setSearchTerm('');
-                      setFilterStatus('all');
-                    }}
-                    className="mt-6 rounded-xl h-10 px-6 font-medium"
                   >
-                    Clear Filters
-                  </Button>
-                ) : !isOffline ? (
-                  <Link href="/stories" className="mt-6">
-                    <Button className="rounded-xl px-8 h-11 font-semibold">
-                      Explore Stories
-                    </Button>
-                  </Link>
-                ) : null}
+                    <Icon className={cn('h-[19px] w-[19px]', isActive && 'text-primary')} strokeWidth={isActive ? 2.2 : 1.8} />
+                    <span className="text-[10px] sm:text-[11px] font-semibold tracking-tight leading-none text-center whitespace-nowrap">
+                      {tab.label}
+                    </span>
+                    <span
+                      className={cn(
+                        'absolute inset-x-2 bottom-0 h-[2.5px] rounded-full transition-opacity',
+                        isActive ? 'bg-primary opacity-100' : 'opacity-0'
+                      )}
+                    />
+                  </button>
+                );
+              })}
+            </nav>
+
+            {/* Progress bar when syncing all stories offline */}
+            {isSyncingAll && syncProgress && (
+              <div className="pt-4 space-y-1.5">
+                <div className="flex items-center justify-between text-xs text-muted-foreground tabular-nums">
+                  <span>Saving stories for offline reading</span>
+                  <span>{syncPercent}%</span>
+                </div>
+                <div className="h-1.5 w-full rounded-full bg-muted overflow-hidden">
+                  <div
+                    className="h-full bg-primary transition-all duration-300"
+                    style={{ width: `${syncPercent}%` }}
+                  />
+                </div>
               </div>
             )}
+
+            {/* Offline Notice */}
+            {isOffline && (
+              <div className="mt-4 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3.5 py-2.5 text-xs sm:text-sm text-foreground/90 flex items-center gap-2.5">
+                <WifiOff className="h-4 w-4 text-amber-500 shrink-0" />
+                <p>You&apos;re offline. Tap any saved story below to read right away.</p>
+              </div>
+            )}
+
+            {/* Tab Content */}
+            <div className="pt-4 space-y-7">
+              {activeTab === 'current' && (
+                <>
+                  {renderUtilityBar(currentReadStories.length)}
+
+                  {/* Category 1: Available Offline */}
+                  <section className="space-y-3.5">
+                    <div className="flex items-baseline justify-between gap-2">
+                      <h2 className="text-base sm:text-lg font-headline font-bold text-foreground">
+                        Available Offline
+                      </h2>
+                      <span className="text-xs sm:text-sm text-muted-foreground tabular-nums">
+                        {availableOfflineStories.length} of {currentReadStories.length}{' '}
+                        {currentReadStories.length === 1 ? 'story' : 'stories'}
+                      </span>
+                    </div>
+
+                    {availableOfflineStories.length > 0 ? (
+                      renderStoryCollection(availableOfflineStories)
+                    ) : (
+                      <div className="flex items-center justify-between gap-3 px-4 py-3.5 rounded-xl bg-muted/35 border border-dashed border-border/60">
+                        <p className="text-xs sm:text-sm text-muted-foreground">
+                          {searchTerm
+                            ? 'No offline stories match your search.'
+                            : 'Tap the download icon below any book to read it offline.'}
+                        </p>
+                        {!searchTerm && !isOffline && currentReadStories.length > 0 && (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={handleSyncAll}
+                            disabled={isSyncingAll}
+                            className="rounded-full h-8 px-3.5 text-xs shrink-0 gap-1.5"
+                          >
+                            <DownloadCloud className="h-3.5 w-3.5" />
+                            <span>Save All</span>
+                          </Button>
+                        )}
+                      </div>
+                    )}
+                  </section>
+
+                  {/* Category 2: Saved Stories (with Star filter) */}
+                  <section className="space-y-3.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-baseline gap-2.5">
+                        <h2 className="text-base sm:text-lg font-headline font-bold text-foreground">
+                          Saved Stories
+                        </h2>
+                        <span className="text-xs sm:text-sm text-muted-foreground tabular-nums">
+                          {savedStories.length}
+                        </span>
+                      </div>
+
+                      <div className="flex items-center gap-1 rounded-full bg-muted/60 p-0.5">
+                        <button
+                          type="button"
+                          onClick={() => setSavedFilter('all')}
+                          className={cn(
+                            'px-3 h-7 rounded-full text-xs font-medium transition-colors',
+                            savedFilter === 'all'
+                              ? 'bg-background text-foreground shadow-sm'
+                              : 'text-muted-foreground hover:text-foreground'
+                          )}
+                        >
+                          All
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setSavedFilter('starred')}
+                          className={cn(
+                            'px-3 h-7 rounded-full text-xs font-medium inline-flex items-center gap-1 transition-colors',
+                            savedFilter === 'starred'
+                              ? 'bg-background text-foreground shadow-sm'
+                              : 'text-muted-foreground hover:text-foreground'
+                          )}
+                        >
+                          <Star
+                            className={cn(
+                              'h-3 w-3',
+                              savedFilter === 'starred' ? 'fill-amber-400 text-amber-400' : ''
+                            )}
+                          />
+                          <span>Starred</span>
+                        </button>
+                      </div>
+                    </div>
+
+                    {savedStories.length > 0 ? (
+                      renderStoryCollection(savedStories)
+                    ) : (
+                      <div className="text-center py-14 px-6 bg-card/40 rounded-2xl border border-dashed border-border/60 max-w-lg mx-auto">
+                        <BookOpen className="h-8 w-8 text-muted-foreground/70 mx-auto mb-3" />
+                        <h3 className="text-base font-headline font-bold text-foreground mb-1">
+                          {savedFilter === 'starred'
+                            ? 'No starred stories yet'
+                            : searchTerm
+                            ? 'No matching stories'
+                            : 'Your library is empty'}
+                        </h3>
+                        <p className="text-sm text-muted-foreground mb-5">
+                          {savedFilter === 'starred'
+                            ? 'Tap the star icon on any saved story to pin it to your shortlist.'
+                            : searchTerm
+                            ? 'Try a different title or author.'
+                            : 'Save stories you love to keep them ready to read anytime.'}
+                        </p>
+                        {savedFilter === 'starred' ? (
+                          <Button
+                            variant="outline"
+                            onClick={() => setSavedFilter('all')}
+                            className="rounded-xl h-10 px-5"
+                          >
+                            Show All Saved
+                          </Button>
+                        ) : searchTerm ? (
+                          <Button
+                            variant="outline"
+                            onClick={() => setSearchTerm('')}
+                            className="rounded-xl h-10 px-5"
+                          >
+                            Clear Search
+                          </Button>
+                        ) : !isOffline ? (
+                          <Link href="/stories">
+                            <Button className="rounded-xl h-10 px-6">Explore Stories</Button>
+                          </Link>
+                        ) : null}
+                      </div>
+                    )}
+                  </section>
+                </>
+              )}
+
+              {activeTab === 'archive' && (
+                <div className="space-y-5">
+                  {renderUtilityBar(archivedStories.length)}
+                  {archivedStories.length > 0 ? (
+                    renderStoryCollection(archivedStories)
+                  ) : (
+                    <div className="text-center py-16 px-6 bg-card/40 rounded-2xl border border-dashed border-border/60 max-w-lg mx-auto">
+                      <Archive className="h-8 w-8 text-muted-foreground/70 mx-auto mb-3" />
+                      <h2 className="text-base font-headline font-bold text-foreground mb-1">
+                        {searchTerm ? 'No matching archived stories' : 'Nothing archived yet'}
+                      </h2>
+                      <p className="text-sm text-muted-foreground max-w-xs mx-auto">
+                        Open the menu on any book in Current Reads and choose &ldquo;Move to Archive&rdquo; to tuck finished or paused reads here.
+                      </p>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {activeTab === 'lists' && (
+                <ReadingListsTab
+                  lists={meta.customReadingLists}
+                  stories={combinedLibraryStories}
+                  starredStoryIds={starredStoryIds}
+                  offlineStoryIds={offlineStoryIds}
+                  archivedStoryIds={archivedStoryIds}
+                  shelfNoteStoryIds={shelfNoteStoryIds}
+                  progressMap={progressMap}
+                  isOffline={isOffline}
+                  username={user?.username}
+                  onCreateList={handleCreateReadingList}
+                  onUpdateList={handleUpdateReadingList}
+                  onDeleteList={handleDeleteReadingList}
+                  onOfflineStatusChange={refreshOfflineData}
+                  onToggleStar={handleToggleStar}
+                  onToggleArchive={handleToggleArchive}
+                  onOpenAddToList={(s) => setAddToListStory(s)}
+                  onOpenShelfNote={handleOpenShelfNoteForStory}
+                  onViewStarredInCurrentReads={() => {
+                    setSavedFilter('starred');
+                    setActiveTab('current');
+                  }}
+                />
+              )}
+
+              {activeTab === 'shelf-notes' && (
+                <ShelfNotesTab
+                  user={user}
+                  shelfNotes={meta.shelfNotes}
+                  stories={combinedLibraryStories}
+                  isOffline={isOffline}
+                  externalEditStory={shelfNoteEditStory}
+                  onClearExternalEdit={() => setShelfNoteEditStory(null)}
+                  onSaveShelfNote={handleSaveShelfNote}
+                  onDeleteShelfNote={handleDeleteShelfNote}
+                />
+              )}
+            </div>
           </div>
         )}
       </main>
+
+      {/* Quick Add to Reading List Dialog (opened from any story tile menu) */}
+      <Dialog open={Boolean(addToListStory)} onOpenChange={(o) => !o && setAddToListStory(null)}>
+        <DialogContent className="rounded-2xl max-w-sm">
+          <DialogHeader>
+            <DialogTitle className="font-headline">Add to Reading List</DialogTitle>
+            <DialogDescription className="line-clamp-1">
+              {addToListStory?.title}
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-3 py-1">
+            {meta.customReadingLists.length > 0 ? (
+              <div className="space-y-1.5 max-h-[240px] overflow-y-auto pr-1">
+                {meta.customReadingLists.map((list) => {
+                  const isMember = addToListStory
+                    ? list.storyIds.includes(addToListStory.id)
+                    : false;
+                  return (
+                    <button
+                      key={list.id}
+                      type="button"
+                      onClick={() =>
+                        addToListStory && handleQuickToggleStoryInList(list, addToListStory.id)
+                      }
+                      className={cn(
+                        'w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-left transition-colors',
+                        isMember ? 'bg-primary/10 ring-1 ring-primary/30' : 'hover:bg-muted/70'
+                      )}
+                    >
+                      <div className="min-w-0">
+                        <p className="text-sm font-medium text-foreground line-clamp-1">
+                          {list.name}
+                        </p>
+                        <p className="text-xs text-muted-foreground tabular-nums">
+                          {list.storyIds.length}{' '}
+                          {list.storyIds.length === 1 ? 'story' : 'stories'}
+                        </p>
+                      </div>
+                      <div
+                        className={cn(
+                          'h-6 w-6 rounded-full flex items-center justify-center shrink-0',
+                          isMember ? 'bg-primary text-primary-foreground' : 'border border-border'
+                        )}
+                      >
+                        {isMember && <Check className="h-3.5 w-3.5" />}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            ) : (
+              <p className="text-xs text-muted-foreground text-center py-3">
+                No reading lists yet. Create one below.
+              </p>
+            )}
+
+            <div className="flex items-center gap-2 pt-2 border-t border-border/50">
+              <Input
+                value={quickListName}
+                onChange={(e) => setQuickListName(e.target.value)}
+                placeholder="New list name..."
+                maxLength={80}
+                className="rounded-xl h-10 flex-1"
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') handleQuickCreateAndAdd();
+                }}
+              />
+              <Button
+                size="icon"
+                onClick={handleQuickCreateAndAdd}
+                disabled={!quickListName.trim()}
+                aria-label="Create list and add story"
+                className="rounded-xl h-10 w-10 shrink-0"
+              >
+                <Plus className="h-4 w-4" />
+              </Button>
+            </div>
+          </div>
+
+          <DialogFooter>
+            <Button onClick={() => setAddToListStory(null)} className="rounded-xl w-full">
+              Done
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
       <BottomNavigationBar />
     </>
   );

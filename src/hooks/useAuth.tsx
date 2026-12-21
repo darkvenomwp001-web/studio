@@ -55,6 +55,7 @@ import {
   type RegisterPushResult,
 } from '@/lib/push-client';
 import { getNotificationAdminConfig, resolveNotificationContent } from '@/lib/notification-templates';
+import { sendNotificationEmailIfEnabled } from '@/lib/email-client';
 import { isAppOwner as isAppOwnerCheck } from '@/lib/ownership';
 
 const USER_STORAGE_NAME = 'litverse_user_info';
@@ -319,6 +320,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
                 prompt: 'select_account',
                 ...(account.email ? { login_hint: account.email } : {}),
             });
+            if (!auth) throw new Error('Authentication is unavailable.');
             await signInWithPopup(auth, provider);
             const activeName = auth.currentUser?.displayName || account.username;
             showIsland({
@@ -1008,7 +1010,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           })
         : Promise.resolve();
 
-    await Promise.allSettled([docPromise, pushPromise]);
+    const emailPromise =
+      notificationData.userId && notificationData.userId !== currentActorId
+        ? sendNotificationEmailIfEnabled({
+            recipientId: notificationData.userId,
+            type: notificationData.type,
+            subject: resolved.title,
+            message: safeMessage,
+            link: notificationData.link || '/notifications',
+          })
+        : Promise.resolve();
+
+    await Promise.allSettled([docPromise, pushPromise, emailPromise]);
   }, [user?.id]);
 
   const markNotificationAsRead = useCallback(async (notificationId: string) => {
@@ -1167,10 +1180,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [toast]);
 
   const reloadUser = useCallback(async () => {
-    if (auth.currentUser) await auth.currentUser.reload();
+    if (auth?.currentUser) await auth.currentUser.reload();
   }, []);
 
   const signInWithGoogle = useCallback(async () => {
+    if (!auth) {
+      toast({ title: "Authentication is unavailable.", variant: "destructive" });
+      return;
+    }
     setAuthLoading(true);
     const provider = new GoogleAuthProvider();
     provider.setCustomParameters({ prompt: 'select_account' });
@@ -1358,7 +1375,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [user, showIsland]);
 
   const updateUserEmailFirebase = useCallback(async (newEmail: string, currentPasswordForReAuth: string) => {
-    if (!auth.currentUser || !auth.currentUser.email) return false;
+    if (!auth?.currentUser || !auth.currentUser.email) return false;
     const credential = EmailAuthProvider.credential(auth.currentUser.email, currentPasswordForReAuth);
     try {
       await reauthenticateWithCredential(auth.currentUser, credential);
@@ -1373,7 +1390,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [updateUserProfile, toast, showIsland]);
 
   const updateUserPasswordFirebase = useCallback(async (currentPasswordForReAuth: string, newPasswordVal: string) => {
-    if (!auth.currentUser || !auth.currentUser.email) return false;
+    if (!auth?.currentUser || !auth.currentUser.email) return false;
     const credential = EmailAuthProvider.credential(auth.currentUser.email, currentPasswordForReAuth);
     try {
       await reauthenticateWithCredential(auth.currentUser, credential);
@@ -1478,7 +1495,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [user, showIsland]);
 
   const setNewUserPassword = useCallback(async (password: string) => {
-    if (auth.currentUser) {
+    if (auth?.currentUser) {
         try {
             await updateFirebasePassword(auth.currentUser, password);
             setRequiresPasswordSetup(false);

@@ -2,10 +2,15 @@
 
 import Image from 'next/image';
 import { useRef, useState } from 'react';
-import type { Story } from '@/types';
+import type { Story, HomepageDisplayConfig } from '@/types';
 import { useStoryPreview } from '@/context/StoryPreviewProvider';
 import { cn } from '@/lib/utils';
 import StorySpotlightOverlay, { type SpotlightStory } from '@/components/shared/StorySpotlightOverlay';
+import {
+  DEFAULT_HOMEPAGE_DISPLAY_CONFIG,
+  getAspectRatioCss,
+  getCardShadowClass,
+} from '@/lib/homepage-display';
 
 interface CompactStoryCardProps {
   story: Pick<Story, 'id' | 'title' | 'coverImageUrl'> &
@@ -13,9 +18,10 @@ interface CompactStoryCardProps {
       dataAiHint?: string;
     };
   onLongPress?: (story: SpotlightStory) => void;
+  displayConfig?: HomepageDisplayConfig;
 }
 
-export default function CompactStoryCard({ story, onLongPress }: CompactStoryCardProps) {
+export default function CompactStoryCard({ story, onLongPress, displayConfig }: CompactStoryCardProps) {
   const { onOpen } = useStoryPreview();
   const [isPressing, setIsPressing] = useState(false);
   const [isFallbackSpotlightOpen, setIsFallbackSpotlightOpen] = useState(false);
@@ -24,6 +30,10 @@ export default function CompactStoryCard({ story, onLongPress }: CompactStoryCar
   const longPressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const startPosRef = useRef<{ x: number; y: number } | null>(null);
   const didLongPressRef = useRef(false);
+
+  const cfg = displayConfig || DEFAULT_HOMEPAGE_DISPLAY_CONFIG;
+  const shadowClass = getCardShadowClass(cfg.cardShadow);
+  const aspectRatioCss = getAspectRatioCss(cfg.cardAspectRatio);
 
   const clearTimers = () => {
     if (pressFeedbackTimerRef.current) {
@@ -106,12 +116,28 @@ export default function CompactStoryCard({ story, onLongPress }: CompactStoryCar
         onPointerLeave={clearTimers}
         onContextMenu={(e) => e.preventDefault()}
         onClick={handleClick}
+        style={
+          {
+            ['--card-w-mobile' as string]: `${cfg.cardWidthMobile}px`,
+            ['--card-w-desktop' as string]: `${cfg.cardWidthDesktop}px`,
+          } as React.CSSProperties
+        }
         className={cn(
-          'flex-shrink-0 w-32 md:w-40 group cursor-pointer transition-transform duration-200 select-none',
+          'flex-shrink-0 w-[var(--card-w-mobile)] md:w-[var(--card-w-desktop)] group cursor-pointer transition-transform duration-200 select-none',
           isPressing ? 'scale-[0.95]' : 'active:scale-95'
         )}
       >
-        <div className="aspect-[2/3] relative rounded-xl overflow-hidden shadow-md group-hover:shadow-xl transition-all duration-300 bg-muted border border-border/40">
+        <div
+          style={{
+            aspectRatio: aspectRatioCss,
+            borderRadius: `${cfg.cardRadius}px`,
+          }}
+          className={cn(
+            'relative overflow-hidden group-hover:shadow-xl transition-all duration-300 bg-muted',
+            shadowClass,
+            cfg.cardBorder && 'border border-border/40'
+          )}
+        >
           <Image
             src={story.coverImageUrl || `https://picsum.photos/seed/${story.id}/512/800`}
             alt={story.title}
@@ -119,7 +145,7 @@ export default function CompactStoryCard({ story, onLongPress }: CompactStoryCar
             referrerPolicy="no-referrer"
             draggable={false}
             className="object-cover group-hover:scale-110 transition-transform duration-700 ease-in-out pointer-events-none"
-            sizes="(max-width: 768px) 128px, 160px"
+            sizes="(max-width: 768px) 160px, 220px"
             data-ai-hint={story.dataAiHint || 'book cover'}
           />
         </div>

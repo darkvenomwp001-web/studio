@@ -42,7 +42,9 @@ import {
 } from 'lucide-react';
 import NextImage from 'next/image';
 import Link from 'next/link';
-import type { Story, User as AppUser, Announcement, ThreadPost, UserSummary } from '@/types';
+import type { Story, User as AppUser, Announcement, ThreadPost, UserSummary, HomepageDisplayConfig } from '@/types';
+import StoryCard from '@/components/shared/StoryCard';
+import { DEFAULT_HOMEPAGE_DISPLAY_CONFIG, normalizeHomepageDisplayConfig } from '@/lib/homepage-display';
 import { cn } from '@/lib/utils';
 import { useToast } from '@/hooks/use-toast';
 import { auth, db } from '@/lib/firebase';
@@ -884,7 +886,8 @@ export default function ProfilePageClient({ userId }: { userId: string }) {
   const [announcementCount, setAnnouncementCount] = useState(0);
 
   const [publishedWorks, setPublishedWorks] = useState<Story[]>([]);
-  const [privateWorks, setPrivateWorks] = useState<Story[]>([]); 
+  const [privateWorks, setPrivateWorks] = useState<Story[]>([]);
+  const [displayConfig, setDisplayConfig] = useState<HomepageDisplayConfig>(DEFAULT_HOMEPAGE_DISPLAY_CONFIG); 
 
   const [isEditingBio, setIsEditingBio] = useState(false);
   const [bioInput, setBioInput] = useState('');
@@ -965,7 +968,20 @@ export default function ProfilePageClient({ userId }: { userId: string }) {
       () => {}
     );
 
-    return () => unsubStories();
+    const unsubDisplay = onSnapshot(
+      doc(db, 'platformConfig', 'homepageDisplay'),
+      (snap) => {
+        if (snap.exists()) {
+          setDisplayConfig(normalizeHomepageDisplayConfig(snap.data() as Partial<HomepageDisplayConfig>));
+        }
+      },
+      () => {}
+    );
+
+    return () => {
+      unsubStories();
+      unsubDisplay();
+    };
   }, [profileUser?.id, isOwnProfile, authLoading]);
 
   const handleSaveBio = async () => {
@@ -1143,19 +1159,62 @@ export default function ProfilePageClient({ userId }: { userId: string }) {
                 )}
                 {publishedWorks.length > 0 && (
                   <div>
-                    <h2 className="text-xl font-headline font-bold mb-6 flex items-center gap-2 tracking-tight">
-                        < BookOpen className="h-5 w-5 text-primary" /> 
-                        Published Stories
-                    </h2>
+                    <div className="flex items-center justify-between gap-2 mb-6">
+                      {isOwnProfile ? (
+                        <Link
+                          href="/write?tab=published"
+                          className="group inline-flex items-center gap-2 text-xl font-headline font-bold tracking-tight hover:text-primary transition-colors"
+                        >
+                          <BookOpen className="h-5 w-5 text-primary" />
+                          <span>Published Stories</span>
+                          <ChevronRight className="h-5 w-5 text-muted-foreground group-hover:text-primary group-hover:translate-x-0.5 transition-all" />
+                        </Link>
+                      ) : (
+                        <h2 className="text-xl font-headline font-bold flex items-center gap-2 tracking-tight">
+                          <BookOpen className="h-5 w-5 text-primary" />
+                          Published Stories
+                        </h2>
+                      )}
+                      {isOwnProfile && (
+                        <Link
+                          href="/write?tab=published"
+                          className="text-xs font-bold text-primary hover:underline whitespace-nowrap"
+                        >
+                          Manage in Writer Studio
+                        </Link>
+                      )}
+                    </div>
                     <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-x-4 gap-y-10">
-                        {publishedWorks.map(story => ( <ProfileStoryCard key={story.id} story={story} /> ))}
+                        {publishedWorks.map(story => (
+                          <StoryCard
+                            key={story.id}
+                            story={story}
+                            fullWidth
+                            displayConfig={displayConfig}
+                          />
+                        ))}
                     </div>
                   </div>
                 )}
                 
                 {isOwnProfile && privateWorks.length > 0 && (
                   <div>
-                    <h2 className="text-xl font-headline font-bold mb-6 flex items-center gap-2 tracking-tight"><Lock className="h-5 w-5 text-muted-foreground" /> Private Drafts</h2>
+                    <div className="flex items-center justify-between gap-2 mb-6">
+                      <Link
+                        href="/write?tab=drafts"
+                        className="group inline-flex items-center gap-2 text-xl font-headline font-bold tracking-tight hover:text-primary transition-colors"
+                      >
+                        <Lock className="h-5 w-5 text-muted-foreground group-hover:text-primary transition-colors" />
+                        <span>Private Drafts</span>
+                        <ChevronRight className="h-5 w-5 text-muted-foreground group-hover:text-primary group-hover:translate-x-0.5 transition-all" />
+                      </Link>
+                      <Link
+                        href="/write?tab=drafts"
+                        className="text-xs font-bold text-muted-foreground hover:text-primary hover:underline whitespace-nowrap"
+                      >
+                        Open Drafts
+                      </Link>
+                    </div>
                     <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-x-4 gap-y-10">
                         {privateWorks.map(story => ( <ProfileStoryCard key={story.id} story={story} isPrivate /> ))}
                     </div>

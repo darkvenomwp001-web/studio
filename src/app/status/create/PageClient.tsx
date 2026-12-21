@@ -139,8 +139,8 @@ export default function CreateStatusPage() {
         handleCloseStatus,
     ]);
 
-    const getDist = (t1: Touch, t2: Touch) => Math.sqrt((t1.clientX - t2.clientX) ** 2 + (t1.clientY - t2.clientY) ** 2);
-    const getAngle = (t1: Touch, t2: Touch) => Math.atan2(t2.clientY - t1.clientY, t2.clientX - t1.clientX) * 180 / Math.PI;
+    const getDist = (t1: { clientX: number; clientY: number }, t2: { clientX: number; clientY: number }) => Math.sqrt((t1.clientX - t2.clientX) ** 2 + (t1.clientY - t2.clientY) ** 2);
+    const getAngle = (t1: { clientX: number; clientY: number }, t2: { clientX: number; clientY: number }) => Math.atan2(t2.clientY - t1.clientY, t2.clientX - t1.clientX) * 180 / Math.PI;
 
     useEffect(() => {
         if (selectedSong?.previewUrl) {

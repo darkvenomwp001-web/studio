@@ -19,7 +19,12 @@ import CompactStoryCard from '@/components/shared/CompactStoryCard';
 import StorySpotlightOverlay, { type SpotlightStory } from '@/components/shared/StorySpotlightOverlay';
 import { useAuth } from '@/hooks/useAuth';
 import Image from 'next/image';
-import type { Story, CarouselSlide } from '@/types';
+import type { Story, CarouselSlide, HomepageDisplayConfig } from '@/types';
+import {
+  DEFAULT_HOMEPAGE_DISPLAY_CONFIG,
+  normalizeHomepageDisplayConfig,
+  getBannerAspectClass,
+} from '@/lib/homepage-display';
 import { useEffect, useState, Suspense } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { db } from '@/lib/firebase';
@@ -42,6 +47,7 @@ function ForYouTabContent() {
   const { user } = useAuth();
   const [allStories, setAllStories] = useState<Story[]>([]);
   const [carouselSlides, setCarouselSlides] = useState<CarouselSlide[]>([]);
+  const [displayConfig, setDisplayConfig] = useState<HomepageDisplayConfig>(DEFAULT_HOMEPAGE_DISPLAY_CONFIG);
   const [isDataLoading, setIsDataLoading] = useState(true);
   const [activeReadingList, setActiveReadingList] = useState<any[]>([]);
   const [spotlightState, setSpotlightState] = useState<{ stories: SpotlightStory[]; index: number } | null>(null);
@@ -64,6 +70,16 @@ function ForYouTabContent() {
         setCarouselSlides([]);
     });
 
+    const unsubDisplay = onSnapshot(doc(db, 'platformConfig', 'homepageDisplay'), (snap) => {
+      if (snap.exists()) {
+        setDisplayConfig(normalizeHomepageDisplayConfig(snap.data() as Partial<HomepageDisplayConfig>));
+      } else {
+        setDisplayConfig(DEFAULT_HOMEPAGE_DISPLAY_CONFIG);
+      }
+    }, () => {
+      setDisplayConfig(DEFAULT_HOMEPAGE_DISPLAY_CONFIG);
+    });
+
     const storiesQuery = query(
       collection(db, 'stories'),
       where('visibility', '==', 'Public'),
@@ -81,6 +97,7 @@ function ForYouTabContent() {
 
     return () => {
       unsubCarousel();
+      unsubDisplay();
       unsubscribeStories();
     };
   }, []);
@@ -153,7 +170,17 @@ function ForYouTabContent() {
             <CarouselContent className="-ml-0">
                 {validSlides.map(slide => (
                     <CarouselItem key={slide.id} className="pl-0 basis-full">
-                        <Link href={slide.ctaLink || '/'} className="block relative aspect-[16/9] md:aspect-[3/1] rounded-none md:rounded-b-[40px] overflow-hidden bg-muted">
+                        <Link
+                          href={slide.ctaLink || '/'}
+                          style={{
+                            borderBottomLeftRadius: `${displayConfig.bannerRadius}px`,
+                            borderBottomRightRadius: `${displayConfig.bannerRadius}px`,
+                          }}
+                          className={cn(
+                            'block relative overflow-hidden bg-muted',
+                            getBannerAspectClass(displayConfig.bannerHeight)
+                          )}
+                        >
                             <Image src={slide.imageUrl} alt={slide.title || ''} fill className="object-cover" />
                             <div className="absolute inset-0 bg-gradient-to-t from-background/80 to-transparent flex flex-col justify-end p-4 sm:p-8">
                                 <Button size="sm" className="rounded-full w-fit px-5 sm:px-10 sm:h-11 sm:text-base font-bold shadow-xl">{(slide as any).ctaText || 'Read Now'}</Button>
@@ -172,12 +199,16 @@ function ForYouTabContent() {
               <h2 className="text-xl font-headline font-bold">Continue Reading</h2>
               <Link href="/library" className="text-xs font-bold text-primary uppercase">View All</Link>
             </div>
-            <div className="flex overflow-x-auto space-x-4 pb-4 scrollbar-hide">
+            <div
+              className="flex overflow-x-auto pb-4 scrollbar-hide"
+              style={{ gap: `${displayConfig.cardGap}px` }}
+            >
               {activeReadingList.slice(0, 10).map((story, idx) =>
                 story && (
                   <CompactStoryCard
                     key={story.id}
                     story={story}
+                    displayConfig={displayConfig}
                     onLongPress={() =>
                       setSpotlightState({
                         stories: activeReadingList.slice(0, 10),
@@ -197,12 +228,16 @@ function ForYouTabContent() {
               <h2 className="text-xl font-headline font-bold">Trending Now</h2>
               <Link href="/stories" className="text-xs font-bold text-primary uppercase">Explore All</Link>
             </div>
-            <div className="flex overflow-x-auto space-x-4 pb-4 scrollbar-hide">
+            <div
+              className="flex overflow-x-auto pb-4 scrollbar-hide"
+              style={{ gap: `${displayConfig.cardGap}px` }}
+            >
               {trendingStories.map((story, idx) =>
                 story && (
                   <StoryCard
                     key={story.id}
                     story={story}
+                    displayConfig={displayConfig}
                     onLongPress={() =>
                       setSpotlightState({
                         stories: trendingStories,

@@ -595,6 +595,7 @@ function NoteViewerDialog({
 
           {(note.songMeta || note.songUrl) && (
             <SpotifyPlayer
+              key={note.id || note.songMeta?.id || note.songUrl || 'note-audio'}
               trackUrl={note.songUrl}
               songMeta={note.songMeta}
               readOnly

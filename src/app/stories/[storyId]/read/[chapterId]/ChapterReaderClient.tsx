@@ -245,6 +245,7 @@ export default function ChapterReaderClient({ storyId, chapterId }: { storyId: s
   // Atmosphere Improvements states
   const [atmosphereVolume, setAtmosphereVolume] = useState(30);
   const [isVignette, setIsVignette] = useState(false);
+  const [pageTheme, setPageTheme] = useState<'default' | 'warm' | 'dark' | 'black'>('default');
   
   const audioRef = useRef<HTMLAudioElement | null>(null);
 
@@ -339,17 +340,23 @@ export default function ChapterReaderClient({ storyId, chapterId }: { storyId: s
         audioRef.current.loop = true;
     }
 
-    audioRef.current.volume = atmosphereVolume / 100;
     const sound = AMBIENT_SOUNDS.find(s => s.id === ambientSound);
     if (sound?.url) {
         audioRef.current.src = sound.url;
+        audioRef.current.volume = atmosphereVolume / 100;
         audioRef.current.play().catch(() => console.warn("Audio blocked by browser."));
     }
 
     return () => {
         if (audioRef.current) audioRef.current.pause();
     };
-  }, [ambientSound, isLoading, atmosphereVolume, isOffline]);
+  }, [ambientSound, isLoading, isOffline]);
+
+  useEffect(() => {
+    if (audioRef.current) {
+      audioRef.current.volume = Math.max(0, Math.min(1, atmosphereVolume / 100));
+    }
+  }, [atmosphereVolume]);
 
   const filteredChapters = useMemo(() => {
     if (!story || !searchTerm.trim()) return story?.chapters || [];
@@ -435,14 +442,20 @@ export default function ChapterReaderClient({ storyId, chapterId }: { storyId: s
 
   const toggleControls = () => {
       if (isInteractionLocked) return;
-      setControlsVisible(!controlsVisible);
+      setControlsVisible((prev) => !prev);
   };
 
   const handleManuscriptClick = (e: React.MouseEvent) => {
     const selection = window.getSelection();
     if (selection && selection.toString().trim().length > 0) return;
     const target = e.target as HTMLElement;
-    if (target.closest('button') || target.closest('[role="dialog"]') || target.closest('.tippy-box')) return;
+    if (
+      target.closest(
+        'button, a, input, textarea, [role="dialog"], [role="menuitem"], .tippy-box, .discussion-node, [data-radix-popper-content-wrapper]'
+      )
+    ) {
+      return;
+    }
     toggleControls();
   };
 
@@ -937,14 +950,43 @@ export default function ChapterReaderClient({ storyId, chapterId }: { storyId: s
   return (
     <TooltipProvider delayDuration={300}>
     <div className={cn(
-        "relative min-h-screen w-full min-w-0 bg-background text-foreground transition-colors duration-700 transform-gpu overflow-x-clip",
+        "relative min-h-screen w-full min-w-0 transition-colors duration-300 transform-gpu overflow-x-clip",
+        pageTheme === 'default' && "bg-background text-foreground",
+        pageTheme === 'warm' && "bg-[#f6efe2] text-[#3a2f22]",
+        pageTheme === 'dark' && "dark bg-[#141418] text-[#e7e5e4]",
+        pageTheme === 'black' && "dark bg-black text-[#e4e4e7]",
         isNightPortalActive && "dark night-portal"
     )} onTouchStart={handleTouchStart} onTouchEnd={handleTouchEnd}>
       
+      {/* Top Reading Progress Bar */}
+      <div className="fixed top-0 left-0 right-0 z-50 h-[3px] bg-transparent pointer-events-none">
+        <div
+          className="h-full bg-primary transition-[width] duration-150 ease-out"
+          style={{ width: `${readingProgress}%` }}
+        />
+      </div>
+
+      {/* Floating Unlock Pill when Screen is Locked */}
+      {isInteractionLocked && (
+        <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 animate-in fade-in zoom-in-95 duration-200">
+          <Button
+            type="button"
+            onClick={() => {
+              setIsInteractionLocked(false);
+              setControlsVisible(true);
+            }}
+            className="rounded-full px-5 h-11 shadow-2xl font-bold text-xs gap-2 bg-card/95 text-foreground border border-border hover:bg-card"
+          >
+            <Lock className="h-4 w-4 text-primary" />
+            Unlock Screen
+          </Button>
+        </div>
+      )}
+
       {/* Floating Pill Header */}
       <header className={cn(
-        'fixed top-3 sm:top-4 left-1/2 -translate-x-1/2 z-40 w-[calc(100vw-1rem)] sm:w-[95%] max-w-xl md:max-w-2xl bg-card/70 backdrop-blur-3xl border border-white/10 p-2 sm:p-2.5 flex items-center justify-between transition-all duration-700 transform-gpu rounded-full shadow-2xl',
-        controlsVisible && !isInteractionLocked ? 'translate-y-0 opacity-100' : '-translate-y-24 opacity-0 scale-95'
+        'fixed top-3 sm:top-4 left-1/2 -translate-x-1/2 z-40 w-[calc(100vw-1rem)] sm:w-[95%] max-w-xl md:max-w-2xl bg-card/90 text-foreground backdrop-blur-3xl border border-border/60 p-2 sm:p-2.5 flex items-center justify-between transition-all duration-300 ease-out transform-gpu rounded-full shadow-2xl',
+        controlsVisible && !isInteractionLocked ? 'translate-y-0 opacity-100 pointer-events-auto' : '-translate-y-24 opacity-0 scale-95 pointer-events-none'
       )}>
         <div className="flex items-center ml-1 gap-1">
             <Link href={isOffline ? '/library' : '/'} passHref>
@@ -986,67 +1028,158 @@ export default function ChapterReaderClient({ storyId, chapterId }: { storyId: s
                         {(isZenFocus || isEyeStrainGuard || isHighContrast || isLineFocus || isParchmentMode) && <div className="absolute top-2 right-2 w-1.5 h-1.5 bg-primary rounded-full" />}
                     </Button>
                 </PopoverTrigger>
-                <PopoverContent className="w-fit p-2 bg-background/95 backdrop-blur-3xl border border-white/10 shadow-3xl rounded-3xl mt-4 flex flex-col gap-2" align="center">
+                <PopoverContent className="w-[260px] p-3 bg-card/95 text-foreground backdrop-blur-3xl border border-border/60 shadow-2xl rounded-3xl mt-3 flex flex-col gap-2" align="center">
+                    <p className="text-[11px] font-bold text-muted-foreground px-1">Reading Modes</p>
                     <div className="grid grid-cols-3 gap-2">
-                        <Button variant={isZenFocus ? 'default' : 'ghost'} size="icon" className="h-12 w-12 rounded-2xl" onClick={() => setIsZenFocus(!isZenFocus)} title="Zen Focus Mode"><Sparkles className="h-5 w-5" /></Button>
-                        <Button variant={isEyeStrainGuard ? 'default' : 'ghost'} size="icon" className="h-12 w-12 rounded-2xl" onClick={() => setIsEyeStrainGuard(!isEyeStrainGuard)} title="Eye Strain Guard"><ShieldCheck className="h-5 w-5" /></Button>
-                        <Button variant={isHighContrast ? 'default' : 'ghost'} size="icon" className="h-12 w-12 rounded-2xl" onClick={() => setIsHighContrast(!isHighContrast)} title="High Contrast"><Contrast className="h-5 w-5" /></Button>
-                        <Button variant={isLineFocus ? 'default' : 'ghost'} size="icon" className="h-12 w-12 rounded-2xl" onClick={() => setIsLineFocus(!isLineFocus)} title="Line Focus Ruler"><Scaling className="h-5 w-5" /></Button>
-                        <Button variant={isParchmentMode ? 'default' : 'ghost'} size="icon" className="h-12 w-12 rounded-2xl" onClick={() => setIsParchmentMode(!isParchmentMode)} title="Parchment Mode"><BookOpen className="h-5 w-5" /></Button>
-                        <Button variant={isInteractionLocked ? 'default' : 'ghost'} size="icon" className="h-12 w-12 rounded-2xl text-red-500" onClick={() => { setIsInteractionLocked(!isInteractionLocked); if (!isInteractionLocked) setControlsVisible(false); }} title="Lock Interaction"><Lock className="h-5 w-5" /></Button>
+                        <button type="button" onClick={() => setIsZenFocus(!isZenFocus)} className={cn("flex flex-col items-center justify-center gap-1 py-2.5 px-1 rounded-2xl text-[10px] font-bold transition-all", isZenFocus ? "bg-primary text-primary-foreground shadow-sm" : "bg-muted/40 hover:bg-muted/70 text-foreground")}>
+                          <Sparkles className="h-4 w-4" />
+                          <span>Focus</span>
+                        </button>
+                        <button type="button" onClick={() => setIsEyeStrainGuard(!isEyeStrainGuard)} className={cn("flex flex-col items-center justify-center gap-1 py-2.5 px-1 rounded-2xl text-[10px] font-bold transition-all", isEyeStrainGuard ? "bg-primary text-primary-foreground shadow-sm" : "bg-muted/40 hover:bg-muted/70 text-foreground")}>
+                          <ShieldCheck className="h-4 w-4" />
+                          <span>Warm</span>
+                        </button>
+                        <button type="button" onClick={() => setIsHighContrast(!isHighContrast)} className={cn("flex flex-col items-center justify-center gap-1 py-2.5 px-1 rounded-2xl text-[10px] font-bold transition-all", isHighContrast ? "bg-primary text-primary-foreground shadow-sm" : "bg-muted/40 hover:bg-muted/70 text-foreground")}>
+                          <Contrast className="h-4 w-4" />
+                          <span>Contrast</span>
+                        </button>
+                        <button type="button" onClick={() => setIsLineFocus(!isLineFocus)} className={cn("flex flex-col items-center justify-center gap-1 py-2.5 px-1 rounded-2xl text-[10px] font-bold transition-all", isLineFocus ? "bg-primary text-primary-foreground shadow-sm" : "bg-muted/40 hover:bg-muted/70 text-foreground")}>
+                          <Scaling className="h-4 w-4" />
+                          <span>Ruler</span>
+                        </button>
+                        <button type="button" onClick={() => setIsParchmentMode(!isParchmentMode)} className={cn("flex flex-col items-center justify-center gap-1 py-2.5 px-1 rounded-2xl text-[10px] font-bold transition-all", isParchmentMode ? "bg-primary text-primary-foreground shadow-sm" : "bg-muted/40 hover:bg-muted/70 text-foreground")}>
+                          <BookOpen className="h-4 w-4" />
+                          <span>Paper</span>
+                        </button>
+                        <button type="button" onClick={() => { const next = !isInteractionLocked; setIsInteractionLocked(next); if (next) setControlsVisible(false); }} className={cn("flex flex-col items-center justify-center gap-1 py-2.5 px-1 rounded-2xl text-[10px] font-bold transition-all", isInteractionLocked ? "bg-rose-500 text-white shadow-sm" : "bg-muted/40 hover:bg-muted/70 text-rose-500")}>
+                          <Lock className="h-4 w-4" />
+                          <span>Lock</span>
+                        </button>
                     </div>
                 </PopoverContent>
             </Popover>
 
             <Popover>
                 <PopoverTrigger asChild>
-                    <Button variant="ghost" size="icon" className="rounded-full h-10 w-10 hover:bg-primary/10"><Palette className="h-5 w-5" /></Button>
+                    <Button variant="ghost" size="icon" className="rounded-full h-10 w-10 hover:bg-primary/10" title="Text & Sounds"><Palette className="h-5 w-5" /></Button>
                 </PopoverTrigger>
-                <PopoverContent className="w-[90vw] max-w-sm p-6 bg-background/95 backdrop-blur-3xl border border-white/10 shadow-3xl rounded-[2.5rem] mt-4" align="center">
+                <PopoverContent className="w-[90vw] max-w-sm p-5 bg-card/95 text-foreground backdrop-blur-3xl border border-border/60 shadow-2xl rounded-[2rem] mt-3" align="center">
                     <Tabs defaultValue="type" className="w-full">
-                        <TabsList className="grid w-full grid-cols-2 bg-muted/40 p-1 rounded-2xl h-11 mb-6 border border-white/5">
-                            <TabsTrigger value="type" className="rounded-xl text-[10px] font-black uppercase tracking-widest">Types</TabsTrigger>
-                            <TabsTrigger value="sound" className="rounded-xl text-[10px] font-black uppercase tracking-widest">Atmos</TabsTrigger>
+                        <TabsList className="grid w-full grid-cols-2 bg-muted/50 p-1 rounded-2xl h-11 mb-5">
+                            <TabsTrigger value="type" className="rounded-xl text-xs font-bold">Text &amp; Theme</TabsTrigger>
+                            <TabsTrigger value="sound" className="rounded-xl text-xs font-bold">Sounds</TabsTrigger>
                         </TabsList>
                         
-                        <TabsContent value="type" className="space-y-6">
-                            <div className="space-y-4">
-                                <div className="space-y-2">
-                                    <Label className="text-[10px] font-black uppercase tracking-widest opacity-60 ml-1">Archive Typographies</Label>
-                                    <div className="flex gap-2">
-                                        <Input 
-                                            placeholder="Enter font family..." 
-                                            value={customFontName} 
-                                            onChange={e => {
-                                                setCustomFontName(e.target.value);
-                                                setFontFamily(e.target.value as any);
-                                            }}
-                                            className="h-11 rounded-xl bg-muted/20 border-none shadow-inner text-xs"
-                                        />
-                                        <div className="flex items-center justify-center h-11 w-11 rounded-xl bg-primary/10 text-primary"><Type className="h-5 w-5" /></div>
+                        <TabsContent value="type" className="space-y-4">
+                            <div className="space-y-3">
+                                <div className="space-y-1.5">
+                                    <Label className="text-xs font-bold text-muted-foreground ml-1">Page Color</Label>
+                                    <div className="grid grid-cols-4 gap-2">
+                                        {([
+                                          { id: 'default', label: 'Auto', swatch: 'bg-background border-border' },
+                                          { id: 'warm', label: 'Warm', swatch: 'bg-[#f6efe2] border-[#d6c4a5]' },
+                                          { id: 'dark', label: 'Dark', swatch: 'bg-[#1f1f24] border-zinc-700' },
+                                          { id: 'black', label: 'Black', swatch: 'bg-black border-zinc-800' },
+                                        ] as const).map((t) => (
+                                          <button
+                                            key={t.id}
+                                            type="button"
+                                            onClick={() => setPageTheme(t.id)}
+                                            className={cn(
+                                              "flex flex-col items-center gap-1 py-2 rounded-xl border text-[10px] font-bold transition-all",
+                                              pageTheme === t.id ? "border-primary bg-primary/10 text-primary" : "border-border/50 hover:bg-muted/40"
+                                            )}
+                                          >
+                                            <span className={cn("h-5 w-5 rounded-full border", t.swatch)} />
+                                            <span>{t.label}</span>
+                                          </button>
+                                        ))}
                                     </div>
                                 </div>
-                                <RadioGroup value={fontFamily} onValueChange={(v: any) => setFontFamily(v)} className="flex gap-2">
-                                    {['sans', 'serif'].map(f => (
-                                        <Label key={f} htmlFor={`font-${f}`} className={cn("flex-1 flex items-center justify-center h-10 rounded-xl border transition-all cursor-pointer text-[10px] font-black uppercase tracking-widest", fontFamily === f ? "bg-primary text-white border-primary" : "bg-muted/30 border-transparent hover:bg-muted/50")}>
-                                            <RadioGroupItem value={f} id={`font-${f}`} className="sr-only" />
-                                            {f}
-                                        </Label>
-                                    ))}
-                                </RadioGroup>
-                                <div className="space-y-2">
-                                    <Label className="text-[10px] font-black uppercase tracking-widest opacity-60 ml-1">Size Hub</Label>
-                                    <RadioGroup value={fontSize} onValueChange={(v: any) => setFontSize(v)} className="grid grid-cols-4 gap-1.5">
-                                        {['sm', 'base', 'lg', 'xl'].map(s => (
-                                            <Label key={s} htmlFor={`size-${s}`} className={cn("flex items-center justify-center h-10 rounded-xl border transition-all cursor-pointer text-[10px] font-black uppercase", fontSize === s ? "bg-primary text-white border-primary" : "bg-muted/30 border-transparent hover:bg-muted/50")}>
-                                                <RadioGroupItem value={s} id={`size-${s}`} className="sr-only" />
-                                                {s}
+
+                                <div className="space-y-1.5">
+                                    <Label className="text-xs font-bold text-muted-foreground ml-1">Font Style</Label>
+                                    <RadioGroup value={fontFamily} onValueChange={(v: any) => { setFontFamily(v); setCustomFontName(''); }} className="flex gap-2">
+                                        {['sans', 'serif'].map(f => (
+                                            <Label key={f} htmlFor={`font-${f}`} className={cn("flex-1 flex items-center justify-center h-9 rounded-xl border transition-all cursor-pointer text-xs font-bold capitalize", fontFamily === f && !customFontName ? "bg-primary text-primary-foreground border-primary" : "bg-muted/30 border-transparent hover:bg-muted/50")}>
+                                                <RadioGroupItem value={f} id={`font-${f}`} className="sr-only" />
+                                                {f === 'sans' ? 'Modern' : 'Classic Serif'}
                                             </Label>
                                         ))}
                                     </RadioGroup>
                                 </div>
-                                <div className="space-y-4 pt-2">
-                                    <div className="flex justify-between items-center"><Label className="text-[10px] font-bold uppercase tracking-widest opacity-60">Letter Spacing</Label><span className="text-[10px] font-black uppercase text-primary">{letterSpacing}</span></div>
+
+                                <div className="space-y-1.5">
+                                    <Label className="text-xs font-bold text-muted-foreground ml-1">Custom Font (Optional)</Label>
+                                    <div className="flex gap-2">
+                                        <Input 
+                                            placeholder="e.g. Georgia, Merriweather..." 
+                                            value={customFontName} 
+                                            onChange={e => setCustomFontName(e.target.value)}
+                                            className="h-9 rounded-xl bg-muted/30 border-none text-xs"
+                                        />
+                                        <div className="flex items-center justify-center h-9 w-9 rounded-xl bg-primary/10 text-primary shrink-0"><Type className="h-4 w-4" /></div>
+                                    </div>
+                                </div>
+
+                                <div className="space-y-1.5">
+                                    <Label className="text-xs font-bold text-muted-foreground ml-1">Text Size</Label>
+                                    <RadioGroup value={fontSize} onValueChange={(v: any) => setFontSize(v)} className="grid grid-cols-4 gap-1.5">
+                                        {([
+                                          { id: 'sm', label: 'Small' },
+                                          { id: 'base', label: 'Normal' },
+                                          { id: 'lg', label: 'Large' },
+                                          { id: 'xl', label: 'XL' },
+                                        ] as const).map(s => (
+                                            <Label key={s.id} htmlFor={`size-${s.id}`} className={cn("flex items-center justify-center h-9 rounded-xl border transition-all cursor-pointer text-[11px] font-bold", fontSize === s.id ? "bg-primary text-primary-foreground border-primary" : "bg-muted/30 border-transparent hover:bg-muted/50")}>
+                                                <RadioGroupItem value={s.id} id={`size-${s.id}`} className="sr-only" />
+                                                {s.label}
+                                            </Label>
+                                        ))}
+                                    </RadioGroup>
+                                </div>
+
+                                <div className="grid grid-cols-2 gap-3">
+                                    <div className="space-y-1.5">
+                                        <Label className="text-xs font-bold text-muted-foreground ml-1">Line Spacing</Label>
+                                        <div className="grid grid-cols-3 gap-1">
+                                          {(['tight', 'normal', 'loose'] as const).map((lh) => (
+                                            <button
+                                              key={lh}
+                                              type="button"
+                                              onClick={() => setLineHeight(lh)}
+                                              className={cn(
+                                                "h-8 rounded-lg text-[10px] font-bold capitalize transition-all",
+                                                lineHeight === lh ? "bg-primary text-primary-foreground" : "bg-muted/30 hover:bg-muted/60"
+                                              )}
+                                            >
+                                              {lh === 'tight' ? 'Cozy' : lh === 'normal' ? 'Mid' : 'Airy'}
+                                            </button>
+                                          ))}
+                                        </div>
+                                    </div>
+                                    <div className="space-y-1.5">
+                                        <Label className="text-xs font-bold text-muted-foreground ml-1">Page Width</Label>
+                                        <div className="grid grid-cols-2 gap-1">
+                                          {(['normal', 'wide'] as const).map((w) => (
+                                            <button
+                                              key={w}
+                                              type="button"
+                                              onClick={() => setLayoutWidth(w)}
+                                              className={cn(
+                                                "h-8 rounded-lg text-[10px] font-bold capitalize transition-all",
+                                                layoutWidth === w ? "bg-primary text-primary-foreground" : "bg-muted/30 hover:bg-muted/60"
+                                              )}
+                                            >
+                                              {w}
+                                            </button>
+                                          ))}
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <div className="space-y-2 pt-1">
+                                    <div className="flex justify-between items-center"><Label className="text-xs font-bold text-muted-foreground">Letter Spacing</Label><span className="text-[11px] font-bold capitalize text-primary">{letterSpacing}</span></div>
                                     <Slider value={[letterSpacing === 'wide' ? 100 : 0]} onValueChange={([v]) => setLetterSpacing(v > 50 ? 'wide' : 'normal')} max={100} step={1} />
                                 </div>
                             </div>
@@ -1056,21 +1189,21 @@ export default function ChapterReaderClient({ storyId, chapterId }: { storyId: s
                             {isOffline ? (
                               <div className="py-8 text-center space-y-2">
                                 <WifiOff className="h-6 w-6 text-muted-foreground/40 mx-auto" />
-                                <p className="text-xs text-muted-foreground">Ambient audio is unavailable offline.</p>
+                                <p className="text-xs text-muted-foreground">Background sounds are unavailable offline.</p>
                               </div>
                             ) : (
                               <>
                                 <RadioGroup value={ambientSound} onValueChange={setAmbientSound} className="grid grid-cols-3 gap-2">
                                     {AMBIENT_SOUNDS.map(s => (
-                                        <Label key={s.id} htmlFor={`sound-${s.id}`} className={cn("flex flex-col items-center justify-center p-3 rounded-2xl border-2 transition-all cursor-pointer gap-1.5 shadow-sm", ambientSound === s.id ? "border-primary bg-primary/5" : "border-transparent bg-muted/30 hover:bg-muted/50")}>
+                                        <Label key={s.id} htmlFor={`sound-${s.id}`} className={cn("flex flex-col items-center justify-center p-3 rounded-2xl border-2 transition-all cursor-pointer gap-1.5 shadow-sm", ambientSound === s.id ? "border-primary bg-primary/10" : "border-transparent bg-muted/30 hover:bg-muted/50")}>
                                             <RadioGroupItem value={s.id} id={`sound-${s.id}`} className="sr-only" />
                                             <s.icon className={cn("h-4 w-4", ambientSound === s.id ? "text-primary" : "text-muted-foreground")} />
-                                            <span className="text-[8px] font-black uppercase tracking-tighter text-center leading-none">{s.label}</span>
+                                            <span className="text-[10px] font-bold text-center leading-none">{s.label}</span>
                                         </Label>
                                     ))}
                                 </RadioGroup>
-                                <div className="pt-2 space-y-4">
-                                    <div className="flex justify-between items-center"><Label className="text-[10px] font-bold uppercase tracking-widest opacity-60">Atmosphere Volume</Label><span className="text-[10px] font-black tabular-nums">{atmosphereVolume}%</span></div>
+                                <div className="pt-2 space-y-3">
+                                    <div className="flex justify-between items-center"><Label className="text-xs font-bold text-muted-foreground">Volume</Label><span className="text-xs font-bold tabular-nums">{atmosphereVolume}%</span></div>
                                     <Slider value={[atmosphereVolume]} onValueChange={([v]) => setAtmosphereVolume(v)} max={100} step={1} className="py-2" />
                                 </div>
                               </>
@@ -1087,9 +1220,9 @@ export default function ChapterReaderClient({ storyId, chapterId }: { storyId: s
               <div className="p-6 bg-muted/30 border-b flex-shrink-0">
                   <div className="relative group mb-4">
                       <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground/40 group-focus-within:text-primary transition-colors" />
-                      <Input placeholder="Search manuscript..." value={searchTerm} onChange={e => setSearchTerm(e.target.value)} className="pl-10 h-12 rounded-2xl bg-background border-none shadow-inner text-sm focus-visible:ring-primary/20"/>
+                      <Input placeholder="Search chapters..." value={searchTerm} onChange={e => setSearchTerm(e.target.value)} className="pl-10 h-12 rounded-2xl bg-background border-none shadow-inner text-sm focus-visible:ring-primary/20"/>
                   </div>
-                  <h3 className="text-[10px] font-black uppercase tracking-widest text-primary px-1">Manuscript Node Index</h3>
+                  <h3 className="text-xs font-bold text-primary px-1">Chapters</h3>
               </div>
               <ScrollArea className="flex-1">
                   <div className="p-4 space-y-1">
@@ -1107,7 +1240,7 @@ export default function ChapterReaderClient({ storyId, chapterId }: { storyId: s
                               <div className="flex-1 min-w-0"><span className={cn("text-sm font-bold truncate block", ch.id === activeChapterId ? "text-primary" : "text-foreground")}>{ch.title}</span></div>
                           </button>
                       ))}
-                      {filteredChapters.length === 0 && <p className="text-center py-10 text-[10px] font-black uppercase opacity-40">No entries identified</p>}
+                      {filteredChapters.length === 0 && <p className="text-center py-10 text-xs text-muted-foreground">No chapters found</p>}
                   </div>
               </ScrollArea>
           </SheetContent>
@@ -1172,7 +1305,7 @@ export default function ChapterReaderClient({ storyId, chapterId }: { storyId: s
                         )}
                     </BubbleMenu>
                 )}
-                <article className={articleClasses}>
+                <article className={articleClasses} style={customFontName.trim() ? { fontFamily: customFontName.trim() } : undefined}>
                     <div className="text-center mb-12 sm:mb-20 space-y-4 px-4 sm:px-6 animate-in slide-in-from-top-6 duration-1000">
                         <Badge variant="outline" className="rounded-full px-5 py-1.5 font-black text-[10px] uppercase tracking-[0.4em] bg-primary/5 text-primary border-primary/20 shadow-sm">Part {currentChapter?.order}</Badge>
                         <h2 className="font-headline text-3xl sm:text-5xl md:text-8xl font-bold tracking-tighter leading-none text-foreground [overflow-wrap:anywhere]">{currentChapter?.title}</h2>
@@ -1286,15 +1419,15 @@ export default function ChapterReaderClient({ storyId, chapterId }: { storyId: s
                 </article>
             </div>
         ) : (
-            <div className="flex flex-col items-center justify-center min-h-[70vh] p-6 sm:p-8 text-center animate-in fade-in zoom-in-95 duration-700"><Lock className="h-16 w-16 sm:h-20 sm:w-20 text-yellow-500/30 mb-6" /><h2 className="text-2xl sm:text-3xl font-headline font-bold mb-2">Access Restricted</h2><p className="text-muted-foreground max-w-xs mb-10">This story entry is currently locked or scheduled for later release.</p><Button variant="outline" className="rounded-full px-10 sm:px-12 h-12 sm:h-14 font-black uppercase tracking-widest text-xs border-border/40" onClick={() => router.push(isOffline ? '/library' : `/stories/${activeStoryId}`)}>{isOffline ? 'Back to Library' : 'Back to Overview'}</Button></div>
+            <div className="flex flex-col items-center justify-center min-h-[70vh] p-6 sm:p-8 text-center animate-in fade-in zoom-in-95 duration-500"><Lock className="h-16 w-16 sm:h-20 sm:w-20 text-yellow-500/30 mb-6" /><h2 className="text-2xl sm:text-3xl font-headline font-bold mb-2">Chapter Locked</h2><p className="text-muted-foreground max-w-xs mb-10">This chapter is currently locked or scheduled for a later release.</p><Button variant="outline" className="rounded-full px-10 sm:px-12 h-12 sm:h-14 font-bold text-xs border-border/40" onClick={() => router.push(isOffline ? '/library' : `/stories/${activeStoryId}`)}>{isOffline ? 'Back to Library' : 'Back to Story'}</Button></div>
         )}
       </main>
 
       <footer className={cn(
-        'fixed bottom-4 sm:bottom-6 left-1/2 -translate-x-1/2 z-40 w-[calc(100vw-1rem)] sm:w-[95%] max-w-xl md:max-w-3xl px-1 sm:px-4 transition-all duration-700 transform-gpu',
-        controlsVisible && !isInteractionLocked ? 'translate-y-0 opacity-100' : 'translate-y-24 opacity-0 scale-95'
+        'fixed bottom-4 sm:bottom-6 left-1/2 -translate-x-1/2 z-40 w-[calc(100vw-1rem)] sm:w-[95%] max-w-xl md:max-w-3xl px-1 sm:px-4 transition-all duration-300 ease-out transform-gpu',
+        controlsVisible && !isInteractionLocked ? 'translate-y-0 opacity-100 pointer-events-auto' : 'translate-y-24 opacity-0 scale-95 pointer-events-none'
       )}>
-        <div className="bg-card/70 backdrop-blur-3xl border border-white/10 shadow-[0_25px_60px_rgba(0,0,0,0.5)] rounded-[2.5rem] p-2 flex items-center justify-between">
+        <div className="bg-card/90 text-foreground backdrop-blur-3xl border border-border/60 shadow-[0_25px_60px_rgba(0,0,0,0.35)] rounded-[2.5rem] p-2 flex items-center justify-between">
             <Button variant="ghost" size="icon" className="h-12 w-12 rounded-full transition-all active:scale-90" onClick={() => prevChapterId && navigateToChapter(prevChapterId)} disabled={!prevChapterId}><ArrowLeft className="h-6 w-6" /></Button>
             <div className="flex items-center gap-1 bg-muted/40 rounded-full p-1 border border-white/5 shadow-inner">
                 <Button

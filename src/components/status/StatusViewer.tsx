@@ -331,26 +331,25 @@ export default function StatusViewer({
     const reactionRef = doc(db, 'statusUpdates', currentStatus.id, 'reactions', user.id);
 
     try {
-      let actionTaken: 'added' | 'switched' | 'removed' = 'added';
-
-      await runTransaction(db, async (transaction) => {
+      const actionTaken = await runTransaction<'added' | 'switched' | 'removed' | 'none'>(db, async (transaction) => {
         const statusSnap = await transaction.get(statusRef);
         const existingReactionSnap = await transaction.get(reactionRef);
-        if (!statusSnap.exists()) return;
+        if (!statusSnap.exists()) return 'none';
 
         const statusData = statusSnap.data() as StatusUpdate;
         const currentCounts: Record<string, number> = { ...(statusData.reactionCounts || {}) };
         let total = statusData.reactionsCount || 0;
+        let outcome: 'added' | 'switched' | 'removed' = 'added';
 
         if (existingReactionSnap.exists()) {
           const prevType = existingReactionSnap.data().type as string;
           if (prevType === reactionType) {
-            actionTaken = 'removed';
+            outcome = 'removed';
             transaction.delete(reactionRef);
             currentCounts[prevType] = Math.max(0, (currentCounts[prevType] || 1) - 1);
             total = Math.max(0, total - 1);
           } else {
-            actionTaken = 'switched';
+            outcome = 'switched';
             transaction.set(
               reactionRef,
               {
@@ -370,7 +369,7 @@ export default function StatusViewer({
             currentCounts[reactionType] = (currentCounts[reactionType] || 0) + 1;
           }
         } else {
-          actionTaken = 'added';
+          outcome = 'added';
           transaction.set(reactionRef, {
             type: reactionType,
             userId: user.id,
@@ -390,9 +389,10 @@ export default function StatusViewer({
           reactionsCount: total,
           reactionCounts: currentCounts,
         });
+        return outcome;
       });
 
-      if (actionTaken !== 'removed') {
+      if (actionTaken === 'added' || actionTaken === 'switched') {
         spawnFloatingEmoji(emoji);
         if (user.id !== currentStatus.authorId) {
           addNotification({

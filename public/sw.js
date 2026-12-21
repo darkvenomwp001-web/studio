@@ -1,7 +1,7 @@
-// DVHIDEOUT Service Worker v1.2.5
-const PAGES_CACHE = 'd4rkv3nom-pages-v8';
-const STATIC_CACHE = 'd4rkv3nom-static-v7';
-const MEDIA_CACHE = 'd4rkv3nom-media-v3';
+// DVHIDEOUT Service Worker v1.2.6
+const PAGES_CACHE = 'd4rkv3nom-pages-v9';
+const STATIC_CACHE = 'd4rkv3nom-static-v8';
+const MEDIA_CACHE = 'd4rkv3nom-media-v4';
 
 const PRECACHE_URLS = ['/library', '/pwa-192x192.png', '/pwa-192x192.png?v=1.2.3', '/badge-72x72.png'];
 
@@ -308,11 +308,12 @@ self.addEventListener('fetch', (event) => {
 
   const url = new URL(request.url);
 
-  // Never intercept local or live dev preview hosts so updates always show immediately
+  // Never intercept local or live preview hosts so updates always show immediately
   if (
     url.hostname === 'localhost' ||
     url.hostname === '127.0.0.1' ||
-    url.hostname.startsWith('ais-dev-')
+    url.hostname.startsWith('ais-dev-') ||
+    url.hostname.startsWith('ais-pre-')
   ) {
     return;
   }

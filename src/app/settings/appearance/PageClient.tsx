@@ -87,13 +87,16 @@ export default function AppearanceSettingsPage() {
   const { toast } = useToast();
   const { theme, setTheme } = useTheme();
   
-  const [localSettings, setLocalSettings] = useState(user?.appearanceSettings || {
+  type AppearancePrefs = NonNullable<NonNullable<ReturnType<typeof useAuth>['user']>['appearanceSettings']>;
+
+  const [localSettings, setLocalSettings] = useState<AppearancePrefs>(user?.appearanceSettings || {
     accentColor: 'default',
     fontFamily: 'sans',
     density: 'cozy',
     glassmorphism: true,
     oledMode: false,
     motionLevel: 'full',
+    autoDim: false,
     vignetteMode: false,
     highContrast: false,
     parchmentMode: false,

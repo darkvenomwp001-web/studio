@@ -2,11 +2,16 @@
 
 import NextImage from 'next/image';
 import { useRef, useState } from 'react';
-import type { Story } from '@/types';
+import type { Story, HomepageDisplayConfig } from '@/types';
 import { Eye, Star } from 'lucide-react';
 import { cn, formatCompactNumber } from '@/lib/utils';
 import { useStoryPreview } from '@/context/StoryPreviewProvider';
 import StorySpotlightOverlay, { type SpotlightStory } from '@/components/shared/StorySpotlightOverlay';
+import {
+  DEFAULT_HOMEPAGE_DISPLAY_CONFIG,
+  getAspectRatioCss,
+  getCardShadowClass,
+} from '@/lib/homepage-display';
 
 interface StoryCardProps {
   story: Pick<Story, 'id' | 'title' | 'author' | 'coverImageUrl' | 'status' | 'summary' | 'tags' | 'views' | 'genre'> &
@@ -15,9 +20,11 @@ interface StoryCardProps {
       dataAiHint?: string;
     };
   onLongPress?: (story: SpotlightStory) => void;
+  displayConfig?: HomepageDisplayConfig;
+  fullWidth?: boolean;
 }
 
-export default function StoryCard({ story, onLongPress }: StoryCardProps) {
+export default function StoryCard({ story, onLongPress, displayConfig, fullWidth = false }: StoryCardProps) {
   const { onOpen } = useStoryPreview();
   const [isPressing, setIsPressing] = useState(false);
   const [isFallbackSpotlightOpen, setIsFallbackSpotlightOpen] = useState(false);
@@ -26,6 +33,10 @@ export default function StoryCard({ story, onLongPress }: StoryCardProps) {
   const longPressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const startPosRef = useRef<{ x: number; y: number } | null>(null);
   const didLongPressRef = useRef(false);
+
+  const cfg = displayConfig || DEFAULT_HOMEPAGE_DISPLAY_CONFIG;
+  const shadowClass = getCardShadowClass(cfg.cardShadow);
+  const aspectRatioCss = getAspectRatioCss(cfg.cardAspectRatio);
 
   const clearTimers = () => {
     if (pressFeedbackTimerRef.current) {
@@ -96,13 +107,33 @@ export default function StoryCard({ story, onLongPress }: StoryCardProps) {
         onPointerLeave={clearTimers}
         onContextMenu={(e) => e.preventDefault()}
         onClick={handleClick}
+        style={
+          fullWidth
+            ? undefined
+            : ({
+                ['--card-w-mobile' as string]: `${cfg.cardWidthMobile}px`,
+                ['--card-w-desktop' as string]: `${cfg.cardWidthDesktop}px`,
+              } as React.CSSProperties)
+        }
         className={cn(
-          'group cursor-pointer flex flex-col space-y-1.5 animate-in fade-in duration-500 w-32 md:w-40 flex-shrink-0 select-none transition-transform duration-200',
+          'group cursor-pointer flex flex-col space-y-1.5 animate-in fade-in duration-500 select-none transition-transform duration-200',
+          fullWidth
+            ? 'w-full'
+            : 'flex-shrink-0 w-[var(--card-w-mobile)] md:w-[var(--card-w-desktop)]',
           isPressing && 'scale-[0.95]'
         )}
       >
-        {/* Optimized Compact Cover Box */}
-        <div className="relative aspect-[2/3] w-full overflow-hidden rounded-lg shadow-sm transition-all duration-500 group-hover:shadow-xl group-hover:shadow-primary/20 group-hover:-translate-y-1 bg-muted border border-border/40">
+        <div
+          style={{
+            aspectRatio: aspectRatioCss,
+            borderRadius: `${cfg.cardRadius}px`,
+          }}
+          className={cn(
+            'relative w-full overflow-hidden transition-all duration-500 group-hover:shadow-xl group-hover:shadow-primary/20 group-hover:-translate-y-1 bg-muted',
+            shadowClass,
+            cfg.cardBorder && 'border border-border/40'
+          )}
+        >
           <NextImage
             src={story.coverImageUrl || `https://picsum.photos/seed/${story.id}/512/800`}
             alt={story.title}
@@ -114,7 +145,6 @@ export default function StoryCard({ story, onLongPress }: StoryCardProps) {
             data-ai-hint={story.dataAiHint || 'book cover art'}
           />
 
-          {/* Overlay Stats - Compacted for High Density */}
           <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/10 to-transparent opacity-0 group-hover:opacity-100 transition-all duration-300 flex flex-col justify-end p-1.5 md:p-2">
             <div className="flex items-center justify-between text-white text-[8px] md:text-[9px] font-black tracking-tighter">
               <span className="flex items-center gap-0.5">
@@ -127,29 +157,32 @@ export default function StoryCard({ story, onLongPress }: StoryCardProps) {
           </div>
         </div>
 
-        {/* Refined Metadata Area */}
         <div className="space-y-0.5 px-0.5">
           <h3 className="font-headline font-bold text-[10px] md:text-xs leading-tight line-clamp-2 group-hover:text-primary transition-colors">
             {story.title}
           </h3>
-          <p className="text-[9px] md:text-[10px] text-muted-foreground font-bold truncate uppercase tracking-tighter opacity-80">
-            @{story.author.username}
-          </p>
+          {cfg.showCardMeta && (
+            <>
+              <p className="text-[9px] md:text-[10px] text-muted-foreground font-bold truncate uppercase tracking-tighter opacity-80">
+                @{story.author?.username || 'author'}
+              </p>
 
-          <div className="flex items-center gap-1 pt-0.5 opacity-60">
-            <span className="text-[7px] md:text-[8px] font-black uppercase tracking-widest text-accent truncate max-w-[50%]">
-              {story.genre || 'Story'}
-            </span>
-            <span className="w-0.5 h-0.5 rounded-full bg-muted-foreground/30"></span>
-            <span
-              className={cn(
-                'text-[7px] md:text-[8px] font-black uppercase tracking-widest',
-                story.status === 'Completed' ? 'text-green-500' : 'text-primary'
-              )}
-            >
-              {story.status || 'Ongoing'}
-            </span>
-          </div>
+              <div className="flex items-center gap-1 pt-0.5 opacity-60">
+                <span className="text-[7px] md:text-[8px] font-black uppercase tracking-widest text-accent truncate max-w-[50%]">
+                  {story.genre || 'Story'}
+                </span>
+                <span className="w-0.5 h-0.5 rounded-full bg-muted-foreground/30"></span>
+                <span
+                  className={cn(
+                    'text-[7px] md:text-[8px] font-black uppercase tracking-widest',
+                    story.status === 'Completed' ? 'text-green-500' : 'text-primary'
+                  )}
+                >
+                  {story.status || 'Ongoing'}
+                </span>
+              </div>
+            </>
+          )}
         </div>
       </div>
 

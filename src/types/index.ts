@@ -50,6 +50,10 @@ export interface User {
   fcmTokens?: string[]; 
   pushSubscriptions?: PushSubscriptionRecord[];
   readingList?: ReadingListItem[];
+  archivedStoryIds?: string[];
+  starredStoryIds?: string[];
+  customReadingLists?: CustomReadingList[];
+  shelfNotes?: ShelfNote[];
   level?: number;
   xp?: number;
   achievements?: Achievement[];
@@ -76,6 +80,15 @@ export interface User {
       profilePhoto?: 'everyone' | 'following' | 'none';
       stories?: 'everyone' | 'following' | 'none';
       readReceipts?: boolean;
+  };
+  messagingSettings?: {
+    typingIndicators?: boolean;
+    filterMessageRequests?: boolean;
+    showMessagePreview?: boolean;
+    muteSounds?: boolean;
+    autoDownloadMedia?: boolean;
+    allowReactions?: boolean;
+    archiveReadThreads?: boolean;
   };
   appearanceSettings?: {
     accentColor: string;
@@ -562,4 +575,41 @@ export interface WriterRequest {
   createdAt?: any;
   updatedAt?: any;
 }
+
+export interface CustomReadingList {
+  id: string;
+  name: string;
+  description?: string;
+  storyIds: string[];
+  isPublic: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ShelfNote {
+  storyId: string;
+  storyTitle: string;
+  coverImageUrl?: string;
+  authorUsername?: string;
+  rating: number; // 1 to 5
+  note: string;
+  mood?: string;
+  favoriteLine?: string;
+  updatedAt: string;
+}
+
+export interface HomepageDisplayConfig {
+  cardWidthMobile: number;
+  cardWidthDesktop: number;
+  cardAspectRatio: '2/3' | '3/4' | '4/5' | '1/1';
+  cardRadius: number;
+  cardGap: number;
+  cardShadow: 'none' | 'soft' | 'elevated' | 'glow';
+  cardBorder: boolean;
+  showCardMeta: boolean;
+  bannerRadius: number;
+  bannerHeight: 'compact' | 'standard' | 'tall';
+  updatedAt?: any;
+}
+
 

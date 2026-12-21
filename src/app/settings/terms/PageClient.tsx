@@ -2,118 +2,242 @@
 
 import { useRouter } from 'next/navigation';
 import { Button } from '@/components/ui/button';
-import { ArrowLeft, FileText, Gavel, Scale, ShieldCheck } from 'lucide-react';
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
-import {
-  Accordion,
-  AccordionContent,
-  AccordionItem,
-  AccordionTrigger,
-} from "@/components/ui/accordion";
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { ArrowLeft, FileText, Feather, HeartHandshake, Shield, Scale } from 'lucide-react';
+import { APP_VERSION_LABEL } from '@/lib/app-version';
 
-export default function TermsOfServicePage() {
+interface RuleItem {
+  number: string;
+  heading: string;
+  paragraphs: string[];
+}
+
+interface RuleSection {
+  id: string;
+  icon: React.ElementType;
+  title: string;
+  summary: string;
+  items: RuleItem[];
+}
+
+const TERMS_SECTIONS: RuleSection[] = [
+  {
+    id: 'ownership',
+    icon: Feather,
+    title: '1. Original Work and Author Rights',
+    summary: 'Your stories stay yours, and every creator deserves proper credit and respect.',
+    items: [
+      {
+        number: '1.1',
+        heading: 'You Retain Ownership of Your Writing',
+        paragraphs: [
+          'Every original story, chapter, synopsis, poem, Shelf Note, and comment you publish on DVHIDEOUT belongs to you. Posting your work here never transfers your copyright to the platform or to other members.',
+          'By choosing to make a story public, you grant DVHIDEOUT permission only to display, format, cache for offline reading, and present your work inside the app so readers can discover and enjoy it comfortably across devices.',
+          'If you later decide to unpublish, archive, or delete your story from Writer Studio, it is removed from public browsing and reading shelves promptly. You remain completely free to publish your original work elsewhere as well.',
+        ],
+      },
+      {
+        number: '1.2',
+        heading: 'Originality and Zero Plagiarism Policy',
+        paragraphs: [
+          'You may only upload stories, cover artwork, excerpts, and comments that you created yourself or have clear permission to share. Copying another author’s book, translating a copyrighted work without consent, or reposting private writing is strictly prohibited.',
+          'If you believe your original writing or artwork has been posted on DVHIDEOUT without permission, please contact our moderation team through Help & Feedback with a link to the work and a short description of your claim.',
+          'Accounts found reposting stolen content may have affected stories removed immediately and face temporary suspension or permanent loss of Writer Access after review.',
+        ],
+      },
+      {
+        number: '1.3',
+        heading: 'Drafts, Offline Reading, and Fair Use',
+        paragraphs: [
+          'Stories marked as Drafts remain strictly private inside your Writer Studio until you choose to publish them. Readers should never attempt to bypass privacy settings, scrape full chapters in bulk, or redistribute downloaded offline copies outside the app.',
+          'Offline Library downloads are offered solely for convenient personal reading when you are away from an internet connection. Respecting authors means keeping their chapters inside the platform and supporting them through genuine reads, votes, and thoughtful comments.',
+          'Quoting short passages in Shelf Notes or Highlights to celebrate a story is welcome when the author and book remain properly credited.',
+        ],
+      },
+    ],
+  },
+  {
+    id: 'community',
+    icon: HeartHandshake,
+    title: '2. Community Conduct and Kindness',
+    summary: 'Expectations that keep comment sections, Status Updates, and Chat welcoming for everyone.',
+    items: [
+      {
+        number: '2.1',
+        heading: 'Respectful Discussions and Constructive Feedback',
+        paragraphs: [
+          'DVHIDEOUT is built as a safe home for readers and writers to share feedback, discuss favorite chapters, and celebrate storytelling together. Thoughtful critiques of plot, pacing, or characters are welcome when shared politely and constructively.',
+          'Personal attacks, bullying, hate speech, threats, unwanted sexual remarks, and targeted harassment are never allowed in comments, Shelf Notes, Status Updates, Reading Lists, or direct messages.',
+          'If another member makes you uncomfortable, please use the block and report tools right away so you can protect your space and alert our moderation team.',
+        ],
+      },
+      {
+        number: '2.2',
+        heading: 'Mature Labels and Content Warnings',
+        paragraphs: [
+          'Authors who write stories containing mature themes, strong language, or sensitive topics must mark their book clearly as Mature and include helpful content warnings at the beginning of relevant chapters.',
+          'Accurate labeling helps every reader choose stories that match their comfort level and ensures younger members can browse safely with content filters turned on.',
+          'Stories containing illegal content, severe exploitation, or graphic depictions of real-world harm are not permitted under any circumstances and will be removed without notice.',
+        ],
+      },
+      {
+        number: '2.3',
+        heading: 'Shelf Notes, Feed Posts, and Music Clips',
+        paragraphs: [
+          'Shelf Notes allow you to review books in your Library using personal star ratings and written reflections. When you share a Shelf Note to Status Updates or the Feed, keep your remarks focused on the story rather than attacking the author personally.',
+          'Short music clips attached to Notes must remain respectful and appropriate for a shared community feed. Do not upload deceptive links, spam messages, or disruptive audio intended to mislead other members.',
+          'Our team may hide or remove public posts that repeatedly violate community standards while preserving the rest of your private Library intact.',
+        ],
+      },
+    ],
+  },
+  {
+    id: 'accounts',
+    icon: Shield,
+    title: '3. Accounts, Applications, and Safety',
+    summary: 'Rules for protecting your login, applying for Writer Access, and respecting platform security.',
+    items: [
+      {
+        number: '3.1',
+        heading: 'Account Responsibility and Impersonation',
+        paragraphs: [
+          'You are responsible for keeping your sign-in details secure and for activity that occurs under your account. Avoid sharing your password with others, and update it right away if you suspect someone else gained access.',
+          'Pretending to be another writer, a platform administrator, or a public figure in order to mislead readers is not permitted. Fan accounts and parody profiles must state clearly in their display name or bio that they are unofficial.',
+          'Multiple accounts used to evade a block, inflate story votes artificially, or flood comments with spam may be restricted together.',
+        ],
+      },
+      {
+        number: '3.2',
+        heading: 'Writer Applications and Honest Submissions',
+        paragraphs: [
+          'Members who wish to unlock full publishing privileges may submit an application through our official Google Form. Applications are reviewed carefully to keep the catalog original, authentic, and well-maintained.',
+          'Submitting false information, attempting to modify the application form itself, or impersonating another applicant will result in an automatic denial of access.',
+          'Please remember that submitting an application does not guarantee immediate approval; once reviewed, your account status will update inside DVHIDEOUT.',
+        ],
+      },
+      {
+        number: '3.3',
+        heading: 'Respecting Platform Security and Features',
+        paragraphs: [
+          'Members must use DVHIDEOUT strictly through its normal interface and may not attempt to interfere with site performance, bypass privacy restrictions, inspect private member records, or disrupt notifications and messaging.',
+          'If you ever spot a glitch, visual error, or security concern—such as a broken toolbar, audio issue, or unexpected access message—please report it responsibly through Help & Feedback so we can resolve it promptly.',
+          'We appreciate every member who helps keep the platform dependable and trustworthy for fellow readers and writers.',
+        ],
+      },
+    ],
+  },
+  {
+    id: 'enforcement',
+    icon: Scale,
+    title: '4. Moderation, Availability, and Updates',
+    summary: 'How rules are applied fairly, how service updates work, and how these terms evolve.',
+    items: [
+      {
+        number: '4.1',
+        heading: 'Fair Review and Moderation Actions',
+        paragraphs: [
+          'When content or behavior is reported, our moderation team reviews the context carefully before taking action. Depending on the seriousness of the issue, actions may include a friendly reminder, removing a post or chapter, temporarily pausing messaging, or suspending an account.',
+          'Whenever possible, we explain the reason for a moderation decision so members understand what went wrong and how to avoid similar issues in the future.',
+          'If you believe a decision was made in error, you are welcome to submit a calm, factual appeal through Help & Feedback for a second look.',
+        ],
+      },
+      {
+        number: '4.2',
+        heading: 'Service Reliability and Backups',
+        paragraphs: [
+          'We work continuously to keep DVHIDEOUT fast, stable, and enjoyable across phones, tablets, and desktop browsers. Occasionally, brief maintenance or feature updates may occur while we improve reading tools, offline support, or security.',
+          'Although we take strong care to protect your stories and drafts, we always encourage authors to keep a personal backup copy of their most important long-form manuscripts on their own computer or cloud drive as well.',
+          'Optional third-party services—such as email delivery or external links you click from a profile—follow their own availability schedules and privacy standards.',
+        ],
+      },
+      {
+        number: '4.3',
+        heading: 'Changes to These Rules and Terms',
+        paragraphs: [
+          'As DVHIDEOUT grows with new reading modes, Library tools, and writing capabilities, we may update these Rules & Terms to keep them accurate, clear, and fair for everyone.',
+          'Every updated edition is clearly labeled with its version and update date at the top of this page. Continuing to use DVHIDEOUT after an update means you agree to follow the revised guidelines.',
+          'If you have suggestions on how to make our community rules clearer or fairer, we invite you to share your feedback anytime through Help & Feedback.',
+        ],
+      },
+    ],
+  },
+];
+
+export default function TermsPage() {
   const router = useRouter();
 
-  const rules = [
-    {
-      id: "1",
-      title: "Archive Usage",
-      items: [
-        "1.1 Creative Rights: You keep all rights to the stories you write and post here. You are the sole author and owner of your manuscripts. We do not claim ownership over any of your creative works.",
-        "1.2 Host License: By posting your work, you give us permission to store and show your story to other users on the platform. This is necessary so that people can actually read what you write.",
-        "1.3 Content Removal: You have the power to delete your work at any time. Once you delete it, our permission to show it ends, although some cached copies may stay on your device briefly.",
-        "1.4 Backup Safety: While we keep your stories safe in our cloud archives, we always recommend keeping a personal copy on your own computer or notebook just in case.",
-        "1.5 Integrity: You agree not to try and break the app or look at things that aren't yours. We want to keep everyone's workspace private and functional for all writers."
-      ]
-    },
-    {
-      id: "2",
-      title: "Community Conduct",
-      items: [
-        "2.1 Respect Nodes: Always be kind to others. We are a family of writers and readers, and we want everyone to feel welcome and supported in their creative journey.",
-        "2.2 Hate Speech: We do not allow any form of bullying or mean comments. If you see someone being unkind, please report them so we can keep the archive safe.",
-        "2.3 Impersonation: Please be yourself. Do not try to pretend you are another famous author or a member of our staff. Honesty helps build trust in our community.",
-        "2.4 Feedback Protocol: When you leave a comment on a story, try to be helpful. Tell the author what you loved and give suggestions in a nice way to help them grow.",
-        "2.5 Report System: If you find something that breaks our rules, use the report button. Our team will look at it and take action to ensure the guidelines are followed."
-      ]
-    },
-    {
-      id: "3",
-      title: "Content Standards",
-      items: [
-        "3.1 Maturity Labels: If your story has adult themes or scary parts, please mark it as '18+'. This helps younger readers avoid content that isn't right for them yet.",
-        "3.2 Plagiarism: Only post what you have written yourself. Copying someone else's hard work is not allowed and will lead to your account being removed from the archive.",
-        "3.3 Graphic Imagery: We want to keep the visual feed clean. Please avoid posting photos that are too violent or inappropriate for a general creative audience.",
-        "3.4 Spoilers: Don't ruin the ending for others! If you're talking about a big plot twist, use a spoiler tag so readers can choose when they want to see it.",
-        "3.5 Illegal Content: Posting anything illegal will result in an immediate and permanent ban from the multiverse."
-      ]
-    },
-    {
-      id: "4",
-      title: "Account Security",
-      items: [
-        "4.1 Password Safety: Your password is like a key to your house. Keep it safe and don't share it with anyone else, even if they say they work for us.",
-        "4.2 Shared Accounts: It's best to have your own account. Sharing an account can lead to your stories being deleted or your settings being changed by someone else.",
-        "4.3 Unauthorized Access: If you think someone else has been using your account, change your password right away and let our support team know so we can help.",
-        "4.4 Device Sync: If you use a computer at school or a library, make sure to log out when you are done so the next person can't see your private drafts.",
-        "4.5 Identity Verification: Sometimes we might ask you to prove who you are, especially if you want to be a verified creator. This helps us keep the community authentic."
-      ]
-    },
-    {
-      id: "5",
-      title: "Interaction Protocol",
-      items: [
-        "5.1 Direct Messages: Treat the chat like a real conversation. Don't send too many messages at once, and always be respectful when talking to authors or readers.",
-        "5.2 Comment Sections: Keep your thoughts focused on the story. The comment section is for talking about the characters, the plot, and the writing itself.",
-        "5.3 Signal Tracking: Follow people whose work you truly enjoy. This helps your feed stay interesting and filled with the stories you actually want to read.",
-        "5.4 Private Letters: Letters are a special way to connect. Keep them sincere and heartfelt, as they are meant to build meaningful bonds between creators.",
-        "5.5 Group Discussions: When participating in a thread with many people, stay positive. We want the group experience to be a highlight of everyone's day."
-      ]
-    }
-  ];
-
   return (
-    <div className="w-full min-w-0 max-w-4xl mx-auto space-y-8 sm:space-y-10 py-6 sm:py-10 px-3.5 sm:px-6 pb-28 animate-in fade-in duration-700">
-      <header className="space-y-1">
-        <Button variant="ghost" onClick={() => router.push('/settings')} className="mb-2 -ml-2 text-muted-foreground hover:text-foreground">
-            <ArrowLeft className="mr-2 h-4 w-4" /> Back to Settings
+    <div className="w-full min-w-0 max-w-4xl mx-auto px-4 sm:px-6 py-6 sm:py-10 pb-28 space-y-6 animate-in fade-in duration-500">
+      <div className="flex justify-start">
+        <Button
+          variant="ghost"
+          onClick={() => router.push('/settings')}
+          className="-ml-2 text-muted-foreground hover:text-foreground font-bold text-xs gap-2"
+        >
+          <ArrowLeft className="h-4 w-4" />
+          Back to Settings
         </Button>
-        <h1 className="text-2xl sm:text-3xl md:text-5xl font-headline font-bold text-foreground">Community Rules</h1>
-        <p className="text-muted-foreground text-sm font-medium">Clear guidelines for a healthy literary multiverse.</p>
-      </header>
-      
-      <div className="grid gap-5 sm:gap-6">
-        {rules.map((section) => (
-          <Card key={section.id} className="rounded-3xl sm:rounded-[2.5rem] border-none shadow-xl bg-card/40 backdrop-blur-sm overflow-hidden">
-            <CardHeader className="bg-primary/5 border-b p-4 sm:p-6">
-                <CardTitle className="text-lg sm:text-xl font-headline font-bold">{section.title}</CardTitle>
-                <CardDescription className="text-[10px] font-black uppercase tracking-widest opacity-60">Rule Section {section.id}</CardDescription>
-            </CardHeader>
-            <CardContent className="p-4 sm:p-6">
-                <Accordion type="single" collapsible className="w-full">
-                  {section.items.map((item, idx) => {
-                    const splitIndex = item.indexOf(': ');
-                    const title = item.substring(0, splitIndex);
-                    const content = item.substring(splitIndex + 2);
-                    return (
-                      <AccordionItem key={idx} value={`${section.id}-${idx}`} className="border-border/20 px-1">
-                        <AccordionTrigger className="hover:no-underline py-4 text-left group">
-                          <span className="font-bold text-primary min-w-0 pr-2 transition-transform group-data-[state=open]:scale-[1.02]">{title}</span>
-                        </AccordionTrigger>
-                        <AccordionContent className="text-muted-foreground leading-relaxed pb-6 px-1 animate-in fade-in slide-in-from-top-1 duration-300 text-sm md:text-base">
-                          {content}
-                        </AccordionContent>
-                      </AccordionItem>
-                    );
-                  })}
-                </Accordion>
-            </CardContent>
-          </Card>
-        ))}
       </div>
-      
-      <footer className="pt-10 text-center">
-        <p className="text-[9px] font-bold uppercase tracking-[0.2em] text-muted-foreground/30">Governance Node &bull; D4RKV3NOM Contract</p>
+
+      <header className="rounded-3xl border border-border/60 bg-card/80 backdrop-blur-xl p-6 sm:p-8 space-y-3 shadow-sm">
+        <div className="inline-flex items-center gap-2 text-xs font-bold text-primary bg-primary/10 px-3 py-1.5 rounded-full">
+          <FileText className="h-4 w-4" />
+          Rules &amp; Terms
+        </div>
+        <h1 className="text-2xl sm:text-4xl font-headline font-bold text-foreground">
+          Community Guidelines &amp; Terms of Service
+        </h1>
+        <p className="text-sm sm:text-base text-muted-foreground leading-relaxed max-w-2xl">
+          These guidelines explain the rights you keep as a reader or author, the respect we expect across our community, and how we keep DVHIDEOUT safe, original, and enjoyable for everyone.
+        </p>
+        <p className="text-xs font-medium text-muted-foreground/80">
+          Effective Version: {APP_VERSION_LABEL} • Last Updated: December 2026
+        </p>
+      </header>
+
+      <div className="space-y-6">
+        {TERMS_SECTIONS.map((section) => {
+          const Icon = section.icon;
+          return (
+            <Card key={section.id} className="rounded-3xl border-border/60 bg-card/80 backdrop-blur-xl shadow-sm overflow-hidden">
+              <CardHeader className="pb-4 border-b border-border/40 bg-muted/20">
+                <div className="flex items-start gap-3">
+                  <div className="p-2.5 rounded-2xl bg-primary/10 text-primary shrink-0">
+                    <Icon className="h-5 w-5" />
+                  </div>
+                  <div className="space-y-1">
+                    <CardTitle className="font-headline text-lg sm:text-xl">{section.title}</CardTitle>
+                    <p className="text-xs sm:text-sm text-muted-foreground">{section.summary}</p>
+                  </div>
+                </div>
+              </CardHeader>
+              <CardContent className="p-5 sm:p-7 space-y-6">
+                {section.items.map((item) => (
+                  <article key={item.number} className="space-y-3">
+                    <h3 className="text-base sm:text-lg font-headline font-bold text-foreground flex items-baseline gap-2">
+                      <span className="text-primary font-bold">{item.number}</span>
+                      <span>{item.heading}</span>
+                    </h3>
+                    <div className="space-y-3 text-sm leading-relaxed text-muted-foreground">
+                      {item.paragraphs.map((paragraph, idx) => (
+                        <p key={idx}>{paragraph}</p>
+                      ))}
+                    </div>
+                  </article>
+                ))}
+              </CardContent>
+            </Card>
+          );
+        })}
+      </div>
+
+      <footer className="text-center pt-4 space-y-1">
+        <p className="text-xs text-muted-foreground">
+          Need clarification or want to report a concern? Open Help &amp; Feedback in Settings.
+        </p>
+        <p className="text-[11px] text-muted-foreground/60 font-medium">
+          DVHIDEOUT • {APP_VERSION_LABEL}
+        </p>
       </footer>
     </div>
   );
