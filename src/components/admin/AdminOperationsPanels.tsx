@@ -18,6 +18,7 @@ import {
 } from 'firebase/firestore';
 import type { Broadcast, Story, User as AppUser } from '@/types';
 import {
+  AlertCircle,
   BookOpen,
   ExternalLink,
   Loader2,
@@ -48,6 +49,7 @@ export function SystemBroadcastsPanel({ currentAdmin }: { currentAdmin: AppUser 
   const { toast } = useToast();
   const [broadcasts, setBroadcasts] = useState<Broadcast[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [content, setContent] = useState('');
   const [category, setCategory] = useState<Broadcast['category']>('announcement');
   const [status, setStatus] = useState<Broadcast['status']>('live');
@@ -67,9 +69,11 @@ export function SystemBroadcastsPanel({ currentAdmin }: { currentAdmin: AppUser 
       q,
       (snap) => {
         setBroadcasts(snap.docs.map((d) => ({ id: d.id, ...d.data() } as Broadcast)));
+        setLoadError(null);
         setLoading(false);
       },
-      () => {
+      (err) => {
+        setLoadError(err?.code === 'permission-denied' ? 'Permission denied reading broadcasts.' : (err?.message || 'Could not load broadcasts.'));
         setLoading(false);
       }
     );
@@ -202,6 +206,11 @@ export function SystemBroadcastsPanel({ currentAdmin }: { currentAdmin: AppUser 
       </form>
 
       <div className="lg:col-span-7 rounded-xl border border-border/50 bg-card/70 backdrop-blur-md divide-y divide-border/30 overflow-hidden">
+        {loadError && (
+          <div className="p-3 bg-destructive/10 text-destructive text-xs flex items-center gap-2">
+            <AlertCircle className="h-4 w-4 shrink-0" /> {loadError}
+          </div>
+        )}
         {loading ? (
           <div className="p-8 flex items-center justify-center gap-2 text-xs text-muted-foreground">
             <Loader2 className="h-4 w-4 animate-spin text-primary" /> Loading broadcasts...
@@ -256,6 +265,7 @@ export function StoriesModerationPanel() {
   const { toast } = useToast();
   const [stories, setStories] = useState<Story[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [search, setSearch] = useState('');
 
   useEffect(() => {
@@ -270,9 +280,11 @@ export function StoriesModerationPanel() {
       q,
       (snap) => {
         setStories(snap.docs.map((d) => ({ id: d.id, ...d.data() } as Story)));
+        setLoadError(null);
         setLoading(false);
       },
-      () => {
+      (err) => {
+        setLoadError(err?.code === 'permission-denied' ? 'Permission denied reading stories.' : (err?.message || 'Could not load stories.'));
         setLoading(false);
       }
     );
@@ -324,6 +336,11 @@ export function StoriesModerationPanel() {
       </div>
 
       <div className="rounded-xl border border-border/50 bg-card/65 backdrop-blur-md divide-y divide-border/30 overflow-hidden">
+        {loadError && (
+          <div className="p-3 bg-destructive/10 text-destructive text-xs flex items-center gap-2">
+            <AlertCircle className="h-4 w-4 shrink-0" /> {loadError}
+          </div>
+        )}
         {loading ? (
           <div className="p-8 flex items-center justify-center gap-2 text-xs text-muted-foreground">
             <Loader2 className="h-4 w-4 animate-spin text-primary" /> Loading manuscripts...

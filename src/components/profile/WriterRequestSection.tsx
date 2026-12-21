@@ -141,7 +141,7 @@ export default function WriterRequestSection({ profileUser, isOwnProfile }: Writ
       unsubConfig();
       unsubReq();
     };
-  }, [isOwnProfile, profileUser.id, profileUser.displayName, profileUser.username, authLoading]);
+  }, [isOwnProfile, profileUser.id, authLoading]);
 
   const sampleWordCount = useMemo(() => {
     const trimmed = sampleExcerpt.trim();
@@ -231,6 +231,15 @@ export default function WriterRequestSection({ profileUser, isOwnProfile }: Writ
       }
     }
 
+    if (!auth?.currentUser || auth.currentUser.uid !== profileUser.id) {
+      toast({
+        title: 'Sign in required',
+        description: 'Please refresh and sign back into your account to submit your request.',
+        variant: 'destructive',
+      });
+      return;
+    }
+
     setIsSubmitting(true);
     try {
       const formattedAnswers: WriterRequestAnswer[] = config.questions.map((q) => ({
@@ -240,7 +249,7 @@ export default function WriterRequestSection({ profileUser, isOwnProfile }: Writ
       }));
 
       const payload = {
-        userId: profileUser.id,
+        userId: auth.currentUser.uid,
         username: profileUser.username,
         displayName: profileUser.displayName || profileUser.username,
         avatarUrl: profileUser.avatarUrl || '',
@@ -256,8 +265,8 @@ export default function WriterRequestSection({ profileUser, isOwnProfile }: Writ
         updatedAt: serverTimestamp(),
       };
 
-      await setDoc(doc(activeDb, 'writerRequests', profileUser.id), payload);
-      await updateDoc(doc(activeDb, 'users', profileUser.id), {
+      await setDoc(doc(activeDb, 'writerRequests', auth.currentUser.uid), payload);
+      await updateDoc(doc(activeDb, 'users', auth.currentUser.uid), {
         writerStatus: 'pending',
         updatedAt: serverTimestamp(),
       }).catch(() => {});
@@ -266,12 +275,12 @@ export default function WriterRequestSection({ profileUser, isOwnProfile }: Writ
       await addDoc(collection(activeDb, 'notifications'), {
         userId: ownerPrimaryId,
         type: 'user_update',
-        message: `@${profileUser.username} submitted a Writer Access application for review.`,
+        message: `@${profileUser.username} submitted a Writer Access application for review.`.slice(0, 480),
         link: '/admin?tab=requests',
         isRead: false,
         timestamp: serverTimestamp(),
         actor: {
-          id: profileUser.id,
+          id: auth.currentUser.uid,
           username: profileUser.username,
           displayName: profileUser.displayName || profileUser.username,
           avatarUrl: profileUser.avatarUrl || '',
@@ -283,11 +292,16 @@ export default function WriterRequestSection({ profileUser, isOwnProfile }: Writ
         title: 'Application submitted',
         description: 'Your writer request has been sent to the platform owner for review.',
       });
-    } catch (error) {
-      console.error('Writer request submission failed:', error);
+    } catch (error: unknown) {
+      const code = (error as { code?: string })?.code || '';
+      const msg = (error as { message?: string })?.message || '';
+      console.error('Writer request submission failed:', code, msg);
       toast({
         title: 'Submission failed',
-        description: 'Could not submit your writer application. Please try again.',
+        description:
+          code === 'permission-denied'
+            ? 'Permission denied. The updated firestore.rules may need to be deployed to Firebase.'
+            : msg || 'Could not submit your writer application. Please try again.',
         variant: 'destructive',
       });
     } finally {

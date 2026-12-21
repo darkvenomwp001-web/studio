@@ -93,7 +93,7 @@ export default function SafetySettingsPage() {
         };
 
         fetchBlockedUsers();
-    }, [user?.blockedUserIds]);
+    }, [(user?.blockedUserIds || []).slice(0, 10).join(',')]);
 
     const handleUnblock = async (targetId: string) => {
         const activeDb = db;
@@ -102,6 +102,10 @@ export default function SafetySettingsPage() {
         const userRef = doc(activeDb, 'users', user.id);
         updateDoc(userRef, { blockedUserIds: arrayRemove(targetId) })
             .then(() => toast({ title: "User Unblocked" }))
+            .catch((err) => {
+                console.warn('Unblock failed:', err?.code || err?.message);
+                toast({ title: "Could not unblock user", variant: "destructive" });
+            })
             .finally(() => setIsProcessing(false));
     };
 

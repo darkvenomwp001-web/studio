@@ -93,6 +93,11 @@ export interface User {
     highContrast?: boolean;
     quickAudioBar?: boolean;
     immersiveFocus?: boolean;
+    fontSizeMultiplier?: string;
+    hapticFeedback?: boolean;
+    toolbarStyle?: 'obsidian' | 'crystal' | 'classic';
+    toolbarTintColor?: string;
+    toolbarSurfaceColor?: string;
   };
   readerSettings?: {
     swipeToNavigate: boolean;

@@ -53,6 +53,9 @@ import type { ReadingListItem } from '@/types';
 
 type FilterTab = 'all' | 'reading' | 'offline' | 'ongoing' | 'completed';
 
+const LIBRARY_VERIFY_TTL_MS = 60_000;
+let cachedVerifiedIds: { key: string; ids: Set<string>; at: number } | null = null;
+
 export default function LibraryPage() {
   const { user, loading } = useAuth();
   const { toast } = useToast();
@@ -66,8 +69,7 @@ export default function LibraryPage() {
   const [isSyncingAll, setIsSyncingAll] = useState(false);
   const [syncProgress, setSyncProgress] = useState<{ done: number; total: number } | null>(null);
   const [isClearingOffline, setIsClearingOffline] = useState(false);
-  const [existingStoryIds, setExistingStoryIds] = useState<Set<string> | null>(null);
-  const [isVerifying, setIsVerifying] = useState(true);
+  const [existingStoryIds, setExistingStoryIds] = useState<Set<string> | null>(() => cachedVerifiedIds?.ids ?? null);
   const [offlineStories, setOfflineStories] = useState<OfflineStory[]>([]);
   const [progressMap, setProgressMap] = useState<Record<string, ReadingProgress>>({});
 
@@ -100,34 +102,40 @@ export default function LibraryPage() {
     return map;
   }, [offlineStories]);
 
-  // Verify cloud reading list items online; skip Firestore verification offline so cached reads stay instant
+  // Silently verify cloud reading list items in the background without blocking navigation or UI
   useEffect(() => {
-    if (isOffline) {
-      setIsVerifying(false);
-      return;
-    }
+    if (isOffline) return;
 
     if (!user?.readingList || user.readingList.length === 0) {
       setExistingStoryIds(new Set());
-      setIsVerifying(false);
+      cachedVerifiedIds = null;
+      return;
+    }
+
+    const ids = Array.from(
+      new Set(
+        user.readingList
+          .filter((s) => s && s.id)
+          .map((s) => String(s.id).trim())
+          .filter(Boolean)
+      )
+    );
+    const cacheKey = ids.slice().sort().join(',');
+
+    if (
+      cachedVerifiedIds &&
+      cachedVerifiedIds.key === cacheKey &&
+      Date.now() - cachedVerifiedIds.at < LIBRARY_VERIFY_TTL_MS
+    ) {
+      setExistingStoryIds(cachedVerifiedIds.ids);
       return;
     }
 
     let cancelled = false;
     const verifyStories = async () => {
-      setIsVerifying(true);
-      const ids = Array.from(
-        new Set(
-          user.readingList!
-            .filter((s) => s && s.id)
-            .map((s) => String(s.id).trim())
-            .filter(Boolean)
-        )
-      );
       const results = new Set<string>();
-
       try {
-        if (ids.length > 0) {
+        if (ids.length > 0 && db) {
           const settled = await Promise.allSettled(
             ids.map((id) => getDoc(doc(db, 'stories', id)))
           );
@@ -139,15 +147,13 @@ export default function LibraryPage() {
           });
         }
         if (!cancelled) {
+          cachedVerifiedIds = { key: cacheKey, ids: results, at: Date.now() };
           setExistingStoryIds(results);
         }
       } catch {
         if (!cancelled) {
-          setExistingStoryIds(new Set(ids));
-        }
-      } finally {
-        if (!cancelled) {
-          setIsVerifying(false);
+          const fallback = new Set(ids);
+          setExistingStoryIds(fallback);
         }
       }
     };
@@ -358,15 +364,7 @@ export default function LibraryPage() {
   };
 
   const showSignInPrompt = !user && !isOffline && offlineStories.length === 0;
-
-  if ((loading && !user && offlineStories.length === 0) || (!isOffline && isVerifying && readingList.length > 0)) {
-    return (
-      <div className="flex flex-col justify-center items-center h-screen bg-background gap-4">
-        <Loader2 className="h-9 w-9 animate-spin text-primary" />
-        <p className="text-sm font-medium text-muted-foreground">Loading your library...</p>
-      </div>
-    );
-  }
+  const isInitialLoading = loading && !user && offlineStories.length === 0;
 
   const filterTabs: { id: FilterTab; label: string; count: number }[] = [
     { id: 'all', label: 'All', count: counts.all },
@@ -382,7 +380,12 @@ export default function LibraryPage() {
     <>
       <Header />
       <main className="w-full min-w-0 max-w-7xl mx-auto pt-5 sm:pt-6 pb-28 md:pb-14 px-3 sm:px-6 lg:px-8">
-        {showSignInPrompt ? (
+        {isInitialLoading ? (
+          <div className="flex flex-col justify-center items-center min-h-[55vh] gap-3">
+            <Loader2 className="h-8 w-8 animate-spin text-primary" />
+            <p className="text-sm font-medium text-muted-foreground">Loading your library...</p>
+          </div>
+        ) : showSignInPrompt ? (
           <div className="flex flex-col items-center justify-center min-h-[60vh] text-center p-8 bg-card/50 rounded-3xl border border-border/50 max-w-xl mx-auto">
             <div className="h-16 w-16 rounded-2xl bg-muted flex items-center justify-center mb-5">
               <Library className="h-8 w-8 text-muted-foreground" />

@@ -16,6 +16,7 @@ import {
 } from 'firebase/firestore';
 import type { User as AppUser } from '@/types';
 import {
+  AlertCircle,
   Ban,
   CheckCircle2,
   Download,
@@ -59,15 +60,32 @@ function sanitizeCsvCell(val: unknown): string {
   return `"${safe}"`;
 }
 
-interface CreatorDirectoryPanelProps {
-  currentAdmin: AppUser;
+function describeDirectoryError(err: unknown): string {
+  const code = (err as { code?: string })?.code || '';
+  if (code === 'permission-denied') {
+    return 'Permission denied. Sign in with the owner UID and ensure firestore.rules are deployed.';
+  }
+  return (err as { message?: string })?.message || code || 'Unexpected Firestore error.';
 }
 
-export default function CreatorDirectoryPanel({ currentAdmin }: CreatorDirectoryPanelProps) {
+interface CreatorDirectoryPanelProps {
+  currentAdmin: AppUser;
+  externalUsers?: AppUser[];
+  externalLoading?: boolean;
+  externalError?: string | null;
+}
+
+export default function CreatorDirectoryPanel({
+  currentAdmin,
+  externalUsers,
+  externalLoading,
+  externalError,
+}: CreatorDirectoryPanelProps) {
   const { loading: authLoading } = useAuth();
   const { toast } = useToast();
-  const [users, setUsers] = useState<AppUser[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [internalUsers, setInternalUsers] = useState<AppUser[]>([]);
+  const [internalLoading, setInternalLoading] = useState(true);
+  const [internalError, setInternalError] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [filter, setFilter] = useState<DirectoryFilter>('all');
   const [busyUid, setBusyUid] = useState<string | null>(null);
@@ -77,10 +95,16 @@ export default function CreatorDirectoryPanel({ currentAdmin }: CreatorDirectory
   const [noticeDraft, setNoticeDraft] = useState('');
   const [savingInspector, setSavingInspector] = useState(false);
 
+  const usingExternal = externalUsers !== undefined;
+  const users = usingExternal ? externalUsers : internalUsers;
+  const loading = usingExternal ? Boolean(externalLoading) : internalLoading;
+  const usersError = usingExternal ? externalError ?? null : internalError;
+
   useEffect(() => {
+    if (usingExternal) return;
     const activeDb = db;
     if (authLoading || !activeDb || !auth?.currentUser) {
-      if (!authLoading) setLoading(false);
+      if (!authLoading) setInternalLoading(false);
       return;
     }
 
@@ -90,15 +114,17 @@ export default function CreatorDirectoryPanel({ currentAdmin }: CreatorDirectory
       (snap) => {
         const list = snap.docs.map((d) => ({ id: d.id, ...d.data() } as AppUser));
         list.sort((a, b) => (a.username || '').localeCompare(b.username || ''));
-        setUsers(list);
-        setLoading(false);
+        setInternalUsers(list);
+        setInternalError(null);
+        setInternalLoading(false);
       },
-      () => {
-        setLoading(false);
+      (err) => {
+        setInternalError(describeDirectoryError(err));
+        setInternalLoading(false);
       }
     );
     return () => unsub();
-  }, [authLoading, currentAdmin?.id]);
+  }, [authLoading, currentAdmin?.id, usingExternal]);
 
   const counts = useMemo(() => {
     return {
@@ -132,7 +158,8 @@ export default function CreatorDirectoryPanel({ currentAdmin }: CreatorDirectory
 
   const sendAdminNotice = async (targetUserId: string, message: string, link = `/profile/${targetUserId}`) => {
     const activeDb = db;
-    if (!activeDb) return;
+    const actorUid = auth?.currentUser?.uid || currentAdmin.id;
+    if (!activeDb || !actorUid) return;
     await addDoc(collection(activeDb, 'notifications'), {
       userId: targetUserId,
       type: 'user_update',
@@ -141,17 +168,19 @@ export default function CreatorDirectoryPanel({ currentAdmin }: CreatorDirectory
       isRead: false,
       timestamp: serverTimestamp(),
       actor: {
-        id: currentAdmin.id,
+        id: actorUid,
         username: currentAdmin.username,
         displayName: currentAdmin.displayName || currentAdmin.username,
         avatarUrl: currentAdmin.avatarUrl || '',
       },
-    }).catch(() => {});
+    }).catch((err) => {
+      console.warn('Admin notice failed (non-fatal):', err?.code || err?.message);
+    });
   };
 
   const handleRoleChange = async (target: AppUser, nextRole: 'reader' | 'writer' | 'moderator') => {
     const activeDb = db;
-    if (!activeDb || isAppOwner(target)) return;
+    if (!activeDb || !auth?.currentUser || isAppOwner(target)) return;
     setBusyUid(target.id);
     try {
       await updateDoc(doc(activeDb, 'users', target.id), {
@@ -168,8 +197,8 @@ export default function CreatorDirectoryPanel({ currentAdmin }: CreatorDirectory
         nextRole === 'reader' ? `/profile/${target.id}` : '/write'
       );
       toast({ title: `@${target.username} is now ${nextRole}` });
-    } catch {
-      toast({ title: 'Role update failed', variant: 'destructive' });
+    } catch (err) {
+      toast({ title: 'Role update failed', description: describeDirectoryError(err), variant: 'destructive' });
     } finally {
       setBusyUid(null);
     }
@@ -177,7 +206,7 @@ export default function CreatorDirectoryPanel({ currentAdmin }: CreatorDirectory
 
   const handleToggleVerify = async (target: AppUser) => {
     const activeDb = db;
-    if (!activeDb) return;
+    if (!activeDb || !auth?.currentUser) return;
     setBusyUid(target.id);
     const next = !target.isVerified;
     try {
@@ -189,8 +218,8 @@ export default function CreatorDirectoryPanel({ currentAdmin }: CreatorDirectory
         await sendAdminNotice(target.id, 'Your DVHIDEOUT creator profile is now verified.');
       }
       toast({ title: next ? `Verified @${target.username}` : `Unverified @${target.username}` });
-    } catch {
-      toast({ title: 'Verification update failed', variant: 'destructive' });
+    } catch (err) {
+      toast({ title: 'Verification update failed', description: describeDirectoryError(err), variant: 'destructive' });
     } finally {
       setBusyUid(null);
     }
@@ -198,7 +227,7 @@ export default function CreatorDirectoryPanel({ currentAdmin }: CreatorDirectory
 
   const handleToggleBan = async (target: AppUser) => {
     const activeDb = db;
-    if (!activeDb || isAppOwner(target)) return;
+    if (!activeDb || !auth?.currentUser || isAppOwner(target)) return;
     setBusyUid(target.id);
     const next = !target.isBanned;
     try {
@@ -210,8 +239,8 @@ export default function CreatorDirectoryPanel({ currentAdmin }: CreatorDirectory
         title: next ? `Suspended @${target.username}` : `Reinstated @${target.username}`,
         variant: next ? 'destructive' : 'default',
       });
-    } catch {
-      toast({ title: 'Status update failed', variant: 'destructive' });
+    } catch (err) {
+      toast({ title: 'Status update failed', description: describeDirectoryError(err), variant: 'destructive' });
     } finally {
       setBusyUid(null);
     }
@@ -225,7 +254,7 @@ export default function CreatorDirectoryPanel({ currentAdmin }: CreatorDirectory
 
   const handleSaveInspector = async () => {
     const activeDb = db;
-    if (!activeDb || !inspectedUser) return;
+    if (!activeDb || !auth?.currentUser || !inspectedUser) return;
     setSavingInspector(true);
     try {
       if (bioDraft.trim() !== (inspectedUser.bio || '').trim()) {
@@ -239,8 +268,8 @@ export default function CreatorDirectoryPanel({ currentAdmin }: CreatorDirectory
       }
       toast({ title: 'Creator record updated' });
       setInspectedUser(null);
-    } catch {
-      toast({ title: 'Could not save changes', variant: 'destructive' });
+    } catch (err) {
+      toast({ title: 'Could not save changes', description: describeDirectoryError(err), variant: 'destructive' });
     } finally {
       setSavingInspector(false);
     }
@@ -325,13 +354,19 @@ export default function CreatorDirectoryPanel({ currentAdmin }: CreatorDirectory
 
       {/* Compact Directory Rows */}
       <div className="rounded-xl border border-border/50 bg-card/65 backdrop-blur-md divide-y divide-border/30 overflow-hidden">
+        {usersError && (
+          <div className="p-3 bg-destructive/10 text-destructive text-xs flex items-start gap-2">
+            <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
+            <span>{usersError}</span>
+          </div>
+        )}
         {loading ? (
           <div className="p-8 flex items-center justify-center gap-2 text-xs text-muted-foreground">
             <Loader2 className="h-4 w-4 animate-spin text-primary" /> Loading creator directory...
           </div>
         ) : filteredUsers.length === 0 ? (
           <div className="p-8 text-center text-xs text-muted-foreground">
-            No accounts match this filter.
+            {usersError ? 'Fix the permission or connection error above to view accounts.' : 'No accounts match this filter.'}
           </div>
         ) : (
           filteredUsers.map((account) => {

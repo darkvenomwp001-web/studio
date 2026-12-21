@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { auth, db } from '@/lib/firebase';
 import { useAuth } from '@/hooks/useAuth';
 import {
+  addDoc,
   collection,
   doc,
   limit,
@@ -12,7 +13,7 @@ import {
   query,
   serverTimestamp,
   setDoc,
-  writeBatch,
+  updateDoc,
 } from 'firebase/firestore';
 import type {
   User as AppUser,
@@ -26,6 +27,7 @@ import {
   normalizeWriterApplicationConfig,
 } from '@/lib/writer-application';
 import {
+  AlertCircle,
   CheckCircle2,
   Clock,
   Eye,
@@ -55,15 +57,42 @@ import { cn } from '@/lib/utils';
 
 type RequestFilter = 'pending' | 'approved' | 'declined' | 'all';
 
-interface WriterRequestsPanelProps {
-  currentAdmin: AppUser;
+function formatFirestoreError(err: unknown): string {
+  const code = (err as { code?: string })?.code || '';
+  const msg = (err as { message?: string })?.message || '';
+  if (code === 'permission-denied') {
+    return 'Permission denied. Make sure you are signed in with the owner UID and updated firestore.rules are deployed to Firebase.';
+  }
+  if (code === 'not-found') {
+    return 'Target record was not found in Firestore. It may have been deleted.';
+  }
+  if (code === 'failed-precondition') {
+    return 'Database index or precondition missing. Check Firebase console details.';
+  }
+  if (code === 'unavailable') {
+    return 'Firestore is temporarily unreachable. Check your connection and try again.';
+  }
+  return msg || code || 'Unexpected Firestore error.';
 }
 
-export default function WriterRequestsPanel({ currentAdmin }: WriterRequestsPanelProps) {
+interface WriterRequestsPanelProps {
+  currentAdmin: AppUser;
+  externalRequests?: WriterRequest[];
+  externalLoading?: boolean;
+  externalError?: string | null;
+}
+
+export default function WriterRequestsPanel({
+  currentAdmin,
+  externalRequests,
+  externalLoading,
+  externalError,
+}: WriterRequestsPanelProps) {
   const { loading: authLoading } = useAuth();
   const { toast } = useToast();
-  const [requests, setRequests] = useState<WriterRequest[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [internalRequests, setInternalRequests] = useState<WriterRequest[]>([]);
+  const [internalLoading, setInternalLoading] = useState(true);
+  const [internalError, setInternalError] = useState<string | null>(null);
   const [filter, setFilter] = useState<RequestFilter>('pending');
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [notesById, setNotesById] = useState<Record<string, string>>({});
@@ -72,30 +101,41 @@ export default function WriterRequestsPanel({ currentAdmin }: WriterRequestsPane
   const [formConfig, setFormConfig] = useState<WriterApplicationConfig>(DEFAULT_WRITER_APPLICATION_CONFIG);
   const [savingConfig, setSavingConfig] = useState(false);
 
+  const usingExternal = externalRequests !== undefined;
+  const requests = usingExternal ? externalRequests : internalRequests;
+  const loading = usingExternal ? Boolean(externalLoading) : internalLoading;
+  const requestsError = usingExternal ? externalError ?? null : internalError;
+
   useEffect(() => {
     const activeDb = db;
     if (authLoading || !activeDb || !auth?.currentUser) {
-      if (!authLoading) setLoading(false);
+      if (!authLoading && !usingExternal) setInternalLoading(false);
       return;
     }
 
-    const reqQuery = query(collection(activeDb, 'writerRequests'), limit(150));
-    const unsubReqs = onSnapshot(
-      reqQuery,
-      (snap) => {
-        const rows = snap.docs.map((d) => ({ id: d.id, ...d.data() } as WriterRequest));
-        rows.sort((a, b) => {
-          const tA = a.updatedAt?.toMillis?.() || a.createdAt?.toMillis?.() || 0;
-          const tB = b.updatedAt?.toMillis?.() || b.createdAt?.toMillis?.() || 0;
-          return tB - tA;
-        });
-        setRequests(rows);
-        setLoading(false);
-      },
-      () => {
-        setLoading(false);
-      }
-    );
+    let unsubReqs: (() => void) | undefined;
+    if (!usingExternal) {
+      const reqQuery = query(collection(activeDb, 'writerRequests'), limit(150));
+      unsubReqs = onSnapshot(
+        reqQuery,
+        (snap) => {
+          const rows = snap.docs.map((d) => ({ id: d.id, ...d.data() } as WriterRequest));
+          rows.sort((a, b) => {
+            const tA = a.updatedAt?.toMillis?.() || a.createdAt?.toMillis?.() || 0;
+            const tB = b.updatedAt?.toMillis?.() || b.createdAt?.toMillis?.() || 0;
+            return tB - tA;
+          });
+          setInternalRequests(rows);
+          setInternalError(null);
+          setInternalLoading(false);
+        },
+        (err) => {
+          console.warn('WriterRequests listener error:', err?.code || err?.message);
+          setInternalError(formatFirestoreError(err));
+          setInternalLoading(false);
+        }
+      );
+    }
 
     const cfgRef = doc(activeDb, WRITER_APPLICATION_DOC_PATH[0], WRITER_APPLICATION_DOC_PATH[1]);
     const unsubCfg = onSnapshot(
@@ -107,16 +147,17 @@ export default function WriterRequestsPanel({ currentAdmin }: WriterRequestsPane
           setFormConfig(DEFAULT_WRITER_APPLICATION_CONFIG);
         }
       },
-      () => {
+      (err) => {
+        console.warn('WriterApplicationConfig listener error:', err?.code || err?.message);
         setFormConfig(DEFAULT_WRITER_APPLICATION_CONFIG);
       }
     );
 
     return () => {
-      unsubReqs();
+      if (unsubReqs) unsubReqs();
       unsubCfg();
     };
-  }, [authLoading, currentAdmin?.id]);
+  }, [authLoading, currentAdmin?.id, usingExternal]);
 
   const counts = useMemo(
     () => ({
@@ -135,81 +176,90 @@ export default function WriterRequestsPanel({ currentAdmin }: WriterRequestsPane
 
   const handleDecision = async (req: WriterRequest, decision: 'approved' | 'declined' | 'revoke') => {
     const activeDb = db;
-    if (!activeDb) return;
+    const activeAuthUser = auth?.currentUser;
+    if (!activeDb || !activeAuthUser) {
+      toast({
+        title: 'Authentication required',
+        description: 'Please refresh and sign in as the owner account before reviewing requests.',
+        variant: 'destructive',
+      });
+      return;
+    }
+
+    const targetUserId = (req.userId || req.id || '').trim();
+    if (!targetUserId) {
+      toast({
+        title: 'Invalid request',
+        description: 'This application is missing an applicant user ID.',
+        variant: 'destructive',
+      });
+      return;
+    }
+
     setProcessingId(req.id);
-    const feedback = (notesById[req.id] ?? req.adminNote ?? '').trim().slice(0, 600);
+    const feedback = (notesById[req.id] ?? req.adminNote ?? '').trim().slice(0, 420);
+    const actorId = activeAuthUser.uid;
+    const isApprove = decision === 'approved';
 
     try {
-      const batch = writeBatch(activeDb);
       const reqRef = doc(activeDb, 'writerRequests', req.id);
-      const userRef = doc(activeDb, 'users', req.userId);
-      const notifRef = doc(collection(activeDb, 'notifications'));
+      const userRef = doc(activeDb, 'users', targetUserId);
 
-      if (decision === 'approved') {
-        batch.update(reqRef, {
-          status: 'approved',
-          adminNote: feedback,
-          reviewedBy: currentAdmin.id,
-          reviewedByUsername: currentAdmin.username,
-          reviewedAt: serverTimestamp(),
+      // 1. Update writerRequests record first.
+      await updateDoc(reqRef, {
+        status: isApprove ? 'approved' : 'declined',
+        adminNote: feedback,
+        reviewedBy: actorId,
+        reviewedByUsername: currentAdmin.username || 'arnv',
+        reviewedAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+
+      // 2. Update applicant role & writerStatus on their user profile.
+      let userUpdateWarning: string | null = null;
+      try {
+        await updateDoc(userRef, {
+          role: isApprove ? 'writer' : 'reader',
+          writerStatus: isApprove ? 'approved' : 'declined',
+          ...(isApprove ? { writerApprovedAt: serverTimestamp() } : {}),
           updatedAt: serverTimestamp(),
         });
-        batch.update(userRef, {
-          role: 'writer',
-          writerStatus: 'approved',
-          writerApprovedAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        });
-        batch.set(notifRef, {
-          userId: req.userId,
-          type: 'user_update',
-          message: 'Congratulations! Your Writer application was approved. You can now publish stories.',
-          link: '/write',
-          isRead: false,
-          timestamp: serverTimestamp(),
-          actor: {
-            id: currentAdmin.id,
-            username: currentAdmin.username,
-            displayName: currentAdmin.displayName || currentAdmin.username,
-            avatarUrl: currentAdmin.avatarUrl || '',
-          },
-        });
-      } else {
-        batch.update(reqRef, {
-          status: 'declined',
-          adminNote: feedback,
-          reviewedBy: currentAdmin.id,
-          reviewedByUsername: currentAdmin.username,
-          reviewedAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        });
-        batch.update(userRef, {
-          role: 'reader',
-          writerStatus: 'declined',
-          updatedAt: serverTimestamp(),
-        });
-        batch.set(notifRef, {
-          userId: req.userId,
-          type: 'user_update',
-          message:
-            decision === 'revoke'
-              ? 'Your Writer publishing access has been switched back to Reader.'
-              : feedback
-                ? `Your Writer request was declined: ${feedback}`
-                : 'Your Writer request was declined. Your account remains as a Reader.',
-          link: `/profile/${req.userId}?tab=works`,
-          isRead: false,
-          timestamp: serverTimestamp(),
-          actor: {
-            id: currentAdmin.id,
-            username: currentAdmin.username,
-            displayName: currentAdmin.displayName || currentAdmin.username,
-            avatarUrl: currentAdmin.avatarUrl || '',
-          },
-        });
+      } catch (userErr: unknown) {
+        const uCode = (userErr as { code?: string })?.code;
+        if (uCode === 'not-found') {
+          userUpdateWarning = 'Decision saved, but the user profile document no longer exists.';
+        } else {
+          throw userErr;
+        }
       }
 
-      await batch.commit();
+      // 3. Send applicant notification best-effort, clamped <= 480 chars to respect firestore.rules (<= 500).
+      const rawMessage = isApprove
+        ? 'Congratulations! Your Writer application was approved. You can now publish stories.'
+        : decision === 'revoke'
+          ? 'Your Writer publishing access has been switched back to Reader.'
+          : feedback
+            ? `Your Writer request was declined: ${feedback}`
+            : 'Your Writer request was declined. Your account remains as a Reader.';
+      const safeMessage = rawMessage.slice(0, 480);
+
+      await addDoc(collection(activeDb, 'notifications'), {
+        userId: targetUserId,
+        type: 'user_update',
+        message: safeMessage,
+        link: isApprove ? '/write' : `/profile/${targetUserId}?tab=works`,
+        isRead: false,
+        timestamp: serverTimestamp(),
+        actor: {
+          id: actorId,
+          username: currentAdmin.username || 'arnv',
+          displayName: currentAdmin.displayName || currentAdmin.username || 'ARNV',
+          avatarUrl: currentAdmin.avatarUrl || '',
+        },
+      }).catch((notifErr) => {
+        console.warn('Writer decision notification failed (non-fatal):', notifErr?.code || notifErr?.message);
+      });
+
       toast({
         title:
           decision === 'approved'
@@ -217,10 +267,16 @@ export default function WriterRequestsPanel({ currentAdmin }: WriterRequestsPane
             : decision === 'revoke'
               ? `Reverted @${req.username} to Reader`
               : `Declined @${req.username}'s request`,
+        description: userUpdateWarning || (isApprove ? 'They can now access the Writer studio and publish stories.' : undefined),
+        variant: userUpdateWarning ? 'destructive' : 'default',
       });
     } catch (error) {
       console.error('Failed to process writer request:', error);
-      toast({ title: 'Action failed', description: 'Could not update applicant status.', variant: 'destructive' });
+      toast({
+        title: 'Could not update applicant status',
+        description: formatFirestoreError(error),
+        variant: 'destructive',
+      });
     } finally {
       setProcessingId(null);
     }
@@ -253,18 +309,30 @@ export default function WriterRequestsPanel({ currentAdmin }: WriterRequestsPane
 
   const handleSaveFormConfig = async () => {
     const activeDb = db;
-    if (!activeDb) return;
+    if (!activeDb || !auth?.currentUser) {
+      toast({
+        title: 'Authentication required',
+        description: 'Sign in as the owner account before saving form settings.',
+        variant: 'destructive',
+      });
+      return;
+    }
     setSavingConfig(true);
     try {
       const normalized = normalizeWriterApplicationConfig(formConfig);
       await setDoc(doc(activeDb, WRITER_APPLICATION_DOC_PATH[0], WRITER_APPLICATION_DOC_PATH[1]), {
         ...normalized,
         updatedAt: serverTimestamp(),
-        updatedBy: currentAdmin.username,
+        updatedBy: currentAdmin.username || 'arnv',
       });
       toast({ title: 'Writer Application form updated live across all profiles' });
-    } catch {
-      toast({ title: 'Failed to save form settings', variant: 'destructive' });
+    } catch (err) {
+      console.error('Failed to save writer form config:', err);
+      toast({
+        title: 'Failed to save form settings',
+        description: formatFirestoreError(err),
+        variant: 'destructive',
+      });
     } finally {
       setSavingConfig(false);
     }
@@ -303,13 +371,19 @@ export default function WriterRequestsPanel({ currentAdmin }: WriterRequestsPane
         </div>
 
         <div className="space-y-2.5">
+          {requestsError && (
+            <div className="rounded-xl border border-destructive/35 bg-destructive/10 p-3 flex items-start gap-2 text-xs text-destructive">
+              <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
+              <span>{requestsError}</span>
+            </div>
+          )}
           {loading ? (
             <div className="rounded-xl border border-border/50 bg-card/65 p-8 flex items-center justify-center gap-2 text-xs text-muted-foreground">
               <Loader2 className="h-4 w-4 animate-spin text-primary" /> Loading requests...
             </div>
           ) : visibleRequests.length === 0 ? (
             <div className="rounded-xl border border-border/50 bg-card/65 p-8 text-center text-xs text-muted-foreground">
-              No writer applications in this queue.
+              {requestsError ? 'Fix the permission or connection error above to view applications.' : 'No writer applications in this queue.'}
             </div>
           ) : (
             visibleRequests.map((req) => {

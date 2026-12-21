@@ -39,25 +39,20 @@ function InboxContent() {
     }
   }, [user, loading, router]);
 
-  if (loading) {
-    return (
-      <div className="flex flex-col justify-center items-center min-h-screen gap-3">
-        <Loader2 className="h-10 w-10 animate-spin text-primary" />
-        <p className="text-xs font-semibold uppercase tracking-widest text-muted-foreground">
-          Syncing Communications...
-        </p>
-      </div>
-    );
-  }
-
-  if (!user) return null;
-
-  const unreadNotifsCount = notifications.filter((n) => !n.isRead).length;
+  const unreadNotifsCount = user ? notifications.filter((n) => !n.isRead).length : 0;
 
   return (
     <>
       <Header />
       <main className="w-full min-w-0 max-w-7xl mx-auto pt-4 sm:pt-5 pb-28 px-2.5 sm:px-6 space-y-4 sm:space-y-6">
+        {loading || !user ? (
+          <div className="flex flex-col justify-center items-center min-h-[55vh] gap-3">
+            <Loader2 className="h-8 w-8 animate-spin text-primary" />
+            <p className="text-xs font-medium text-muted-foreground">
+              {loading ? 'Loading messages & activity...' : 'Redirecting to sign in...'}
+            </p>
+          </div>
+        ) : (
         <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full min-w-0">
           <div className="flex justify-center mb-4 sm:mb-6 w-full min-w-0">
             <TabsList
@@ -101,6 +96,7 @@ function InboxContent() {
             <NotificationsPanel />
           </TabsContent>
         </Tabs>
+        )}
       </main>
       <BottomNavigationBar />
     </>

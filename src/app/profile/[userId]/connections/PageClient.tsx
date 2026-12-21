@@ -164,13 +164,19 @@ function ConnectionsContent() {
         return () => unsubscribeFollowers();
     }, [userId]);
 
+    const followingIdsKey = (profileUser?.followingIds || []).slice(0, 30).join(',');
+
     useEffect(() => {
-        if (!profileUser?.followingIds || profileUser.followingIds.length === 0) {
+        if (!followingIdsKey) {
             setFollowing([]);
             return;
         }
 
-        const followingIds = profileUser.followingIds.slice(0, 30);
+        const followingIds = followingIdsKey.split(',').filter(Boolean);
+        if (followingIds.length === 0) {
+            setFollowing([]);
+            return;
+        }
         const followingQuery = query(
             collection(db, 'users'),
             where('__name__', 'in', followingIds),
@@ -184,7 +190,7 @@ function ConnectionsContent() {
         });
 
         return () => unsubscribeFollowing();
-    }, [profileUser?.followingIds]);
+    }, [followingIdsKey]);
 
     const handleToggleMootCF = async (friendId: string) => {
         if (!currentUser || !db) return;

@@ -952,8 +952,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [handleAchievementUnlock, toast, showIsland, addSavedAccount]);
 
   const addNotification = useCallback(async (notificationData: Omit<NotificationType, 'id' | 'timestamp' | 'isRead'>) => {
-    if (!db) return;
-    const currentActorId = user?.id || auth?.currentUser?.uid;
+    if (!db || !auth?.currentUser) return;
+    const currentActorId = auth.currentUser.uid;
     const actorName =
       notificationData.actor?.displayName ||
       (notificationData.actor?.username ? `@${notificationData.actor.username}` : 'DVHIDEOUT');
@@ -977,9 +977,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       return;
     }
 
+    const safeMessage = (resolved.message || 'You have a new update.').slice(0, 480);
     const newNotifData = {
       ...notificationData,
-      message: resolved.message,
+      message: safeMessage,
       timestamp: serverTimestamp(),
       isRead: false,
     };
@@ -1000,7 +1001,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         ? sendRemotePush({
             recipientIds: [notificationData.userId],
             title: resolved.title,
-            body: resolved.message,
+            body: safeMessage,
             url: notificationData.link || '/notifications',
             tag: `notif-${notificationData.type || 'general'}-${Date.now()}`,
             icon: notificationData.actor?.avatarUrl,

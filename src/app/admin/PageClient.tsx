@@ -36,7 +36,11 @@ function AdminDashboardContent() {
   const [isClient, setIsClient] = useState(false);
 
   const [usersSnapshot, setUsersSnapshot] = useState<AppUser[]>([]);
+  const [usersLoading, setUsersLoading] = useState(true);
+  const [usersError, setUsersError] = useState<string | null>(null);
   const [requestsSnapshot, setRequestsSnapshot] = useState<WriterRequest[]>([]);
+  const [requestsLoading, setRequestsLoading] = useState(true);
+  const [requestsError, setRequestsError] = useState<string | null>(null);
   const [rulesNotice, setRulesNotice] = useState<string | null>(null);
 
   useEffect(() => {
@@ -47,29 +51,62 @@ function AdminDashboardContent() {
 
   useEffect(() => {
     const activeDb = db;
-    if (loading || !isOwner || !activeDb || !auth?.currentUser) return;
+    if (loading) return;
+    if (!isOwner || !activeDb || !auth?.currentUser) {
+      setUsersLoading(false);
+      setRequestsLoading(false);
+      return;
+    }
+
+    setUsersLoading(true);
+    setRequestsLoading(true);
 
     const unsubUsers = onSnapshot(
       query(collection(activeDb, 'users'), limit(200)),
       (snap) => {
-        setUsersSnapshot(snap.docs.map((d) => ({ id: d.id, ...d.data() } as AppUser)));
+        const list = snap.docs.map((d) => ({ id: d.id, ...d.data() } as AppUser));
+        list.sort((a, b) => (a.username || '').localeCompare(b.username || ''));
+        setUsersSnapshot(list);
+        setUsersError(null);
+        setUsersLoading(false);
       },
       (err) => {
-        console.warn('Admin users listener error:', err?.code || err?.message);
+        const code = err?.code || 'unknown';
+        console.warn('Admin users listener error:', code, err?.message);
+        setUsersError(
+          code === 'permission-denied'
+            ? 'Permission denied reading accounts. Make sure you are signed in with the owner UID and firestore.rules are deployed.'
+            : `Unable to load accounts (${code}).`
+        );
+        setUsersLoading(false);
       }
     );
     const unsubReqs = onSnapshot(
       query(collection(activeDb, 'writerRequests'), limit(150)),
       (snap) => {
+        const rows = snap.docs.map((d) => ({ id: d.id, ...d.data() } as WriterRequest));
+        rows.sort((a, b) => {
+          const tA = a.updatedAt?.toMillis?.() || a.createdAt?.toMillis?.() || 0;
+          const tB = b.updatedAt?.toMillis?.() || b.createdAt?.toMillis?.() || 0;
+          return tB - tA;
+        });
+        setRequestsSnapshot(rows);
+        setRequestsError(null);
         setRulesNotice(null);
-        setRequestsSnapshot(snap.docs.map((d) => ({ id: d.id, ...d.data() } as WriterRequest)));
+        setRequestsLoading(false);
       },
       (err) => {
-        if (err?.code === 'permission-denied') {
-          setRulesNotice('Deploy the updated firestore.rules to your Firebase project (darvenom-official) to enable live Writer Requests & Platform Config sync.');
+        const code = err?.code || 'unknown';
+        if (code === 'permission-denied') {
+          const msg =
+            'Permission denied on Writer Requests. Deploy the updated firestore.rules to Firebase project (darvenom-official) and confirm you are signed in as the owner account UID.';
+          setRulesNotice(msg);
+          setRequestsError(msg);
         } else {
-          console.warn('Admin writerRequests listener error:', err?.code || err?.message);
+          console.warn('Admin writerRequests listener error:', code, err?.message);
+          setRequestsError(`Unable to load Writer Requests (${code}).`);
         }
+        setRequestsLoading(false);
       }
     );
 
@@ -243,11 +280,21 @@ function AdminDashboardContent() {
           </TabsList>
 
           <TabsContent value="directory" className="mt-0 focus-visible:outline-none">
-            <CreatorDirectoryPanel currentAdmin={user} />
+            <CreatorDirectoryPanel
+              currentAdmin={user}
+              externalUsers={usersSnapshot}
+              externalLoading={usersLoading}
+              externalError={usersError}
+            />
           </TabsContent>
 
           <TabsContent value="requests" className="mt-0 focus-visible:outline-none">
-            <WriterRequestsPanel currentAdmin={user} />
+            <WriterRequestsPanel
+              currentAdmin={user}
+              externalRequests={requestsSnapshot}
+              externalLoading={requestsLoading}
+              externalError={requestsError}
+            />
           </TabsContent>
 
           <TabsContent value="broadcasts" className="mt-0 focus-visible:outline-none">

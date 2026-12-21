@@ -7,7 +7,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Button } from '@/components/ui/button';
 import Link from 'next/link';
 import type { Letter as LetterType } from '@/types';
-import { db, rtdb } from '@/lib/firebase';
+import { auth, db, rtdb } from '@/lib/firebase';
 import { ref, onValue } from 'firebase/database';
 import { collection, query, where, orderBy, onSnapshot } from 'firebase/firestore';
 import { useToast } from '@/hooks/use-toast';
@@ -44,11 +44,11 @@ export default function LettersPage() {
   }, []);
 
   useEffect(() => {
-    if (!user) {
-      if(!loading) setIsLoadingLetters(false);
+    if (!user || !db || !auth?.currentUser) {
+      if (!loading) setIsLoadingLetters(false);
       return;
     }
-    
+
     setIsLoadingLetters(true);
 
     const receivedQuery = query(
@@ -79,7 +79,7 @@ export default function LettersPage() {
       unsubscribeReceived();
       unsubscribeSent();
     };
-  }, [user?.id, loading, toast]);
+  }, [user?.id, loading]);
 
   const filteredReceived = useMemo(() => {
     let list = [...receivedLetters];
@@ -110,19 +110,16 @@ export default function LettersPage() {
     );
   }, [sentLetters, searchTerm]);
 
-  if (loading) {
-    return (
-      <div className="flex justify-center items-center min-h-screen">
-        <Loader2 className="h-12 w-12 animate-spin text-primary" />
-      </div>
-    );
-  }
-
   return (
     <>
       <Header />
       <main className="w-full min-w-0 max-w-5xl mx-auto pt-5 sm:pt-6 pb-28 md:pb-12 px-3 sm:px-6">
-        {!user ? (
+        {loading ? (
+          <div className="flex flex-col justify-center items-center min-h-[55vh] gap-3">
+            <Loader2 className="h-8 w-8 animate-spin text-primary" />
+            <p className="text-sm font-medium text-muted-foreground">Loading your letters...</p>
+          </div>
+        ) : !user ? (
           <div className="flex flex-col items-center justify-center min-h-[60vh] text-center p-4">
             <Mailbox className="h-20 w-20 text-muted-foreground/30 mb-6" />
             <h1 className="text-3xl font-headline font-bold">The Archives Await</h1>

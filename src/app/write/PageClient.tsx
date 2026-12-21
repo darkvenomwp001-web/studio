@@ -19,7 +19,7 @@ import { useState, useEffect, useMemo, Suspense } from 'react';
 import type { Story } from '@/types';
 import { useAuth } from '@/hooks/useAuth';
 import { useToast } from '@/hooks/use-toast';
-import { db } from '@/lib/firebase';
+import { auth, db } from '@/lib/firebase';
 import {
   collection,
   query,
@@ -39,7 +39,7 @@ function DashboardContent() {
   const { toast } = useToast();
 
   useEffect(() => {
-    if (user && !authLoading) {
+    if (user && !authLoading && db && auth?.currentUser) {
       setIsLoadingStories(true);
 
       const storiesCollectionRef = collection(db, 'stories');
@@ -121,11 +121,11 @@ function DashboardContent() {
           unsubscribeAuthor();
           unsubscribeCollaborator();
       };
-    } else if (!authLoading && !user) {
+    } else if (!authLoading && (!user || !auth?.currentUser)) {
       setIsLoadingStories(false);
       setUserStories([]);
     }
-  }, [user?.id, authLoading, toast]);
+  }, [user?.id, authLoading]);
 
 
   const { publishedStories, draftStories } = useMemo(() => {

@@ -108,7 +108,7 @@ function StoryPreviewContent({ storyId }: { storyId: string }) {
         }
         setIsLoading(false);
     }, async (error) => {
-        console.error("Error fetching story data:", error);
+        console.warn("Story preview listener fallback:", error?.code || error?.message);
         const offlineStory = await getOfflineStory(storyId);
         if (offlineStory) {
           setStory(offlineStory);

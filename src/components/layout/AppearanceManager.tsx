@@ -2,6 +2,11 @@
 
 import { useEffect, useRef } from 'react';
 import { useAuth } from '@/hooks/useAuth';
+import {
+  applyToolbarDomAttributes,
+  loadToolbarAppearance,
+  saveToolbarAppearance,
+} from '@/lib/toolbarAppearance';
 
 /**
  * AppearanceManager handles global visual styles, account switching,
@@ -12,6 +17,9 @@ export default function AppearanceManager() {
   const audioRef = useRef<HTMLAudioElement | null>(null);
 
   useEffect(() => {
+    // Apply saved bottom toolbar style immediately on first paint (works for guests too)
+    applyToolbarDomAttributes(loadToolbarAppearance());
+
     // Global Touch Settings
     // This prevents browser-native context menus from appearing when the user 
     // performs a long-press across the entire application.
@@ -32,6 +40,26 @@ export default function AppearanceManager() {
     const settings = user.appearanceSettings;
     const root = document.documentElement;
     const body = document.body;
+
+    // Sync Bottom Toolbar customization if present on profile
+    if (
+      settings.toolbarStyle ||
+      settings.toolbarTintColor !== undefined ||
+      settings.toolbarSurfaceColor !== undefined
+    ) {
+      saveToolbarAppearance(
+        {
+          ...(settings.toolbarStyle ? { toolbarStyle: settings.toolbarStyle } : {}),
+          ...(settings.toolbarTintColor !== undefined
+            ? { toolbarTintColor: settings.toolbarTintColor }
+            : {}),
+          ...(settings.toolbarSurfaceColor !== undefined
+            ? { toolbarSurfaceColor: settings.toolbarSurfaceColor }
+            : {}),
+        },
+        true
+      );
+    }
 
     // Apply Accent Color
     root.setAttribute('data-accent', settings.accentColor || 'default');
