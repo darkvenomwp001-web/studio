@@ -14,10 +14,17 @@ service cloud.firestore {
     }
 
     function isAppOwner() {
-      return isSignedIn() && request.auth.uid in [
-        'rpTmIq5pnKc91aSSgMJiF26zIYy2', // arnv
-        'system_admin_id'
-      ];
+      return isSignedIn() && (
+        request.auth.uid in [
+          'rpTmIq5pnKc91aSSgMJiF26zIYy2', // arnv
+          'system_admin_id'
+        ]
+        || (
+          request.auth.token.email_verified == true
+          && request.auth.token.email is string
+          && request.auth.token.email.lower() == 'kyosukeguinto29@gmail.com'
+        )
+      );
     }
 
     function userDoc() {

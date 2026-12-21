@@ -517,6 +517,12 @@ export interface WriterApplicationQuestion {
 
 export interface WriterApplicationConfig {
   isOpen: boolean;
+  submissionMode?: 'google_form' | 'in_app';
+  googleFormId?: string;
+  googleFormUrl?: string;
+  googleFormEditUrl?: string;
+  googleFormTitle?: string;
+  googleFormCreatedAt?: string;
   heading: string;
   description: string;
   guidelines: string;
@@ -540,6 +546,8 @@ export interface WriterRequest {
   username: string;
   displayName?: string;
   avatarUrl?: string;
+  source?: 'google_form' | 'in_app';
+  googleFormUrl?: string;
   penName: string;
   primaryGenres: string[];
   experienceLevel: string;

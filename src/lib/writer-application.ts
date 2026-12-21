@@ -46,9 +46,14 @@ export const DEFAULT_WRITER_QUESTIONS: WriterApplicationQuestion[] = [
 
 export const DEFAULT_WRITER_APPLICATION_CONFIG: WriterApplicationConfig = {
   isOpen: true,
+  submissionMode: 'google_form',
+  googleFormId: '',
+  googleFormUrl: '',
+  googleFormEditUrl: '',
+  googleFormTitle: 'DVHIDEOUT Writer Application',
   heading: 'Apply for Writer Access',
   description:
-    'Every new account starts as a Reader. Submit your writer request below for @arnv to review your story concept, sample, and questionnaire answers.',
+    'Every new account starts as a Reader. Open our Google Form below and submit your story concept, sample excerpt, and profile details for @arnv to review.',
   guidelines:
     '1. Submit original work written by you.\n2. Disclose mature or sensitive themes clearly.\n3. Respect fellow readers and creators across comments and chapters.',
   requireSample: true,
@@ -56,6 +61,67 @@ export const DEFAULT_WRITER_APPLICATION_CONFIG: WriterApplicationConfig = {
   minSampleWords: 20,
   questions: DEFAULT_WRITER_QUESTIONS,
 };
+
+export function isValidGoogleFormUrl(rawUrl?: string | null): boolean {
+  if (!rawUrl || typeof rawUrl !== 'string') return false;
+  const trimmed = rawUrl.trim();
+  if (!trimmed) return false;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'https:') return false;
+    return (
+      parsed.hostname === 'docs.google.com' && parsed.pathname.startsWith('/forms/')
+    ) || parsed.hostname === 'forms.gle';
+  } catch {
+    return false;
+  }
+}
+
+export function extractGoogleFormId(rawUrl?: string | null): string {
+  if (!rawUrl || typeof rawUrl !== 'string') return '';
+  try {
+    const parsed = new URL(rawUrl.trim());
+    if (parsed.hostname !== 'docs.google.com') return '';
+    // Only edit/non-published URLs contain the API formId (docs.google.com/forms/d/{formId}/...)
+    const match = parsed.pathname.match(/^\/forms\/d\/(?!e\/)([a-zA-Z0-9_-]+)/);
+    return match ? match[1] : '';
+  } catch {
+    return '';
+  }
+}
+
+export function toResponderGoogleFormUrl(rawUrl?: string | null): string {
+  if (!rawUrl || typeof rawUrl !== 'string') return '';
+  const trimmed = rawUrl.trim();
+  if (!isValidGoogleFormUrl(trimmed)) return '';
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.hostname === 'docs.google.com') {
+      // Never expose an /edit URL as the applicant link; convert it to /viewform automatically.
+      const editMatch = parsed.pathname.match(/^\/forms\/d\/(?!e\/)([a-zA-Z0-9_-]+)\/edit.*$/);
+      if (editMatch) {
+        return `https://docs.google.com/forms/d/${editMatch[1]}/viewform`;
+      }
+      const bareMatch = parsed.pathname.match(/^\/forms\/d\/(?!e\/)([a-zA-Z0-9_-]+)\/?$/);
+      if (bareMatch) {
+        return `https://docs.google.com/forms/d/${bareMatch[1]}/viewform`;
+      }
+    }
+    return trimmed;
+  } catch {
+    return '';
+  }
+}
+
+export function stripUndefinedFields<T extends Record<string, any>>(obj: T): Partial<T> {
+  const clean: Partial<T> = {};
+  (Object.keys(obj) as Array<keyof T>).forEach((key) => {
+    if (obj[key] !== undefined) {
+      clean[key] = obj[key];
+    }
+  });
+  return clean;
+}
 
 export function normalizeWriterApplicationConfig(
   raw?: Partial<WriterApplicationConfig> | null
@@ -76,8 +142,28 @@ export function normalizeWriterApplicationConfig(
         }))
     : DEFAULT_WRITER_QUESTIONS;
 
-  return {
+  const cleanFormUrl = toResponderGoogleFormUrl(raw.googleFormUrl);
+  const cleanEditUrl = typeof raw.googleFormEditUrl === 'string' && isValidGoogleFormUrl(raw.googleFormEditUrl)
+    ? raw.googleFormEditUrl.trim()
+    : '';
+  const rawFormId = typeof raw.googleFormId === 'string' ? raw.googleFormId.trim() : '';
+  const cleanFormId = rawFormId && /^[a-zA-Z0-9_-]+$/.test(rawFormId)
+    ? rawFormId
+    : extractGoogleFormId(cleanEditUrl);
+
+  const submissionMode: 'google_form' | 'in_app' =
+    raw.submissionMode === 'in_app' ? 'in_app' : 'google_form';
+
+  const result: WriterApplicationConfig = {
     isOpen: raw.isOpen !== false,
+    submissionMode,
+    googleFormId: cleanFormId,
+    googleFormUrl: cleanFormUrl,
+    googleFormEditUrl: cleanEditUrl,
+    googleFormTitle:
+      typeof raw.googleFormTitle === 'string' && raw.googleFormTitle.trim()
+        ? raw.googleFormTitle.trim().slice(0, 140)
+        : DEFAULT_WRITER_APPLICATION_CONFIG.googleFormTitle,
     heading: typeof raw.heading === 'string' && raw.heading.trim() ? raw.heading.trim().slice(0, 100) : DEFAULT_WRITER_APPLICATION_CONFIG.heading,
     description: typeof raw.description === 'string' && raw.description.trim() ? raw.description.trim().slice(0, 400) : DEFAULT_WRITER_APPLICATION_CONFIG.description,
     guidelines: typeof raw.guidelines === 'string' ? raw.guidelines.slice(0, 800) : DEFAULT_WRITER_APPLICATION_CONFIG.guidelines,
@@ -87,7 +173,17 @@ export function normalizeWriterApplicationConfig(
       ? Math.max(0, Math.min(500, Math.round(raw.minSampleWords)))
       : DEFAULT_WRITER_APPLICATION_CONFIG.minSampleWords,
     questions,
-    updatedAt: raw.updatedAt,
-    updatedBy: raw.updatedBy,
   };
+
+  if (typeof raw.googleFormCreatedAt === 'string' && raw.googleFormCreatedAt.trim()) {
+    result.googleFormCreatedAt = raw.googleFormCreatedAt;
+  }
+  if (raw.updatedAt !== undefined) {
+    result.updatedAt = raw.updatedAt;
+  }
+  if (typeof raw.updatedBy === 'string' && raw.updatedBy.trim()) {
+    result.updatedBy = raw.updatedBy;
+  }
+
+  return result;
 }

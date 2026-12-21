@@ -1,16 +1,32 @@
 export const OWNER_UIDS = ['rpTmIq5pnKc91aSSgMJiF26zIYy2', 'system_admin_id'] as const;
 export const OWNER_HANDLES = ['arnv'] as const;
+export const OWNER_EMAILS = ['kyosukeguinto29@gmail.com'] as const;
 
 export interface OwnershipCandidate {
   id?: string | null;
   username?: string | null;
+  email?: string | null;
+  emailVerified?: boolean | null;
   role?: string | null;
   xp?: number | null;
   isBanned?: boolean | null;
 }
 
-export function isOwnerHandleOrId(id?: string | null, username?: string | null): boolean {
+export function isOwnerHandleOrId(
+  id?: string | null,
+  username?: string | null,
+  email?: string | null,
+  emailVerified?: boolean | null
+): boolean {
   if (id && (OWNER_UIDS as readonly string[]).includes(id)) {
+    return true;
+  }
+  const normalizedEmail = email?.trim().toLowerCase();
+  if (
+    emailVerified === true &&
+    normalizedEmail &&
+    (OWNER_EMAILS as readonly string[]).includes(normalizedEmail)
+  ) {
     return true;
   }
   const normalizedHandle = username?.trim().toLowerCase();
@@ -19,7 +35,7 @@ export function isOwnerHandleOrId(id?: string | null, username?: string | null):
 
 export function isAppOwner(user: OwnershipCandidate | null | undefined): boolean {
   if (!user) return false;
-  return isOwnerHandleOrId(user.id, user.username);
+  return isOwnerHandleOrId(user.id, user.username, user.email, user.emailVerified);
 }
 
 export function isBannedUser(user: OwnershipCandidate | null | undefined): boolean {

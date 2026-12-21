@@ -1,7 +1,6 @@
 'use client';
 
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
-import Link from 'next/link';
 import { auth, db } from '@/lib/firebase';
 import { useAuth } from '@/hooks/useAuth';
 import {
@@ -14,9 +13,13 @@ import {
   updateDoc,
 } from 'firebase/firestore';
 import {
+  Check,
   CheckCircle2,
   Clock,
+  Copy,
+  ExternalLink,
   Feather,
+  FileText,
   Loader2,
   Send,
   ShieldAlert,
@@ -34,6 +37,7 @@ import {
   WRITER_EXPERIENCE_OPTIONS,
   WRITER_GENRE_OPTIONS,
   normalizeWriterApplicationConfig,
+  toResponderGoogleFormUrl,
 } from '@/lib/writer-application';
 import { OWNER_UIDS, canWriteStories, isBannedUser } from '@/lib/ownership';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -64,6 +68,7 @@ export default function WriterRequestSection({ profileUser, isOwnProfile }: Writ
   const [loadingRequest, setLoadingRequest] = useState(true);
   const [isEditingForm, setIsEditingForm] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [copiedHandle, setCopiedHandle] = useState(false);
 
   const [penName, setPenName] = useState(profileUser.displayName || profileUser.username || '');
   const [selectedGenres, setSelectedGenres] = useState<string[]>(['Fantasy']);
@@ -175,6 +180,105 @@ export default function WriterRequestSection({ profileUser, isOwnProfile }: Writ
     return null;
   }
 
+  const useGoogleForm = config.submissionMode !== 'in_app';
+  const validGoogleFormUrl = toResponderGoogleFormUrl(config.googleFormUrl);
+
+  const handleCopyHandle = async () => {
+    try {
+      await navigator.clipboard.writeText(`@${profileUser.username}`);
+      setCopiedHandle(true);
+      toast({ title: `Copied @${profileUser.username}` });
+      setTimeout(() => setCopiedHandle(false), 2000);
+    } catch {
+      toast({ title: 'Could not copy username', variant: 'destructive' });
+    }
+  };
+
+  const handleConfirmGoogleFormSubmitted = async () => {
+    const activeDb = db;
+    if (!activeDb) return;
+
+    if (!config.isOpen) {
+      toast({
+        title: 'Applications Paused',
+        description: 'The owner has temporarily paused new writer applications.',
+        variant: 'destructive',
+      });
+      return;
+    }
+
+    if (!auth?.currentUser || auth.currentUser.uid !== profileUser.id) {
+      toast({
+        title: 'Sign in required',
+        description: 'Please refresh and sign back into your account to notify the owner.',
+        variant: 'destructive',
+      });
+      return;
+    }
+
+    setIsSubmitting(true);
+    try {
+      const payload = {
+        userId: auth.currentUser.uid,
+        username: profileUser.username,
+        displayName: profileUser.displayName || profileUser.username,
+        avatarUrl: profileUser.avatarUrl || '',
+        source: 'google_form' as const,
+        googleFormUrl: validGoogleFormUrl,
+        penName: (profileUser.displayName || profileUser.username || '').slice(0, 80),
+        primaryGenres: [],
+        experienceLevel: 'Submitted via Google Forms',
+        storyPitch: 'Full responses submitted via the official DVHIDEOUT Writer Application Google Form.',
+        sampleExcerpt: '',
+        answers: [],
+        status: 'pending' as const,
+        adminNote: '',
+        createdAt: existingRequest?.createdAt || serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      };
+
+      await setDoc(doc(activeDb, 'writerRequests', auth.currentUser.uid), payload);
+      await updateDoc(doc(activeDb, 'users', auth.currentUser.uid), {
+        writerStatus: 'pending',
+        updatedAt: serverTimestamp(),
+      }).catch(() => {});
+
+      const ownerPrimaryId = OWNER_UIDS[0];
+      await addDoc(collection(activeDb, 'notifications'), {
+        userId: ownerPrimaryId,
+        type: 'user_update',
+        message: `@${profileUser.username} submitted the Writer Application Google Form for review.`.slice(0, 480),
+        link: '/admin?tab=requests',
+        isRead: false,
+        timestamp: serverTimestamp(),
+        actor: {
+          id: auth.currentUser.uid,
+          username: profileUser.username,
+          displayName: profileUser.displayName || profileUser.username,
+          avatarUrl: profileUser.avatarUrl || '',
+        },
+      }).catch(() => {});
+
+      toast({
+        title: 'Submission flagged for review',
+        description: 'The owner has been notified to check your Google Form answers.',
+      });
+    } catch (error: unknown) {
+      const code = (error as { code?: string })?.code || '';
+      const msg = (error as { message?: string })?.message || '';
+      toast({
+        title: 'Could not notify owner',
+        description:
+          code === 'permission-denied'
+            ? 'Permission denied. The updated firestore.rules may need to be deployed to Firebase.'
+            : msg || 'Please try again.',
+        variant: 'destructive',
+      });
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
   const toggleGenre = (genre: string) => {
     setSelectedGenres((prev) => {
       if (prev.includes(genre)) {
@@ -253,6 +357,7 @@ export default function WriterRequestSection({ profileUser, isOwnProfile }: Writ
         username: profileUser.username,
         displayName: profileUser.displayName || profileUser.username,
         avatarUrl: profileUser.avatarUrl || '',
+        source: 'in_app' as const,
         penName: penName.trim().slice(0, 80),
         primaryGenres: selectedGenres.slice(0, 3),
         experienceLevel,
@@ -327,7 +432,7 @@ export default function WriterRequestSection({ profileUser, isOwnProfile }: Writ
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2.5">
             <div className="p-2 rounded-xl bg-primary/10 text-primary">
-              <Feather className="h-4 w-4" />
+              {useGoogleForm ? <FileText className="h-4 w-4" /> : <Feather className="h-4 w-4" />}
             </div>
             <div>
               <CardTitle className="text-lg font-headline font-bold">{config.heading}</CardTitle>
@@ -362,247 +467,328 @@ export default function WriterRequestSection({ profileUser, isOwnProfile }: Writ
       </CardHeader>
 
       <CardContent className="p-5 sm:p-6 space-y-5">
-        {existingRequest && !isEditingForm && (
-          <div className="space-y-4">
-            {existingRequest.status === 'pending' && (
-              <div className="rounded-xl border border-amber-500/20 bg-amber-500/5 p-4 space-y-1.5">
-                <p className="text-sm font-semibold text-foreground">Application under review</p>
-                <p className="text-xs text-muted-foreground">
-                  While waiting, you have full Reader access across DVHIDEOUT. You will be notified as soon as @arnv reviews your answers.
-                </p>
-              </div>
-            )}
+        {existingRequest && existingRequest.status === 'pending' && (
+          <div className="rounded-xl border border-amber-500/20 bg-amber-500/5 p-4 space-y-1.5">
+            <p className="text-sm font-semibold text-foreground">Application under review</p>
+            <p className="text-xs text-muted-foreground">
+              While waiting, you have full Reader access across DVHIDEOUT. You will be notified as soon as @arnv reviews your Google Form answers.
+            </p>
+          </div>
+        )}
 
-            {existingRequest.status === 'declined' && (
-              <div className="rounded-xl border border-destructive/25 bg-destructive/5 p-4 space-y-2">
-                <p className="text-sm font-semibold text-destructive">Application was declined</p>
-                {existingRequest.adminNote ? (
-                  <p className="text-xs text-foreground/90 whitespace-pre-line">
-                    Owner feedback: {existingRequest.adminNote}
-                  </p>
-                ) : (
-                  <p className="text-xs text-muted-foreground">
-                    Your account remains a Reader account. You can update your story pitch and sample below to reapply.
-                  </p>
-                )}
-              </div>
-            )}
-
-            <div className="grid gap-3 sm:grid-cols-2 text-xs bg-muted/25 rounded-xl p-4 border border-border/30">
-              <div>
-                <span className="text-muted-foreground block">Pen Name</span>
-                <span className="font-semibold text-foreground">{existingRequest.penName}</span>
-              </div>
-              <div>
-                <span className="text-muted-foreground block">Primary Genres</span>
-                <span className="font-semibold text-foreground">
-                  {existingRequest.primaryGenres?.join(', ') || 'General'}
-                </span>
-              </div>
-              <div className="sm:col-span-2">
-                <span className="text-muted-foreground block mb-0.5">Story Concept</span>
-                <p className="text-foreground/90 whitespace-pre-line">{existingRequest.storyPitch}</p>
-              </div>
-            </div>
-
-            {config.isOpen && (
-              <div className="flex justify-end">
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => setIsEditingForm(true)}
-                  className="min-h-[44px] rounded-xl font-semibold"
-                >
-                  {existingRequest.status === 'declined' ? 'Revise & Reapply' : 'Edit Application Answers'}
-                </Button>
-              </div>
+        {existingRequest && existingRequest.status === 'declined' && (
+          <div className="rounded-xl border border-destructive/25 bg-destructive/5 p-4 space-y-2">
+            <p className="text-sm font-semibold text-destructive">Application was declined</p>
+            {existingRequest.adminNote ? (
+              <p className="text-xs text-foreground/90 whitespace-pre-line">
+                Owner feedback: {existingRequest.adminNote}
+              </p>
+            ) : (
+              <p className="text-xs text-muted-foreground">
+                Your account remains a Reader account. You can submit an updated response when ready.
+              </p>
             )}
           </div>
         )}
 
-        {showForm && (
-          <>
-            {!config.isOpen ? (
-              <div className="rounded-xl border border-border/50 bg-muted/30 p-5 text-center space-y-1.5">
-                <p className="text-sm font-semibold text-foreground">Writer Applications Are Currently Paused</p>
-                <p className="text-xs text-muted-foreground">
-                  You currently have a Reader account. Check back later when the owner reopens writer submissions.
-                </p>
+        {useGoogleForm ? (
+          !config.isOpen ? (
+            <div className="rounded-xl border border-border/50 bg-muted/30 p-5 text-center space-y-1.5">
+              <p className="text-sm font-semibold text-foreground">Writer Applications Are Currently Paused</p>
+              <p className="text-xs text-muted-foreground">
+                You currently have a Reader account. Check back later when the owner reopens writer submissions.
+              </p>
+            </div>
+          ) : (
+            <div className="space-y-4">
+              {config.guidelines.trim() && (
+                <div className="rounded-xl border border-border/40 bg-muted/25 p-3.5 text-xs text-muted-foreground whitespace-pre-line leading-relaxed">
+                  <span className="block font-semibold text-foreground mb-1">Submission Guidelines</span>
+                  {config.guidelines}
+                </div>
+              )}
+
+              <div className="rounded-xl border border-border/40 bg-background/60 p-4 flex flex-wrap items-center justify-between gap-3">
+                <div className="space-y-0.5 min-w-0">
+                  <span className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground block">
+                    Enter this handle in the Google Form
+                  </span>
+                  <span className="text-sm font-bold text-foreground">@{profileUser.username}</span>
+                </div>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={handleCopyHandle}
+                  className="min-h-[38px] rounded-xl text-xs gap-1.5 shrink-0"
+                >
+                  {copiedHandle ? <Check className="h-3.5 w-3.5 text-emerald-500" /> : <Copy className="h-3.5 w-3.5" />}
+                  {copiedHandle ? 'Copied' : 'Copy Handle'}
+                </Button>
               </div>
-            ) : (
-              <form onSubmit={handleSubmitRequest} className="space-y-5">
-                {config.guidelines.trim() && (
-                  <div className="rounded-xl border border-border/40 bg-muted/25 p-3.5 text-xs text-muted-foreground whitespace-pre-line leading-relaxed">
-                    <span className="block font-semibold text-foreground mb-1">Submission Guidelines</span>
-                    {config.guidelines}
-                  </div>
-                )}
 
-                <div className="grid gap-4 sm:grid-cols-2">
-                  <div className="space-y-1.5">
-                    <Label htmlFor="writer-pen-name" className="text-xs font-semibold">
-                      Author / Pen Name *
-                    </Label>
-                    <Input
-                      id="writer-pen-name"
-                      value={penName}
-                      onChange={(e) => setPenName(e.target.value)}
-                      placeholder="How readers will know you"
-                      maxLength={80}
-                      required
-                      className="min-h-[44px] rounded-xl"
-                    />
-                  </div>
+              {validGoogleFormUrl ? (
+                <div className="flex flex-wrap items-center gap-3 pt-1">
+                  <Button asChild className="min-h-[44px] rounded-xl px-5 font-semibold gap-2">
+                    <a href={validGoogleFormUrl} target="_blank" rel="noopener noreferrer">
+                      <ExternalLink className="h-4 w-4" />
+                      Open Google Form Application
+                    </a>
+                  </Button>
 
-                  <div className="space-y-1.5">
-                    <Label htmlFor="writer-exp" className="text-xs font-semibold">
-                      Writing Experience *
-                    </Label>
-                    <Select value={experienceLevel} onValueChange={setExperienceLevel}>
-                      <SelectTrigger id="writer-exp" className="min-h-[44px] rounded-xl">
-                        <SelectValue placeholder="Select experience level" />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {WRITER_EXPERIENCE_OPTIONS.map((opt) => (
-                          <SelectItem key={opt} value={opt}>
-                            {opt}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  </div>
-                </div>
-
-                <div className="space-y-2">
-                  <Label className="text-xs font-semibold">Primary Genres (Select up to 3) *</Label>
-                  <div className="flex flex-wrap gap-2">
-                    {WRITER_GENRE_OPTIONS.map((genre) => {
-                      const active = selectedGenres.includes(genre);
-                      return (
-                        <button
-                          key={genre}
-                          type="button"
-                          onClick={() => toggleGenre(genre)}
-                          className={cn(
-                            'min-h-[36px] px-3 py-1.5 rounded-xl text-xs font-medium border transition-colors',
-                            active
-                              ? 'bg-primary text-primary-foreground border-primary shadow-sm'
-                              : 'bg-background/60 text-muted-foreground border-border/60 hover:text-foreground'
-                          )}
-                        >
-                          {genre}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                <div className="space-y-1.5">
-                  <Label htmlFor="writer-pitch" className="text-xs font-semibold">
-                    Planned Story Concept & Synopsis *
-                  </Label>
-                  <Textarea
-                    id="writer-pitch"
-                    value={storyPitch}
-                    onChange={(e) => setStoryPitch(e.target.value)}
-                    placeholder="Summarize the first story you want to publish on DVHIDEOUT..."
-                    rows={3}
-                    maxLength={1500}
-                    required
-                    className="rounded-xl resize-y"
-                  />
-                </div>
-
-                {config.questions.map((question) => (
-                  <div key={question.id} className="space-y-1.5">
-                    <Label htmlFor={`q-${question.id}`} className="text-xs font-semibold">
-                      {question.label} {question.required && '*'}
-                    </Label>
-                    {question.type === 'short_text' ? (
-                      <Input
-                        id={`q-${question.id}`}
-                        value={answersMap[question.id] || ''}
-                        onChange={(e) =>
-                          setAnswersMap((prev) => ({ ...prev, [question.id]: e.target.value }))
-                        }
-                        placeholder={question.placeholder}
-                        required={question.required}
-                        maxLength={500}
-                        className="min-h-[44px] rounded-xl"
-                      />
-                    ) : (
-                      <Textarea
-                        id={`q-${question.id}`}
-                        value={answersMap[question.id] || ''}
-                        onChange={(e) =>
-                          setAnswersMap((prev) => ({ ...prev, [question.id]: e.target.value }))
-                        }
-                        placeholder={question.placeholder}
-                        required={question.required}
-                        rows={3}
-                        maxLength={2000}
-                        className="rounded-xl resize-y"
-                      />
-                    )}
-                  </div>
-                ))}
-
-                {config.requireSample && (
-                  <div className="space-y-1.5">
-                    <div className="flex items-center justify-between gap-2">
-                      <Label htmlFor="writer-sample" className="text-xs font-semibold">
-                        {config.samplePrompt} *
-                      </Label>
-                      <span
-                        className={cn(
-                          'text-[11px] font-medium tabular-nums',
-                          sampleWordCount >= config.minSampleWords
-                            ? 'text-emerald-600 dark:text-emerald-400'
-                            : 'text-muted-foreground'
-                        )}
-                      >
-                        {sampleWordCount}/{config.minSampleWords} words min
-                      </span>
-                    </div>
-                    <Textarea
-                      id="writer-sample"
-                      value={sampleExcerpt}
-                      onChange={(e) => setSampleExcerpt(e.target.value)}
-                      placeholder="Write or paste a brief excerpt demonstrating your style..."
-                      rows={4}
-                      maxLength={4000}
-                      required
-                      className="rounded-xl resize-y"
-                    />
-                  </div>
-                )}
-
-                <div className="flex flex-wrap items-center justify-end gap-2 pt-2">
-                  {existingRequest && isEditingForm && (
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      onClick={() => setIsEditingForm(false)}
-                      disabled={isSubmitting}
-                      className="min-h-[44px] rounded-xl"
-                    >
-                      Cancel
-                    </Button>
-                  )}
                   <Button
-                    type="submit"
+                    type="button"
+                    variant="outline"
                     disabled={isSubmitting}
-                    className="min-h-[44px] rounded-xl px-6 font-semibold"
+                    onClick={handleConfirmGoogleFormSubmitted}
+                    className="min-h-[44px] rounded-xl px-5 font-semibold gap-2"
                   >
                     {isSubmitting ? (
-                      <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                      <Loader2 className="h-4 w-4 animate-spin" />
                     ) : (
-                      <Send className="mr-2 h-4 w-4" />
+                      <CheckCircle2 className="h-4 w-4" />
                     )}
-                    {existingRequest ? 'Update Writer Request' : 'Submit Writer Application'}
+                    {existingRequest?.status === 'pending'
+                      ? 'Resend Review Notice'
+                      : "I've Submitted the Form"}
                   </Button>
                 </div>
-              </form>
+              ) : (
+                <div className="rounded-xl border border-dashed border-border/60 bg-muted/20 p-5 text-center space-y-1.5">
+                  <p className="text-sm font-semibold text-foreground">Google Form Setup in Progress</p>
+                  <p className="text-xs text-muted-foreground">
+                    The platform owner is connecting the official Google Form link. Check back shortly to apply for Writer access.
+                  </p>
+                </div>
+              )}
+
+              <p className="text-[11px] text-muted-foreground leading-relaxed">
+                Answer the application questions in Google Forms, then click{' '}
+                <strong className="text-foreground">I&apos;ve Submitted the Form</strong> so @arnv gets notified right away.
+              </p>
+            </div>
+          )
+        ) : (
+          <>
+            {existingRequest && !isEditingForm && (
+              <div className="space-y-4">
+                <div className="grid gap-3 sm:grid-cols-2 text-xs bg-muted/25 rounded-xl p-4 border border-border/30">
+                  <div>
+                    <span className="text-muted-foreground block">Pen Name</span>
+                    <span className="font-semibold text-foreground">{existingRequest.penName}</span>
+                  </div>
+                  <div>
+                    <span className="text-muted-foreground block">Primary Genres</span>
+                    <span className="font-semibold text-foreground">
+                      {existingRequest.primaryGenres?.join(', ') || 'General'}
+                    </span>
+                  </div>
+                  <div className="sm:col-span-2">
+                    <span className="text-muted-foreground block mb-0.5">Story Concept</span>
+                    <p className="text-foreground/90 whitespace-pre-line">{existingRequest.storyPitch}</p>
+                  </div>
+                </div>
+
+                {config.isOpen && (
+                  <div className="flex justify-end">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => setIsEditingForm(true)}
+                      className="min-h-[44px] rounded-xl font-semibold"
+                    >
+                      {existingRequest.status === 'declined' ? 'Revise & Reapply' : 'Edit Application Answers'}
+                    </Button>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {showForm && (
+              <>
+                {!config.isOpen ? (
+                  <div className="rounded-xl border border-border/50 bg-muted/30 p-5 text-center space-y-1.5">
+                    <p className="text-sm font-semibold text-foreground">Writer Applications Are Currently Paused</p>
+                    <p className="text-xs text-muted-foreground">
+                      You currently have a Reader account. Check back later when the owner reopens writer submissions.
+                    </p>
+                  </div>
+                ) : (
+                  <form onSubmit={handleSubmitRequest} className="space-y-5">
+                    {config.guidelines.trim() && (
+                      <div className="rounded-xl border border-border/40 bg-muted/25 p-3.5 text-xs text-muted-foreground whitespace-pre-line leading-relaxed">
+                        <span className="block font-semibold text-foreground mb-1">Submission Guidelines</span>
+                        {config.guidelines}
+                      </div>
+                    )}
+
+                    <div className="grid gap-4 sm:grid-cols-2">
+                      <div className="space-y-1.5">
+                        <Label htmlFor="writer-pen-name" className="text-xs font-semibold">
+                          Author / Pen Name *
+                        </Label>
+                        <Input
+                          id="writer-pen-name"
+                          value={penName}
+                          onChange={(e) => setPenName(e.target.value)}
+                          placeholder="How readers will know you"
+                          maxLength={80}
+                          required
+                          className="min-h-[44px] rounded-xl"
+                        />
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <Label htmlFor="writer-exp" className="text-xs font-semibold">
+                          Writing Experience *
+                        </Label>
+                        <Select value={experienceLevel} onValueChange={setExperienceLevel}>
+                          <SelectTrigger id="writer-exp" className="min-h-[44px] rounded-xl">
+                            <SelectValue placeholder="Select experience level" />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {WRITER_EXPERIENCE_OPTIONS.map((opt) => (
+                              <SelectItem key={opt} value={opt}>
+                                {opt}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                      </div>
+                    </div>
+
+                    <div className="space-y-2">
+                      <Label className="text-xs font-semibold">Primary Genres (Select up to 3) *</Label>
+                      <div className="flex flex-wrap gap-2">
+                        {WRITER_GENRE_OPTIONS.map((genre) => {
+                          const active = selectedGenres.includes(genre);
+                          return (
+                            <button
+                              key={genre}
+                              type="button"
+                              onClick={() => toggleGenre(genre)}
+                              className={cn(
+                                'min-h-[36px] px-3 py-1.5 rounded-xl text-xs font-medium border transition-colors',
+                                active
+                                  ? 'bg-primary text-primary-foreground border-primary shadow-sm'
+                                  : 'bg-background/60 text-muted-foreground border-border/60 hover:text-foreground'
+                              )}
+                            >
+                              {genre}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <Label htmlFor="writer-pitch" className="text-xs font-semibold">
+                        Planned Story Concept & Synopsis *
+                      </Label>
+                      <Textarea
+                        id="writer-pitch"
+                        value={storyPitch}
+                        onChange={(e) => setStoryPitch(e.target.value)}
+                        placeholder="Summarize the first story you want to publish on DVHIDEOUT..."
+                        rows={3}
+                        maxLength={1500}
+                        required
+                        className="rounded-xl resize-y"
+                      />
+                    </div>
+
+                    {config.questions.map((question) => (
+                      <div key={question.id} className="space-y-1.5">
+                        <Label htmlFor={`q-${question.id}`} className="text-xs font-semibold">
+                          {question.label} {question.required && '*'}
+                        </Label>
+                        {question.type === 'short_text' ? (
+                          <Input
+                            id={`q-${question.id}`}
+                            value={answersMap[question.id] || ''}
+                            onChange={(e) =>
+                              setAnswersMap((prev) => ({ ...prev, [question.id]: e.target.value }))
+                            }
+                            placeholder={question.placeholder}
+                            required={question.required}
+                            maxLength={500}
+                            className="min-h-[44px] rounded-xl"
+                          />
+                        ) : (
+                          <Textarea
+                            id={`q-${question.id}`}
+                            value={answersMap[question.id] || ''}
+                            onChange={(e) =>
+                              setAnswersMap((prev) => ({ ...prev, [question.id]: e.target.value }))
+                            }
+                            placeholder={question.placeholder}
+                            required={question.required}
+                            rows={3}
+                            maxLength={2000}
+                            className="rounded-xl resize-y"
+                          />
+                        )}
+                      </div>
+                    ))}
+
+                    {config.requireSample && (
+                      <div className="space-y-1.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <Label htmlFor="writer-sample" className="text-xs font-semibold">
+                            {config.samplePrompt} *
+                          </Label>
+                          <span
+                            className={cn(
+                              'text-[11px] font-medium tabular-nums',
+                              sampleWordCount >= config.minSampleWords
+                                ? 'text-emerald-600 dark:text-emerald-400'
+                                : 'text-muted-foreground'
+                            )}
+                          >
+                            {sampleWordCount}/{config.minSampleWords} words min
+                          </span>
+                        </div>
+                        <Textarea
+                          id="writer-sample"
+                          value={sampleExcerpt}
+                          onChange={(e) => setSampleExcerpt(e.target.value)}
+                          placeholder="Write or paste a brief excerpt demonstrating your style..."
+                          rows={4}
+                          maxLength={4000}
+                          required
+                          className="rounded-xl resize-y"
+                        />
+                      </div>
+                    )}
+
+                    <div className="flex flex-wrap items-center justify-end gap-2 pt-2">
+                      {existingRequest && isEditingForm && (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          onClick={() => setIsEditingForm(false)}
+                          disabled={isSubmitting}
+                          className="min-h-[44px] rounded-xl"
+                        >
+                          Cancel
+                        </Button>
+                      )}
+                      <Button
+                        type="submit"
+                        disabled={isSubmitting}
+                        className="min-h-[44px] rounded-xl px-6 font-semibold"
+                      >
+                        {isSubmitting ? (
+                          <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                        ) : (
+                          <Send className="mr-2 h-4 w-4" />
+                        )}
+                        {existingRequest ? 'Update Writer Request' : 'Submit Writer Application'}
+                      </Button>
+                    </div>
+                  </form>
+                )}
+              </>
             )}
           </>
         )}
