@@ -2,7 +2,6 @@
 
 import { useEffect, useState, useMemo } from 'react';
 import { useParams, useRouter } from 'next/navigation';
-import Image from 'next/image';
 import Link from 'next/link';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
@@ -37,11 +36,14 @@ import { db } from '@/lib/firebase';
 import { doc, onSnapshot, collection, query, where, Timestamp, updateDoc, increment } from 'firebase/firestore';
 import { useOnlineStatus } from '@/hooks/useOnlineStatus';
 import { getOfflineStory, isStorySavedOffline, parseSafeTimestamp, removeOfflineStory, saveStoryOffline } from '@/lib/offline-db';
+import { useHomepageDisplay } from '@/context/HomepageDisplayProvider';
+import BookCoverImage from '@/components/shared/BookCoverImage';
 
 export default function StoryOverviewClient({ storyId }: { storyId: string }) {
   const router = useRouter();
   const { user, addToLibrary, removeFromLibrary, authLoading } = useAuth();
   const { toast } = useToast();
+  const { config: cfg, aspectRatioCss, shadowClass } = useHomepageDisplay();
   const isOnline = useOnlineStatus();
   const isOffline = !isOnline;
 
@@ -194,14 +196,23 @@ export default function StoryOverviewClient({ storyId }: { storyId: string }) {
   return (
     <div className="w-full min-w-0 max-w-4xl mx-auto py-6 sm:py-8 px-3.5 sm:px-6 space-y-8 sm:space-y-10 animate-in fade-in duration-700 pb-28">
       <div className="flex flex-col sm:flex-row items-center sm:items-start gap-6 sm:gap-8">
-        <div className="relative w-36 sm:w-48 flex-shrink-0 rounded-2xl overflow-hidden shadow-2xl group ring-1 ring-border/40">
-          <Image
-            src={story.coverImageUrl || `https://picsum.photos/seed/${story.id}/512/800`}
+        <div
+          style={{
+            aspectRatio: aspectRatioCss,
+            borderRadius: `${cfg.cardRadius}px`,
+          }}
+          className={cn(
+            'relative w-36 sm:w-48 flex-shrink-0 overflow-hidden bg-muted group',
+            shadowClass,
+            cfg.cardBorder && 'border border-border/40'
+          )}
+        >
+          <BookCoverImage
+            src={story.coverImageUrl}
             alt={story.title}
-            width={512}
-            height={800}
-            className="w-full h-auto object-cover transition-transform duration-700 group-hover:scale-105"
-            data-ai-hint={story.dataAiHint || "book cover"}
+            priority
+            showFallbackTitle
+            imgClassName="group-hover:scale-[1.03]"
           />
         </div>
 

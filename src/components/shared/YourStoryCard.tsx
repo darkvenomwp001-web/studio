@@ -1,9 +1,10 @@
 'use client';
 
-import Image from 'next/image';
 import { useRouter } from 'next/navigation';
 import type { ReadingListItem } from '@/types';
 import { useStoryPreview } from '@/context/StoryPreviewProvider';
+import { useHomepageDisplay } from '@/context/HomepageDisplayProvider';
+import BookCoverImage from '@/components/shared/BookCoverImage';
 import { cn } from '@/lib/utils';
 import {
   DownloadCloud,
@@ -49,11 +50,11 @@ export default function YourStoryCard({
   onOfflineStatusChange,
 }: YourStoryCardProps) {
   const { onOpen } = useStoryPreview();
+  const { config: cfg, aspectRatioCss, shadowClass } = useHomepageDisplay();
   const { removeFromLibrary } = useAuth();
   const router = useRouter();
   const { toast } = useToast();
   const [isTogglingOffline, setIsTogglingOffline] = useState(false);
-  const [imageError, setImageError] = useState(false);
 
   const publishedChapters = (story.chapters || []).filter(
     (ch) => ch.status === 'Published' || ch.accessType === 'premium'
@@ -137,7 +138,7 @@ export default function YourStoryCard({
     }
   };
 
-  const coverUrl = !imageError && story.coverImageUrl ? story.coverImageUrl : null;
+  const coverUrl = story.coverImageUrl || null;
 
   return (
     <div
@@ -147,28 +148,26 @@ export default function YourStoryCard({
         isOffline && !isSavedOffline && 'opacity-50'
       )}
     >
-      <div className="aspect-[2/3] relative rounded-2xl overflow-hidden bg-muted border border-border/50 shadow-sm group-hover:shadow-lg group-hover:border-border transition-all duration-300">
-        {coverUrl ? (
-          <Image
-            src={coverUrl}
-            alt={story.title}
-            fill
-            referrerPolicy="no-referrer"
-            onError={() => setImageError(true)}
-            className="object-cover group-hover:scale-105 transition-transform duration-500 ease-out"
-            sizes="(max-width: 640px) 46vw, (max-width: 1024px) 24vw, 18vw"
-          />
-        ) : (
-          <div className="absolute inset-0 bg-gradient-to-br from-muted via-card to-muted/80 flex flex-col items-center justify-center p-4 text-center">
-            <BookOpen className="h-8 w-8 text-muted-foreground/40 mb-2" />
-            <span className="text-xs font-semibold text-foreground/80 line-clamp-3">{story.title}</span>
-          </div>
+      <div
+        style={{
+          aspectRatio: aspectRatioCss,
+          borderRadius: `${cfg.cardRadius}px`,
+        }}
+        className={cn(
+          'relative w-full overflow-hidden bg-muted group-hover:shadow-lg transition-all duration-300',
+          shadowClass,
+          cfg.cardBorder && 'border border-border/50'
         )}
-
-        <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/10 to-black/25" />
+      >
+        <BookCoverImage
+          src={coverUrl}
+          alt={story.title}
+          showFallbackTitle
+          imgClassName="group-hover:scale-[1.03]"
+        />
 
         {/* Top-right offline control */}
-        <div className="absolute top-2 right-2 z-10">
+        <div className="absolute top-1.5 right-1.5 z-20">
           {!isOffline ? (
             <button
               type="button"
@@ -177,24 +176,24 @@ export default function YourStoryCard({
               aria-label={isSavedOffline ? 'Remove offline copy' : 'Save for offline reading'}
               title={isSavedOffline ? 'Saved for offline reading (tap to remove)' : 'Save story for offline reading'}
               className={cn(
-                'h-10 w-10 rounded-full flex items-center justify-center backdrop-blur-md border transition-colors shadow-sm',
+                'h-7 w-7 rounded-full flex items-center justify-center backdrop-blur-md border transition-colors shadow-sm',
                 isSavedOffline
                   ? 'bg-emerald-600/90 text-white border-emerald-400/50 hover:bg-emerald-700'
-                  : 'bg-black/55 text-white/90 border-white/20 hover:bg-primary hover:text-primary-foreground'
+                  : 'bg-black/45 text-white/90 border-white/20 hover:bg-primary hover:text-primary-foreground'
               )}
             >
               {isTogglingOffline ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
               ) : isSavedOffline ? (
-                <CheckCircle2 className="h-4 w-4" />
+                <CheckCircle2 className="h-3.5 w-3.5" />
               ) : (
-                <DownloadCloud className="h-4 w-4" />
+                <DownloadCloud className="h-3.5 w-3.5" />
               )}
             </button>
           ) : (
             <span
               className={cn(
-                'px-2.5 py-1 rounded-full text-[11px] font-medium backdrop-blur-md border flex items-center gap-1',
+                'px-2 py-0.5 rounded-full text-[10px] font-medium backdrop-blur-md border flex items-center gap-1',
                 isSavedOffline
                   ? 'bg-emerald-600/90 text-white border-emerald-400/40'
                   : 'bg-black/75 text-white/80 border-white/15'
@@ -214,41 +213,38 @@ export default function YourStoryCard({
             </span>
           )}
         </div>
+      </div>
 
-        {/* Bottom cover progress bar & read cue */}
-        <div className="absolute bottom-0 left-0 right-0 p-3 space-y-1.5">
-          {progress ? (
-            <>
-              <div className="flex items-center justify-between text-white text-[11px] font-medium tabular-nums">
-                <span>Part {progress.chapterOrder}</span>
-                <span className="opacity-85">{computedProgress}%</span>
-              </div>
-              <div className="h-1 w-full bg-white/25 rounded-full overflow-hidden">
-                <div
-                  className="h-full bg-white transition-all duration-500"
-                  style={{ width: `${computedProgress}%` }}
-                />
-              </div>
-            </>
-          ) : (
-            <div className="flex items-center justify-between text-white/90 text-[11px] font-medium">
-              <span>{totalChapters > 0 ? `${totalChapters} ${totalChapters === 1 ? 'part' : 'parts'}` : 'Story'}</span>
-              {isSavedOffline && <span className="text-emerald-300">Saved</span>}
+      {/* Progress bar placed below cover so artwork and bottom text stay unobstructed */}
+      <div className="mt-1.5 px-0.5 space-y-1">
+        {progress ? (
+          <div className="flex items-center gap-1.5">
+            <div className="h-[3px] flex-1 bg-muted rounded-full overflow-hidden">
+              <div
+                className="h-full bg-primary transition-all duration-500"
+                style={{ width: `${computedProgress}%` }}
+              />
             </div>
-          )}
-        </div>
+            <span className="text-[10px] font-medium text-muted-foreground tabular-nums shrink-0">
+              {computedProgress}%
+            </span>
+          </div>
+        ) : (
+          <div className="flex items-center justify-between text-[10px] text-muted-foreground font-medium">
+            <span>{totalChapters > 0 ? `${totalChapters} ${totalChapters === 1 ? 'part' : 'parts'}` : 'Story'}</span>
+            {isSavedOffline && <span className="text-emerald-500">Saved</span>}
+          </div>
+        )}
       </div>
 
       {/* Unboxed editorial metadata below card */}
-      <div className="mt-2.5 px-0.5 flex items-start justify-between gap-1">
+      <div className="mt-0.5 px-0.5 flex items-start justify-between gap-0.5">
         <div className="min-w-0 flex-1 space-y-0.5">
-          <h3 className="text-sm font-semibold text-foreground group-hover:text-primary transition-colors line-clamp-1 leading-snug">
+          <h3 className="text-[11px] sm:text-xs font-semibold text-foreground group-hover:text-primary transition-colors line-clamp-1 leading-snug">
             {story.title}
           </h3>
-          <div className="flex items-center gap-1.5 text-xs text-muted-foreground tabular-nums truncate">
+          <div className="flex items-center gap-1 text-[10px] text-muted-foreground tabular-nums truncate">
             {story.author?.username && <span className="truncate">@{story.author.username}</span>}
-            {story.author?.username && story.status && <span aria-hidden="true">·</span>}
-            {story.status && <span className="shrink-0">{story.status}</span>}
           </div>
         </div>
 
@@ -259,9 +255,9 @@ export default function YourStoryCard({
                 type="button"
                 onClick={(e) => e.stopPropagation()}
                 aria-label={`Actions for ${story.title}`}
-                className="h-9 w-9 -mr-1.5 -mt-0.5 rounded-lg flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted/70 transition-colors shrink-0"
+                className="h-6 w-6 -mr-1 -mt-0.5 rounded-lg flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted/70 transition-colors shrink-0"
               >
-                <MoreHorizontal className="h-4 w-4" />
+                <MoreHorizontal className="h-3.5 w-3.5" />
               </button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" onClick={(e) => e.stopPropagation()} className="w-48 rounded-xl">

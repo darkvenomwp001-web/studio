@@ -47,6 +47,8 @@ import {
 import type { CarouselSlide, Story, HomepageDisplayConfig } from '@/types';
 import {
   DEFAULT_HOMEPAGE_DISPLAY_CONFIG,
+  WATTPAD_COMPACT_PRESET,
+  SLIGHTLY_LARGER_PRESET,
   normalizeHomepageDisplayConfig,
   getAspectRatioCss,
   getBannerAspectClass,
@@ -153,8 +155,8 @@ export default function CarouselAdminPage() {
       );
       setDisplayConfig(normalized);
       toast({
-        title: 'Applied live across the app',
-        description: 'Your homepage book cards and banner settings are now live for all readers.',
+        title: 'Applied live across the entire app',
+        description: 'Book cover size, shape, and edges are now updated across Home, Library, Profile, Writer Studio, Search, and Stories.',
       });
     } catch {
       toast({
@@ -328,7 +330,7 @@ export default function CarouselAdminPage() {
           Homepage Banners &amp; Book Card Sizing
         </h1>
         <p className="text-sm text-muted-foreground max-w-2xl">
-          Manage your featured homepage banners and customize the size, shape, spacing, and edges of book cover cards everywhere.
+          Manage featured homepage banners and resize book cover cards, corners, borders, and spacing. Changes automatically apply across the entire app—Home, Library, Profile, Writer Studio, Stories, and Search.
         </p>
       </header>
 
@@ -606,10 +608,32 @@ export default function CarouselAdminPage() {
               <CardHeader>
                 <CardTitle className="font-headline text-lg">Card &amp; Banner Controls</CardTitle>
                 <CardDescription>
-                  Adjust book cover size, corners, spacing, and banner shape. Changes apply immediately after saving.
+                  Adjust book cover size, corners, borders, and spacing. Saving updates every book cover card across the entire app instantly.
                 </CardDescription>
               </CardHeader>
               <CardContent className="space-y-6">
+                <div className="space-y-2">
+                  <Label className="text-xs font-bold">Quick Size Presets</Label>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setDisplayConfig({ ...displayConfig, ...WATTPAD_COMPACT_PRESET })}
+                      className="rounded-xl border border-border/60 bg-muted/40 hover:bg-muted hover:border-primary/50 p-2.5 text-left transition-all"
+                    >
+                      <p className="text-xs font-bold text-foreground">Compact (Wattpad)</p>
+                      <p className="text-[10px] text-muted-foreground">104px · 5/8 · 6px edges</p>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setDisplayConfig({ ...displayConfig, ...SLIGHTLY_LARGER_PRESET })}
+                      className="rounded-xl border border-border/60 bg-muted/40 hover:bg-muted hover:border-primary/50 p-2.5 text-left transition-all"
+                    >
+                      <p className="text-xs font-bold text-foreground">Slightly Larger</p>
+                      <p className="text-[10px] text-muted-foreground">118px · 2/3 · 8px edges</p>
+                    </button>
+                  </div>
+                </div>
+
                 <div className="space-y-2.5">
                   <div className="flex justify-between text-xs font-bold">
                     <Label>Phone Card Width</Label>
@@ -617,9 +641,9 @@ export default function CarouselAdminPage() {
                   </div>
                   <Slider
                     value={[displayConfig.cardWidthMobile]}
-                    min={96}
-                    max={220}
-                    step={4}
+                    min={88}
+                    max={156}
+                    step={2}
                     onValueChange={([v]) => setDisplayConfig({ ...displayConfig, cardWidthMobile: v })}
                   />
                 </div>
@@ -631,8 +655,8 @@ export default function CarouselAdminPage() {
                   </div>
                   <Slider
                     value={[displayConfig.cardWidthDesktop]}
-                    min={120}
-                    max={280}
+                    min={112}
+                    max={200}
                     step={4}
                     onValueChange={([v]) => setDisplayConfig({ ...displayConfig, cardWidthDesktop: v })}
                   />
@@ -640,14 +664,14 @@ export default function CarouselAdminPage() {
 
                 <div className="space-y-2">
                   <Label className="text-xs font-bold">Cover Shape (Aspect Ratio)</Label>
-                  <div className="grid grid-cols-4 gap-2">
-                    {(['2/3', '3/4', '4/5', '1/1'] as const).map((ratio) => (
+                  <div className="grid grid-cols-5 gap-1.5">
+                    {(['5/8', '2/3', '3/4', '4/5', '1/1'] as const).map((ratio) => (
                       <button
                         key={ratio}
                         type="button"
                         onClick={() => setDisplayConfig({ ...displayConfig, cardAspectRatio: ratio })}
                         className={cn(
-                          'h-9 rounded-xl border text-xs font-bold transition-all',
+                          'h-9 rounded-xl border text-[11px] font-bold transition-all',
                           displayConfig.cardAspectRatio === ratio
                             ? 'bg-primary text-primary-foreground border-primary'
                             : 'bg-muted/40 border-border/50 hover:bg-muted'
@@ -657,6 +681,9 @@ export default function CarouselAdminPage() {
                       </button>
                     ))}
                   </div>
+                  <p className="text-[10px] text-muted-foreground">
+                    5/8 and 2/3 match standard book covers so all 4 edges fit cleanly with no cropping.
+                  </p>
                 </div>
 
                 <div className="space-y-2.5">
@@ -667,7 +694,7 @@ export default function CarouselAdminPage() {
                   <Slider
                     value={[displayConfig.cardRadius]}
                     min={0}
-                    max={32}
+                    max={20}
                     step={1}
                     onValueChange={([v]) => setDisplayConfig({ ...displayConfig, cardRadius: v })}
                   />
@@ -680,9 +707,9 @@ export default function CarouselAdminPage() {
                   </div>
                   <Slider
                     value={[displayConfig.cardGap]}
-                    min={8}
-                    max={36}
-                    step={2}
+                    min={6}
+                    max={24}
+                    step={1}
                     onValueChange={([v]) => setDisplayConfig({ ...displayConfig, cardGap: v })}
                   />
                 </div>
@@ -789,9 +816,9 @@ export default function CarouselAdminPage() {
             {/* Live Preview Column */}
             <Card className="lg:col-span-7 rounded-3xl border-border/60 overflow-hidden">
               <CardHeader>
-                <CardTitle className="font-headline text-lg">Live Homepage Preview</CardTitle>
+                <CardTitle className="font-headline text-lg">Live App Preview</CardTitle>
                 <CardDescription>
-                  Preview how your banner and book cover cards look on readers&apos; screens.
+                  Preview how your banner and full-fit book cover cards look across Home, Library, Profile, Writer Studio, and Search.
                 </CardDescription>
               </CardHeader>
               <CardContent className="space-y-6">
@@ -816,10 +843,10 @@ export default function CarouselAdminPage() {
 
                 {/* Book Cards preview */}
                 <div className="space-y-3">
-                  <div className="flex items-center justify-between">
-                    <h3 className="font-headline font-bold text-base">Trending Now</h3>
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <h3 className="font-headline font-bold text-base">Book Cards (Global)</h3>
                     <span className="text-[11px] font-semibold text-muted-foreground">
-                      {displayConfig.cardWidthDesktop}px desktop / {displayConfig.cardWidthMobile}px phone
+                      {displayConfig.cardWidthDesktop}px desktop / {displayConfig.cardWidthMobile}px phone · Full cover visible
                     </span>
                   </div>
                   <div
@@ -829,7 +856,7 @@ export default function CarouselAdminPage() {
                     {SAMPLE_PREVIEW_BOOKS.map((book) => (
                       <div
                         key={book.id}
-                        style={{ width: `${displayConfig.cardWidthDesktop}px` }}
+                        style={{ width: `${displayConfig.cardWidthMobile}px` }}
                         className="flex-shrink-0 flex flex-col space-y-1.5 transition-all duration-200"
                       >
                         <div
@@ -838,29 +865,26 @@ export default function CarouselAdminPage() {
                             borderRadius: `${displayConfig.cardRadius}px`,
                           }}
                           className={cn(
-                            'relative w-full overflow-hidden bg-gradient-to-br p-3 flex flex-col justify-end text-white transition-all duration-200',
+                            'relative w-full overflow-hidden bg-gradient-to-br p-2 flex flex-col justify-between text-white transition-all duration-200',
                             book.color,
                             getCardShadowClass(displayConfig.cardShadow),
                             displayConfig.cardBorder && 'border border-border/50'
                           )}
                         >
-                          <p className="font-headline font-bold text-xs leading-tight drop-shadow">{book.title}</p>
+                          <p className="font-headline font-bold text-[10px] leading-tight drop-shadow text-center pt-1.5">{book.title}</p>
+                          <p className="text-[7px] font-semibold uppercase tracking-wide text-white/90 text-center pb-0.5 drop-shadow">
+                            Written by @{book.author}
+                          </p>
                         </div>
-                        <div className="space-y-0.5 px-0.5">
-                          <h4 className="font-headline font-bold text-xs leading-tight truncate">{book.title}</h4>
+                        <div className="space-y-1 px-0.5">
+                          <h4 className="font-headline font-semibold text-[11px] leading-snug truncate">{book.title}</h4>
                           {displayConfig.showCardMeta && (
-                            <>
-                              <p className="text-[10px] text-muted-foreground font-bold truncate uppercase">
-                                @{book.author}
-                              </p>
-                              <div className="flex items-center gap-1 opacity-70 text-[8px] font-black uppercase">
-                                <span className="text-accent">{book.genre}</span>
-                                <span>•</span>
-                                <span className={book.status === 'Completed' ? 'text-green-500' : 'text-primary'}>
-                                  {book.status}
-                                </span>
-                              </div>
-                            </>
+                            <div className="flex flex-col gap-0.5">
+                              <span className="inline-flex w-fit items-center rounded-[4px] bg-muted px-1.5 py-0.5 text-[9px] font-medium text-muted-foreground lowercase leading-none">
+                                {book.genre}
+                              </span>
+                              <span className="text-[9px] text-muted-foreground truncate">@{book.author}</span>
+                            </div>
                           )}
                         </div>
                       </div>

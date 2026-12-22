@@ -1,14 +1,14 @@
 'use client';
 
-import NextImage from 'next/image';
 import { useRef, useState } from 'react';
 import type { Story, HomepageDisplayConfig } from '@/types';
 import { Eye, Star } from 'lucide-react';
 import { cn, formatCompactNumber } from '@/lib/utils';
 import { useStoryPreview } from '@/context/StoryPreviewProvider';
+import { useHomepageDisplay } from '@/context/HomepageDisplayProvider';
 import StorySpotlightOverlay, { type SpotlightStory } from '@/components/shared/StorySpotlightOverlay';
+import BookCoverImage from '@/components/shared/BookCoverImage';
 import {
-  DEFAULT_HOMEPAGE_DISPLAY_CONFIG,
   getAspectRatioCss,
   getCardShadowClass,
 } from '@/lib/homepage-display';
@@ -34,7 +34,8 @@ export default function StoryCard({ story, onLongPress, displayConfig, fullWidth
   const startPosRef = useRef<{ x: number; y: number } | null>(null);
   const didLongPressRef = useRef(false);
 
-  const cfg = displayConfig || DEFAULT_HOMEPAGE_DISPLAY_CONFIG;
+  const { config: globalConfig } = useHomepageDisplay();
+  const cfg = displayConfig || globalConfig;
   const shadowClass = getCardShadowClass(cfg.cardShadow);
   const aspectRatioCss = getAspectRatioCss(cfg.cardAspectRatio);
 
@@ -134,18 +135,14 @@ export default function StoryCard({ story, onLongPress, displayConfig, fullWidth
             cfg.cardBorder && 'border border-border/40'
           )}
         >
-          <NextImage
-            src={story.coverImageUrl || `https://picsum.photos/seed/${story.id}/512/800`}
+          <BookCoverImage
+            src={story.coverImageUrl}
             alt={story.title}
-            fill
-            referrerPolicy="no-referrer"
-            draggable={false}
-            className="object-cover transition-transform duration-700 ease-out group-hover:scale-110 pointer-events-none"
-            sizes="(max-width: 640px) 33vw, (max-width: 1024px) 25vw, 20vw"
-            data-ai-hint={story.dataAiHint || 'book cover art'}
+            showFallbackTitle
+            imgClassName="group-hover:scale-[1.03]"
           />
 
-          <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/10 to-transparent opacity-0 group-hover:opacity-100 transition-all duration-300 flex flex-col justify-end p-1.5 md:p-2">
+          <div className="absolute inset-0 z-20 bg-gradient-to-t from-black/75 via-transparent to-transparent opacity-0 group-hover:opacity-100 transition-all duration-300 flex flex-col justify-end p-1.5 md:p-2 pointer-events-none">
             <div className="flex items-center justify-between text-white text-[8px] md:text-[9px] font-black tracking-tighter">
               <span className="flex items-center gap-0.5">
                 <Eye className="h-2.5 w-2.5" /> {formatCompactNumber(story.views || 0)}
@@ -157,31 +154,25 @@ export default function StoryCard({ story, onLongPress, displayConfig, fullWidth
           </div>
         </div>
 
-        <div className="space-y-0.5 px-0.5">
-          <h3 className="font-headline font-bold text-[10px] md:text-xs leading-tight line-clamp-2 group-hover:text-primary transition-colors">
+        <div className="space-y-1 px-0.5 pt-0.5">
+          <h3 className="font-headline font-semibold text-[11px] md:text-xs leading-snug line-clamp-1 group-hover:text-primary transition-colors">
             {story.title}
           </h3>
           {cfg.showCardMeta && (
-            <>
-              <p className="text-[9px] md:text-[10px] text-muted-foreground font-bold truncate uppercase tracking-tighter opacity-80">
-                @{story.author?.username || 'author'}
-              </p>
-
-              <div className="flex items-center gap-1 pt-0.5 opacity-60">
-                <span className="text-[7px] md:text-[8px] font-black uppercase tracking-widest text-accent truncate max-w-[50%]">
-                  {story.genre || 'Story'}
-                </span>
-                <span className="w-0.5 h-0.5 rounded-full bg-muted-foreground/30"></span>
-                <span
-                  className={cn(
-                    'text-[7px] md:text-[8px] font-black uppercase tracking-widest',
-                    story.status === 'Completed' ? 'text-green-500' : 'text-primary'
-                  )}
-                >
-                  {story.status || 'Ongoing'}
+            <div className="flex flex-col gap-1">
+              <div className="flex items-center gap-1 min-w-0">
+                <span className="inline-flex items-center rounded-[4px] bg-muted px-1.5 py-0.5 text-[9px] font-medium text-muted-foreground lowercase truncate max-w-full leading-none">
+                  {(story.genre || 'story').replace(/\s+/g, '')}
                 </span>
               </div>
-            </>
+              <div className="flex items-center justify-between gap-1 text-[10px] text-muted-foreground tabular-nums leading-none">
+                <span className="flex items-center gap-1 shrink-0">
+                  <Eye className="h-3 w-3 opacity-75" />
+                  {formatCompactNumber(story.views || 0)}
+                </span>
+                <span className="truncate opacity-75">@{story.author?.username || 'author'}</span>
+              </div>
+            </div>
           )}
         </div>
       </div>

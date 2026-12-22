@@ -1,7 +1,6 @@
 'use client';
 
 import { useEffect, useState, useMemo } from 'react';
-import Image from 'next/image';
 import Link from 'next/link';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
@@ -38,12 +37,15 @@ import { Drawer, DrawerContent, DrawerHeader, DrawerTitle, DrawerDescription } f
 import { useRouter } from 'next/navigation';
 import { useOnlineStatus } from '@/hooks/useOnlineStatus';
 import { getOfflineStory, isStorySavedOffline, removeOfflineStory, saveStoryOffline } from '@/lib/offline-db';
+import { useHomepageDisplay } from '@/context/HomepageDisplayProvider';
+import BookCoverImage from '@/components/shared/BookCoverImage';
 
 function StoryPreviewContent({ storyId }: { storyId: string }) {
   const { user, addToLibrary, removeFromLibrary, authLoading } = useAuth();
   const router = useRouter();
   const { toast } = useToast();
   const { onClose } = useStoryPreview();
+  const { config: cfg, aspectRatioCss, shadowClass } = useHomepageDisplay();
   const isOnline = useOnlineStatus();
   const isOffline = !isOnline;
 
@@ -196,14 +198,22 @@ function StoryPreviewContent({ storyId }: { storyId: string }) {
   return (
     <div className="space-y-6 p-4 pt-0">
       <div className="flex flex-col sm:flex-row items-center sm:items-start gap-6">
-        <div className="relative w-32 sm:w-28 flex-shrink-0 rounded-lg overflow-hidden shadow-2xl">
-          <Image
-            src={story.coverImageUrl || `https://picsum.photos/seed/${story.id}/512/800`}
+        <div
+          style={{
+            aspectRatio: aspectRatioCss,
+            borderRadius: `${cfg.cardRadius}px`,
+          }}
+          className={cn(
+            'relative w-24 sm:w-28 flex-shrink-0 overflow-hidden bg-muted',
+            shadowClass,
+            cfg.cardBorder && 'border border-border/40'
+          )}
+        >
+          <BookCoverImage
+            src={story.coverImageUrl}
             alt={story.title}
-            width={512}
-            height={800}
-            className="w-full h-auto object-cover"
-            data-ai-hint="book cover"
+            priority
+            showFallbackTitle
           />
         </div>
 

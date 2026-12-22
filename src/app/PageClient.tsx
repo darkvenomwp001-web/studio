@@ -19,12 +19,9 @@ import CompactStoryCard from '@/components/shared/CompactStoryCard';
 import StorySpotlightOverlay, { type SpotlightStory } from '@/components/shared/StorySpotlightOverlay';
 import { useAuth } from '@/hooks/useAuth';
 import Image from 'next/image';
-import type { Story, CarouselSlide, HomepageDisplayConfig } from '@/types';
-import {
-  DEFAULT_HOMEPAGE_DISPLAY_CONFIG,
-  normalizeHomepageDisplayConfig,
-  getBannerAspectClass,
-} from '@/lib/homepage-display';
+import type { Story, CarouselSlide } from '@/types';
+import { getBannerAspectClass } from '@/lib/homepage-display';
+import { useHomepageDisplay } from '@/context/HomepageDisplayProvider';
 import { useEffect, useState, Suspense } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { db } from '@/lib/firebase';
@@ -45,9 +42,9 @@ import { ScrollArea } from '@/components/ui/scroll-area';
 
 function ForYouTabContent() {
   const { user } = useAuth();
+  const { config: displayConfig } = useHomepageDisplay();
   const [allStories, setAllStories] = useState<Story[]>([]);
   const [carouselSlides, setCarouselSlides] = useState<CarouselSlide[]>([]);
-  const [displayConfig, setDisplayConfig] = useState<HomepageDisplayConfig>(DEFAULT_HOMEPAGE_DISPLAY_CONFIG);
   const [isDataLoading, setIsDataLoading] = useState(true);
   const [activeReadingList, setActiveReadingList] = useState<any[]>([]);
   const [spotlightState, setSpotlightState] = useState<{ stories: SpotlightStory[]; index: number } | null>(null);
@@ -70,16 +67,6 @@ function ForYouTabContent() {
         setCarouselSlides([]);
     });
 
-    const unsubDisplay = onSnapshot(doc(db, 'platformConfig', 'homepageDisplay'), (snap) => {
-      if (snap.exists()) {
-        setDisplayConfig(normalizeHomepageDisplayConfig(snap.data() as Partial<HomepageDisplayConfig>));
-      } else {
-        setDisplayConfig(DEFAULT_HOMEPAGE_DISPLAY_CONFIG);
-      }
-    }, () => {
-      setDisplayConfig(DEFAULT_HOMEPAGE_DISPLAY_CONFIG);
-    });
-
     const storiesQuery = query(
       collection(db, 'stories'),
       where('visibility', '==', 'Public'),
@@ -97,7 +84,6 @@ function ForYouTabContent() {
 
     return () => {
       unsubCarousel();
-      unsubDisplay();
       unsubscribeStories();
     };
   }, []);

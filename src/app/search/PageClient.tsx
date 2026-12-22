@@ -50,6 +50,8 @@ import { cn, formatCompactNumber } from '@/lib/utils';
 import NextImage from 'next/image';
 import Header from '@/components/layout/Header';
 import BottomNavigationBar from '@/components/layout/BottomNavigationBar';
+import BookCoverImage from '@/components/shared/BookCoverImage';
+import { useHomepageDisplay } from '@/context/HomepageDisplayProvider';
 
 type SearchStory = Story & {
   rating?: number;
@@ -127,6 +129,7 @@ function SearchResults() {
   const router = useRouter();
   const { user, addToLibrary, removeFromLibrary } = useAuth();
   const { toast } = useToast();
+  const { config: displayConfig, aspectRatioCss, shadowClass } = useHomepageDisplay();
   const isOnline = useOnlineStatus();
 
   const queryFromUrl = searchParamsHook.get('q') || '';
@@ -578,23 +581,23 @@ function SearchResults() {
         className="group relative flex gap-4 sm:gap-5 p-4 rounded-3xl bg-white/60 dark:bg-white/[0.05] hover:bg-white/80 dark:hover:bg-white/[0.09] border border-white/75 dark:border-white/[0.12] shadow-[inset_0_1px_0_rgba(255,255,255,0.85),0_12px_32px_rgba(15,23,42,0.06)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_16px_40px_rgba(0,0,0,0.35)] transition-all duration-200 hover:-translate-y-0.5 select-none"
         style={glassCardStyle}
       >
-        <div className="relative w-24 sm:w-28 aspect-[2/3] shrink-0 rounded-2xl overflow-hidden bg-gradient-to-br from-primary/20 via-muted to-accent/20 shadow-md ring-1 ring-black/5 dark:ring-white/10">
-          {coverSrc ? (
-            <NextImage
-              src={coverSrc}
-              alt={story.title}
-              fill
-              referrerPolicy="no-referrer"
-              draggable={false}
-              sizes="(max-width: 640px) 96px, 112px"
-              className="object-cover transition-transform duration-500 group-hover:scale-105 pointer-events-none"
-            />
-          ) : (
-            <div className="absolute inset-0 flex flex-col items-center justify-center p-2 text-center">
-              <BookOpen className="h-6 w-6 text-primary/60 mb-1" />
-              <span className="text-[10px] font-semibold text-foreground/70 line-clamp-2">{story.title}</span>
-            </div>
+        <div
+          style={{
+            aspectRatio: aspectRatioCss,
+            borderRadius: `${displayConfig.cardRadius}px`,
+          }}
+          className={cn(
+            'relative w-24 sm:w-28 shrink-0 overflow-hidden bg-muted',
+            shadowClass,
+            displayConfig.cardBorder && 'border border-border/40'
           )}
+        >
+          <BookCoverImage
+            src={coverSrc}
+            alt={story.title}
+            showFallbackTitle
+            imgClassName="group-hover:scale-[1.03]"
+          />
         </div>
 
         <div className="flex-1 min-w-0 flex flex-col justify-between py-0.5">
@@ -1074,7 +1077,10 @@ function SearchResults() {
                   </Link>
                 </div>
 
-                <div className="flex overflow-x-auto gap-4 pb-2 scrollbar-hide">
+                <div
+                  className="flex overflow-x-auto pb-2 scrollbar-hide"
+                  style={{ gap: `${displayConfig.cardGap}px` }}
+                >
                   {trendingCarouselStories.map((story, idx) => (
                     <StoryCard
                       key={story.id}

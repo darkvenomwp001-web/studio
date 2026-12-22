@@ -1,13 +1,14 @@
 'use client';
 
-import Image from 'next/image';
 import { useRouter } from 'next/navigation';
 import type { ReadingListItem } from '@/types';
 import { Button } from '@/components/ui/button';
-import { BookOpen, ChevronRight, DownloadCloud, CheckCircle2, Loader2, WifiOff, Trash2 } from 'lucide-react';
+import { ChevronRight, DownloadCloud, CheckCircle2, Loader2, WifiOff, Trash2 } from 'lucide-react';
 import { formatDate } from '@/lib/placeholder-data';
 import { cn } from '@/lib/utils';
 import { useStoryPreview } from '@/context/StoryPreviewProvider';
+import { useHomepageDisplay } from '@/context/HomepageDisplayProvider';
+import BookCoverImage from '@/components/shared/BookCoverImage';
 import { useState } from 'react';
 import { useToast } from '@/hooks/use-toast';
 import { useAuth } from '@/hooks/useAuth';
@@ -36,11 +37,11 @@ export default function LibraryListItemCard({
   onOfflineStatusChange,
 }: LibraryListItemCardProps) {
   const { onOpen } = useStoryPreview();
+  const { config: cfg, aspectRatioCss, shadowClass } = useHomepageDisplay();
   const { removeFromLibrary } = useAuth();
   const router = useRouter();
   const { toast } = useToast();
   const [isTogglingOffline, setIsTogglingOffline] = useState(false);
-  const [imageError, setImageError] = useState(false);
 
   const publishedChapters =
     story.chapters?.filter((ch) => ch.status === 'Published' || ch.accessType === 'premium') || [];
@@ -122,7 +123,7 @@ export default function LibraryListItemCard({
   };
 
   const safeUpdatedDate = parseSafeTimestamp(story.lastUpdated);
-  const coverUrl = !imageError && story.coverImageUrl ? story.coverImageUrl : null;
+  const coverUrl = story.coverImageUrl || null;
 
   return (
     <article
@@ -134,24 +135,22 @@ export default function LibraryListItemCard({
       <button
         type="button"
         onClick={handleOpenPreviewOrRead}
-        className="relative w-24 sm:w-28 aspect-[2/3] rounded-xl overflow-hidden bg-muted shrink-0 border border-border/40 group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
-      >
-        {coverUrl ? (
-          <Image
-            src={coverUrl}
-            alt={story.title}
-            fill
-            referrerPolicy="no-referrer"
-            onError={() => setImageError(true)}
-            className="object-cover group-hover:scale-105 transition-transform duration-500"
-            sizes="120px"
-          />
-        ) : (
-          <div className="absolute inset-0 flex flex-col items-center justify-center p-2 text-center bg-muted">
-            <BookOpen className="h-6 w-6 text-muted-foreground/40 mb-1" />
-            <span className="text-[11px] font-medium text-muted-foreground line-clamp-2">{story.title}</span>
-          </div>
+        style={{
+          aspectRatio: aspectRatioCss,
+          borderRadius: `${cfg.cardRadius}px`,
+        }}
+        className={cn(
+          'relative w-24 sm:w-28 overflow-hidden bg-muted shrink-0 group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary',
+          shadowClass,
+          cfg.cardBorder && 'border border-border/40'
         )}
+      >
+        <BookCoverImage
+          src={coverUrl}
+          alt={story.title}
+          showFallbackTitle
+          imgClassName="group-hover:scale-[1.03]"
+        />
       </button>
 
       <div className="flex-1 min-w-0 flex flex-col justify-between gap-3 py-0.5">

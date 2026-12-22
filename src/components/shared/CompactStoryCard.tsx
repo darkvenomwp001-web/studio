@@ -1,13 +1,13 @@
 'use client';
 
-import Image from 'next/image';
 import { useRef, useState } from 'react';
 import type { Story, HomepageDisplayConfig } from '@/types';
 import { useStoryPreview } from '@/context/StoryPreviewProvider';
+import { useHomepageDisplay } from '@/context/HomepageDisplayProvider';
 import { cn } from '@/lib/utils';
 import StorySpotlightOverlay, { type SpotlightStory } from '@/components/shared/StorySpotlightOverlay';
+import BookCoverImage from '@/components/shared/BookCoverImage';
 import {
-  DEFAULT_HOMEPAGE_DISPLAY_CONFIG,
   getAspectRatioCss,
   getCardShadowClass,
 } from '@/lib/homepage-display';
@@ -31,7 +31,8 @@ export default function CompactStoryCard({ story, onLongPress, displayConfig }: 
   const startPosRef = useRef<{ x: number; y: number } | null>(null);
   const didLongPressRef = useRef(false);
 
-  const cfg = displayConfig || DEFAULT_HOMEPAGE_DISPLAY_CONFIG;
+  const { config: globalConfig } = useHomepageDisplay();
+  const cfg = displayConfig || globalConfig;
   const shadowClass = getCardShadowClass(cfg.cardShadow);
   const aspectRatioCss = getAspectRatioCss(cfg.cardAspectRatio);
 
@@ -138,18 +139,14 @@ export default function CompactStoryCard({ story, onLongPress, displayConfig }: 
             cfg.cardBorder && 'border border-border/40'
           )}
         >
-          <Image
-            src={story.coverImageUrl || `https://picsum.photos/seed/${story.id}/512/800`}
+          <BookCoverImage
+            src={story.coverImageUrl}
             alt={story.title}
-            fill
-            referrerPolicy="no-referrer"
-            draggable={false}
-            className="object-cover group-hover:scale-110 transition-transform duration-700 ease-in-out pointer-events-none"
-            sizes="(max-width: 768px) 160px, 220px"
-            data-ai-hint={story.dataAiHint || 'book cover'}
+            showFallbackTitle
+            imgClassName="group-hover:scale-[1.03]"
           />
         </div>
-        <p className="mt-2 text-[11px] md:text-sm font-bold text-foreground truncate group-hover:text-primary transition-colors px-0.5 leading-tight">
+        <p className="mt-1.5 text-[11px] md:text-xs font-semibold text-foreground line-clamp-1 group-hover:text-primary transition-colors px-0.5 leading-snug">
           {story.title}
         </p>
       </div>

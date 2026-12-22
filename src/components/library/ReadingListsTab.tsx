@@ -4,6 +4,8 @@ import { useState, useMemo } from 'react';
 import type { CustomReadingList, ReadingListItem } from '@/types';
 import type { OfflineStory, ReadingProgress } from '@/lib/offline-db';
 import LibraryStoryTile from './LibraryStoryTile';
+import BookCoverImage from '@/components/shared/BookCoverImage';
+import { useHomepageDisplay } from '@/context/HomepageDisplayProvider';
 import { cn } from '@/lib/utils';
 import { useToast } from '@/hooks/use-toast';
 import {
@@ -75,39 +77,38 @@ interface ReadingListsTabProps {
 }
 
 function ListCollage({ stories }: { stories: (ReadingListItem | OfflineStory)[] }) {
+  const { config: cfg } = useHomepageDisplay();
   const s0 = stories[0];
   const s1 = stories[1];
   const s2 = stories[2];
 
-  const renderSlot = (story: ReadingListItem | OfflineStory | undefined, large?: boolean) => {
-    if (story?.coverImageUrl) {
-      return (
-        <img
-          src={story.coverImageUrl}
-          alt={story.title}
-          referrerPolicy="no-referrer"
-          loading="lazy"
-          className="w-full h-full object-cover"
-        />
-      );
-    }
-    return (
-      <div className="w-full h-full flex items-center justify-center bg-muted text-muted-foreground/50">
-        <BookOpen className={large ? 'h-6 w-6' : 'h-4 w-4'} />
-      </div>
-    );
-  };
+  const renderSlot = (story: ReadingListItem | OfflineStory | undefined, large?: boolean) => (
+    <BookCoverImage
+      src={story?.coverImageUrl}
+      alt={story?.title || 'Story'}
+      iconClassName={large ? 'h-6 w-6' : 'h-4 w-4'}
+    />
+  );
 
   return (
     <div className="flex gap-1 w-[112px] h-[112px] shrink-0">
-      <div className="w-[70px] h-full rounded-lg overflow-hidden bg-muted ring-1 ring-border/30">
+      <div
+        style={{ borderRadius: `${Math.min(cfg.cardRadius, 16)}px` }}
+        className={cn('w-[70px] h-full overflow-hidden bg-muted', cfg.cardBorder && 'border border-border/40')}
+      >
         {renderSlot(s0, true)}
       </div>
       <div className="flex-1 flex flex-col gap-1 h-full">
-        <div className="flex-1 rounded-md overflow-hidden bg-muted ring-1 ring-border/30">
+        <div
+          style={{ borderRadius: `${Math.min(cfg.cardRadius, 12)}px` }}
+          className={cn('flex-1 overflow-hidden bg-muted', cfg.cardBorder && 'border border-border/40')}
+        >
           {renderSlot(s1)}
         </div>
-        <div className="flex-1 rounded-md overflow-hidden bg-muted ring-1 ring-border/30">
+        <div
+          style={{ borderRadius: `${Math.min(cfg.cardRadius, 12)}px` }}
+          className={cn('flex-1 overflow-hidden bg-muted', cfg.cardBorder && 'border border-border/40')}
+        >
           {renderSlot(s2)}
         </div>
       </div>
@@ -366,7 +367,7 @@ export default function ReadingListsTab({
         </div>
 
         {listStories.length > 0 ? (
-          <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 lg:grid-cols-6 gap-x-3 gap-y-6 sm:gap-x-4 sm:gap-y-7">
+          <div className="book-card-grid">
             {listStories.map((story) => (
               <LibraryStoryTile
                 key={story.id}
@@ -714,18 +715,7 @@ export default function ReadingListsTab({
                   )}
                 >
                   <div className="w-10 h-14 rounded-md overflow-hidden bg-muted shrink-0">
-                    {story.coverImageUrl ? (
-                      <img
-                        src={story.coverImageUrl}
-                        alt={story.title}
-                        referrerPolicy="no-referrer"
-                        className="w-full h-full object-cover"
-                      />
-                    ) : (
-                      <div className="w-full h-full flex items-center justify-center text-muted-foreground">
-                        <BookOpen className="h-4 w-4" />
-                      </div>
-                    )}
+                    <BookCoverImage src={story.coverImageUrl} alt={story.title} iconClassName="h-4 w-4" />
                   </div>
                   <div className="min-w-0 flex-1">
                     <p className="text-sm font-medium text-foreground line-clamp-1">{story.title}</p>

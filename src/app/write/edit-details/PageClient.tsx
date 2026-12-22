@@ -4,6 +4,7 @@ import { useState, useEffect, Suspense, useCallback, useRef, ChangeEvent } from 
 import { useSearchParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import NextImage from 'next/image';
+import BookCoverImage from '@/components/shared/BookCoverImage';
 import { uploadToCloudinary } from '@/lib/cloudinary';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -905,8 +906,13 @@ function StoryDetailsInner() {
                               >
                                   {story.coverImageUrl ? (
                                       <>
-                                        <NextImage src={story.coverImageUrl} alt="Cover" fill className="object-cover transition-transform duration-300 group-hover:scale-105" />
-                                        <div className="absolute inset-0 bg-black/45 flex flex-col items-center justify-center gap-1.5 opacity-0 group-hover:opacity-100 transition-opacity">
+                                        <BookCoverImage
+                                          src={story.coverImageUrl}
+                                          alt={story.title || 'Cover'}
+                                          priority
+                                          imgClassName="group-hover:scale-[1.03]"
+                                        />
+                                        <div className="absolute inset-0 z-20 bg-black/45 flex flex-col items-center justify-center gap-1.5 opacity-0 group-hover:opacity-100 transition-opacity">
                                             <UploadCloud className="text-white h-8 w-8" />
                                             <span className="text-[11px] font-semibold text-white">Replace Cover</span>
                                         </div>

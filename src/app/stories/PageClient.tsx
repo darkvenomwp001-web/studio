@@ -147,9 +147,9 @@ export default function StoriesPage() {
 
         {/* Denser Grid for Better UX */}
         {filteredStories.length > 0 ? (
-          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 2xl:grid-cols-7 gap-x-4 gap-y-10 animate-in fade-in zoom-in-95 duration-500">
+          <div className="book-card-grid animate-in fade-in zoom-in-95 duration-500">
             {filteredStories.map(story => (
-              <StoryCard key={story.id} story={story} />
+              <StoryCard key={story.id} story={story} fullWidth />
             ))}
           </div>
         ) : (

@@ -601,7 +601,7 @@ export interface ShelfNote {
 export interface HomepageDisplayConfig {
   cardWidthMobile: number;
   cardWidthDesktop: number;
-  cardAspectRatio: '2/3' | '3/4' | '4/5' | '1/1';
+  cardAspectRatio: '5/8' | '2/3' | '3/4' | '4/5' | '1/1';
   cardRadius: number;
   cardGap: number;
   cardShadow: 'none' | 'soft' | 'elevated' | 'glow';

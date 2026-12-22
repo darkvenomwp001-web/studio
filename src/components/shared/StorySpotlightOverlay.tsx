@@ -13,6 +13,8 @@ import { cn } from '@/lib/utils';
 import { db } from '@/lib/firebase';
 import { doc, getDoc } from 'firebase/firestore';
 import { getOfflineStory, getReadingProgress, resolveTargetChapterId } from '@/lib/offline-db';
+import { useHomepageDisplay } from '@/context/HomepageDisplayProvider';
+import BookCoverImage from '@/components/shared/BookCoverImage';
 
 export type SpotlightStory = Pick<
   Story,
@@ -39,6 +41,7 @@ export default function StorySpotlightOverlay({
   const router = useRouter();
   const { user, addToLibrary } = useAuth();
   const { toast } = useToast();
+  const { config: cfg, aspectRatioCss } = useHomepageDisplay();
   const isOnline = useOnlineStatus();
 
   const [mounted, setMounted] = useState(false);
@@ -361,38 +364,36 @@ export default function StorySpotlightOverlay({
                   )}
                 >
                   <div
+                    style={{
+                      aspectRatio: aspectRatioCss,
+                      borderRadius: `${cfg.cardRadius}px`,
+                    }}
                     className={cn(
-                      'relative aspect-[2/3] w-full rounded-[1.35rem] overflow-hidden bg-zinc-900 transition-all duration-300',
+                      'relative w-full overflow-hidden bg-zinc-900 transition-all duration-300',
                       isFocused
                         ? 'ring-1 ring-white/40 shadow-[0_30px_80px_rgba(0,0,0,0.85),0_0_55px_rgba(255,255,255,0.2)]'
                         : 'ring-1 ring-white/10 shadow-xl'
                     )}
                   >
-                    <Image
-                      src={story.coverImageUrl || `https://picsum.photos/seed/${story.id}/512/800`}
+                    <BookCoverImage
+                      src={story.coverImageUrl}
                       alt={story.title}
-                      fill
-                      referrerPolicy="no-referrer"
-                      draggable={false}
-                      className="object-cover pointer-events-none"
-                      sizes="280px"
+                      priority={isFocused}
+                      showFallbackTitle
                     />
-                    <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/15 to-white/[0.06] pointer-events-none" />
-
-                    {/* Focused Card Specular Top Rim & Title Overlay */}
-                    <div className="absolute bottom-0 left-0 right-0 p-4 text-left space-y-1 pointer-events-none">
-                      <h3 className="text-base sm:text-lg font-headline font-bold text-white leading-snug line-clamp-2 drop-shadow">
-                        {story.title}
-                      </h3>
-                      <div className="flex items-center gap-1.5 text-xs text-white/80 truncate">
-                        {story.author?.username && <span>@{story.author.username}</span>}
-                        {story.author?.username && (story.genre || story.status) && (
-                          <span aria-hidden="true">·</span>
-                        )}
-                        {(story.genre || story.status) && (
-                          <span className="truncate">{story.genre || story.status}</span>
-                        )}
-                      </div>
+                  </div>
+                  <div className="mt-2.5 text-center space-y-0.5 pointer-events-none px-1">
+                    <h3 className="text-sm sm:text-base font-headline font-bold text-white leading-snug line-clamp-1 drop-shadow">
+                      {story.title}
+                    </h3>
+                    <div className="flex items-center justify-center gap-1.5 text-xs text-white/75 truncate">
+                      {story.author?.username && <span>@{story.author.username}</span>}
+                      {story.author?.username && (story.genre || story.status) && (
+                        <span aria-hidden="true">·</span>
+                      )}
+                      {(story.genre || story.status) && (
+                        <span className="truncate">{story.genre || story.status}</span>
+                      )}
                     </div>
                   </div>
                 </div>

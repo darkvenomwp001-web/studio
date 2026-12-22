@@ -8,6 +8,8 @@ import type { OfflineStory } from '@/lib/offline-db';
 import { cn } from '@/lib/utils';
 import { useToast } from '@/hooks/use-toast';
 import { useDynamicIsland } from '@/context/DynamicIslandContext';
+import { useHomepageDisplay } from '@/context/HomepageDisplayProvider';
+import BookCoverImage from '@/components/shared/BookCoverImage';
 import {
   Star,
   Plus,
@@ -104,6 +106,7 @@ export default function ShelfNotesTab({
 }: ShelfNotesTabProps) {
   const { toast } = useToast();
   const { showIsland } = useDynamicIsland();
+  const { config: cfg, aspectRatioCss } = useHomepageDisplay();
 
   const [isEditorOpen, setIsEditorOpen] = useState(false);
   const [selectedStory, setSelectedStory] = useState<ReadingListItem | OfflineStory | null>(null);
@@ -330,20 +333,17 @@ export default function ShelfNotesTab({
                 className="flex flex-col justify-between gap-4 p-4 rounded-2xl bg-card/70 border border-border/50"
               >
                 <div className="flex gap-3.5 items-start">
-                  <div className="w-16 aspect-[2/3] rounded-lg overflow-hidden bg-muted shrink-0 ring-1 ring-border/30">
-                    {cover ? (
-                      <img
-                        src={cover}
-                        alt={item.storyTitle}
-                        referrerPolicy="no-referrer"
-                        loading="lazy"
-                        className="w-full h-full object-cover"
-                      />
-                    ) : (
-                      <div className="w-full h-full flex items-center justify-center text-muted-foreground">
-                        <BookOpen className="h-5 w-5" />
-                      </div>
+                  <div
+                    style={{
+                      aspectRatio: aspectRatioCss,
+                      borderRadius: `${cfg.cardRadius}px`,
+                    }}
+                    className={cn(
+                      'w-16 rounded-lg overflow-hidden bg-muted shrink-0',
+                      cfg.cardBorder && 'border border-border/40'
                     )}
+                  >
+                    <BookCoverImage src={cover} alt={item.storyTitle} iconClassName="h-5 w-5" />
                   </div>
 
                   <div className="min-w-0 flex-1 space-y-1.5">
@@ -497,19 +497,14 @@ export default function ShelfNotesTab({
                       }}
                       className="w-full flex items-center gap-3 p-2 rounded-xl text-left hover:bg-muted/60 transition-colors"
                     >
-                      <div className="w-10 h-14 rounded-md overflow-hidden bg-muted shrink-0">
-                        {story.coverImageUrl ? (
-                          <img
-                            src={story.coverImageUrl}
-                            alt={story.title}
-                            referrerPolicy="no-referrer"
-                            className="w-full h-full object-cover"
-                          />
-                        ) : (
-                          <div className="w-full h-full flex items-center justify-center text-muted-foreground">
-                            <BookOpen className="h-4 w-4" />
-                          </div>
-                        )}
+                      <div
+                        style={{
+                          aspectRatio: aspectRatioCss,
+                          borderRadius: `${Math.min(cfg.cardRadius, 10)}px`,
+                        }}
+                        className="w-10 overflow-hidden bg-muted shrink-0"
+                      >
+                        <BookCoverImage src={story.coverImageUrl} alt={story.title} iconClassName="h-4 w-4" />
                       </div>
                       <div className="min-w-0 flex-1">
                         <p className="text-sm font-medium text-foreground line-clamp-1">{story.title}</p>
@@ -526,19 +521,14 @@ export default function ShelfNotesTab({
           ) : (
             <div className="space-y-4 overflow-y-auto pr-1 py-1">
               <div className="flex items-center gap-3 p-2.5 rounded-xl bg-muted/40">
-                <div className="w-11 aspect-[2/3] rounded-md overflow-hidden bg-muted shrink-0">
-                  {selectedStory.coverImageUrl ? (
-                    <img
-                      src={selectedStory.coverImageUrl}
-                      alt={selectedStory.title}
-                      referrerPolicy="no-referrer"
-                      className="w-full h-full object-cover"
-                    />
-                  ) : (
-                    <div className="w-full h-full flex items-center justify-center text-muted-foreground">
-                      <BookOpen className="h-4 w-4" />
-                    </div>
-                  )}
+                <div
+                  style={{
+                    aspectRatio: aspectRatioCss,
+                    borderRadius: `${Math.min(cfg.cardRadius, 12)}px`,
+                  }}
+                  className="w-11 overflow-hidden bg-muted shrink-0"
+                >
+                  <BookCoverImage src={selectedStory.coverImageUrl} alt={selectedStory.title} iconClassName="h-4 w-4" />
                 </div>
                 <div className="min-w-0 flex-1">
                   <p className="text-sm font-semibold text-foreground line-clamp-1">{selectedStory.title}</p>

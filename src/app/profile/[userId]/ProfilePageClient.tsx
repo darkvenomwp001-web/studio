@@ -42,9 +42,10 @@ import {
 } from 'lucide-react';
 import NextImage from 'next/image';
 import Link from 'next/link';
-import type { Story, User as AppUser, Announcement, ThreadPost, UserSummary, HomepageDisplayConfig } from '@/types';
+import type { Story, User as AppUser, Announcement, ThreadPost, UserSummary } from '@/types';
 import StoryCard from '@/components/shared/StoryCard';
-import { DEFAULT_HOMEPAGE_DISPLAY_CONFIG, normalizeHomepageDisplayConfig } from '@/lib/homepage-display';
+import BookCoverImage from '@/components/shared/BookCoverImage';
+import { useHomepageDisplay } from '@/context/HomepageDisplayProvider';
 import { cn } from '@/lib/utils';
 import { useToast } from '@/hooks/use-toast';
 import { auth, db } from '@/lib/firebase';
@@ -824,34 +825,44 @@ function UpdatesTab({ profileUser, isOwnProfile }: { profileUser: AppUser, isOwn
 }
 
 function ProfileStoryCard({ story, isPrivate = false }: { story: Pick<Story, 'id' | 'title' | 'coverImageUrl' | 'dataAiHint' | 'genre' | 'status' | 'visibility'>, isPrivate?: boolean }) {
+  const { config: cfg, aspectRatioCss, shadowClass } = useHomepageDisplay();
   const editLink = `/write/edit-details?storyId=${story.id}`;
   const viewLink = `/stories/${story.id}`;
 
   return (
-    <div className="w-full group">
-       <Link href={isPrivate ? editLink : viewLink} passHref>
-        <div className={cn(
-            "aspect-[2/3] relative rounded-md overflow-hidden shadow-sm transition-all bg-muted cursor-pointer mb-2",
-            isPrivate && "opacity-70" 
-        )}>
-          <NextImage
-            src={story.coverImageUrl || `https://picsum.photos/seed/${story.id}/512/800`}
+    <div className="w-full min-w-0 group">
+      <Link href={isPrivate ? editLink : viewLink} passHref>
+        <div
+          style={{
+            aspectRatio: aspectRatioCss,
+            borderRadius: `${cfg.cardRadius}px`,
+          }}
+          className={cn(
+            'relative w-full overflow-hidden transition-all bg-muted cursor-pointer mb-2',
+            shadowClass,
+            cfg.cardBorder && 'border border-border/40',
+            isPrivate && 'opacity-85'
+          )}
+        >
+          <BookCoverImage
+            src={story.coverImageUrl}
             alt={story.title}
-            fill
-            className="object-cover transition-transform duration-700 ease-in-out group-hover:scale-105"
-            sizes="(max-width: 768px) 50vw, 200px"
+            showFallbackTitle
+            imgClassName="group-hover:scale-[1.03]"
           />
-           {isPrivate && ( 
-            <Badge variant="outline" className="absolute top-2 right-2 text-[10px] bg-background/80 capitalize">{story.status === 'Draft' ? 'Draft' : story.visibility}</Badge>
+          {isPrivate && (
+            <Badge variant="outline" className="absolute top-1.5 right-1.5 z-20 text-[9px] bg-background/85 backdrop-blur-sm capitalize">
+              {story.status === 'Draft' ? 'Draft' : story.visibility}
+            </Badge>
           )}
         </div>
       </Link>
       <Link href={isPrivate ? editLink : viewLink} className="block">
-          <div className="text-sm font-semibold truncate group-hover:text-primary transition-colors">
-            {story.title}
-          </div>
+        <div className="text-xs sm:text-sm font-semibold truncate group-hover:text-primary transition-colors">
+          {story.title}
+        </div>
       </Link>
-      <p className="text-[10px] text-muted-foreground truncate">{story.genre}</p>
+      {cfg.showCardMeta && <p className="text-[10px] text-muted-foreground truncate">{story.genre}</p>}
     </div>
   );
 }
@@ -887,7 +898,7 @@ export default function ProfilePageClient({ userId }: { userId: string }) {
 
   const [publishedWorks, setPublishedWorks] = useState<Story[]>([]);
   const [privateWorks, setPrivateWorks] = useState<Story[]>([]);
-  const [displayConfig, setDisplayConfig] = useState<HomepageDisplayConfig>(DEFAULT_HOMEPAGE_DISPLAY_CONFIG); 
+  const { config: displayConfig } = useHomepageDisplay();
 
   const [isEditingBio, setIsEditingBio] = useState(false);
   const [bioInput, setBioInput] = useState('');
@@ -968,19 +979,8 @@ export default function ProfilePageClient({ userId }: { userId: string }) {
       () => {}
     );
 
-    const unsubDisplay = onSnapshot(
-      doc(db, 'platformConfig', 'homepageDisplay'),
-      (snap) => {
-        if (snap.exists()) {
-          setDisplayConfig(normalizeHomepageDisplayConfig(snap.data() as Partial<HomepageDisplayConfig>));
-        }
-      },
-      () => {}
-    );
-
     return () => {
       unsubStories();
-      unsubDisplay();
     };
   }, [profileUser?.id, isOwnProfile, authLoading]);
 
@@ -1159,32 +1159,22 @@ export default function ProfilePageClient({ userId }: { userId: string }) {
                 )}
                 {publishedWorks.length > 0 && (
                   <div>
-                    <div className="flex items-center justify-between gap-2 mb-6">
-                      {isOwnProfile ? (
-                        <Link
-                          href="/write?tab=published"
-                          className="group inline-flex items-center gap-2 text-xl font-headline font-bold tracking-tight hover:text-primary transition-colors"
-                        >
-                          <BookOpen className="h-5 w-5 text-primary" />
-                          <span>Published Stories</span>
-                          <ChevronRight className="h-5 w-5 text-muted-foreground group-hover:text-primary group-hover:translate-x-0.5 transition-all" />
-                        </Link>
-                      ) : (
-                        <h2 className="text-xl font-headline font-bold flex items-center gap-2 tracking-tight">
-                          <BookOpen className="h-5 w-5 text-primary" />
-                          Published Stories
-                        </h2>
-                      )}
-                      {isOwnProfile && (
-                        <Link
-                          href="/write?tab=published"
-                          className="text-xs font-bold text-primary hover:underline whitespace-nowrap"
-                        >
-                          Manage in Writer Studio
-                        </Link>
-                      )}
-                    </div>
-                    <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-x-4 gap-y-10">
+                    {isOwnProfile ? (
+                      <Link
+                        href="/write?tab=published"
+                        className="group inline-flex items-center gap-2 text-xl font-headline font-bold mb-5 tracking-tight hover:text-primary transition-colors"
+                      >
+                        <BookOpen className="h-5 w-5 text-primary" />
+                        <span>Published Stories</span>
+                        <ChevronRight className="h-5 w-5 text-muted-foreground group-hover:text-primary group-hover:translate-x-0.5 transition-all" />
+                      </Link>
+                    ) : (
+                      <h2 className="text-xl font-headline font-bold mb-5 flex items-center gap-2 tracking-tight">
+                        <BookOpen className="h-5 w-5 text-primary" />
+                        Published Stories
+                      </h2>
+                    )}
+                    <div className="book-card-grid">
                         {publishedWorks.map(story => (
                           <StoryCard
                             key={story.id}
@@ -1199,23 +1189,15 @@ export default function ProfilePageClient({ userId }: { userId: string }) {
                 
                 {isOwnProfile && privateWorks.length > 0 && (
                   <div>
-                    <div className="flex items-center justify-between gap-2 mb-6">
-                      <Link
-                        href="/write?tab=drafts"
-                        className="group inline-flex items-center gap-2 text-xl font-headline font-bold tracking-tight hover:text-primary transition-colors"
-                      >
-                        <Lock className="h-5 w-5 text-muted-foreground group-hover:text-primary transition-colors" />
-                        <span>Private Drafts</span>
-                        <ChevronRight className="h-5 w-5 text-muted-foreground group-hover:text-primary group-hover:translate-x-0.5 transition-all" />
-                      </Link>
-                      <Link
-                        href="/write?tab=drafts"
-                        className="text-xs font-bold text-muted-foreground hover:text-primary hover:underline whitespace-nowrap"
-                      >
-                        Open Drafts
-                      </Link>
-                    </div>
-                    <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-x-4 gap-y-10">
+                    <Link
+                      href="/write?tab=drafts"
+                      className="group inline-flex items-center gap-2 text-xl font-headline font-bold mb-5 tracking-tight hover:text-primary transition-colors"
+                    >
+                      <Lock className="h-5 w-5 text-muted-foreground group-hover:text-primary transition-colors" />
+                      <span>Private Drafts</span>
+                      <ChevronRight className="h-5 w-5 text-muted-foreground group-hover:text-primary group-hover:translate-x-0.5 transition-all" />
+                    </Link>
+                    <div className="book-card-grid">
                         {privateWorks.map(story => ( <ProfileStoryCard key={story.id} story={story} isPrivate /> ))}
                     </div>
                   </div>

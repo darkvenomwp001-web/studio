@@ -8,6 +8,7 @@ import PasswordSetupDialog from '@/components/auth/PasswordSetupDialog';
 import { ScrollToTop } from '@/components/layout/ScrollToTop';
 import { ThemeProvider } from '@/components/theme-provider';
 import { StoryPreviewProvider } from '@/context/StoryPreviewProvider';
+import { HomepageDisplayProvider } from '@/context/HomepageDisplayProvider';
 import { DynamicIslandProvider } from '@/context/DynamicIslandContext';
 import StoryPreviewDrawer from '@/components/story/StoryPreviewDrawer';
 import FirebaseErrorListener from '@/components/FirebaseErrorListener';
@@ -39,26 +40,28 @@ export default function ClientRootProviders({
           <AppearanceManager />
           <NativePermissionGuard />
           <OfflineOverlay />
-          <SplashWrapper>
-            <StoryPreviewProvider>
-              <FirebaseErrorListener />
-              <ScrollToTop />
-              <div className="relative flex min-h-screen w-full min-w-0 flex-col overflow-x-clip">
-                <Suspense
-                  fallback={
-                    <div className="flex justify-center items-center h-screen bg-background">
-                      <Loader2 className="animate-spin text-primary" />
-                    </div>
-                  }
-                >
-                  {children}
-                </Suspense>
-              </div>
-              <Toaster />
-              <PasswordSetupDialog />
-              <StoryPreviewDrawer />
-            </StoryPreviewProvider>
-          </SplashWrapper>
+          <HomepageDisplayProvider>
+            <SplashWrapper>
+              <StoryPreviewProvider>
+                <FirebaseErrorListener />
+                <ScrollToTop />
+                <div className="relative flex min-h-screen w-full min-w-0 flex-col overflow-x-clip">
+                  <Suspense
+                    fallback={
+                      <div className="flex justify-center items-center h-screen bg-background">
+                        <Loader2 className="animate-spin text-primary" />
+                      </div>
+                    }
+                  >
+                    {children}
+                  </Suspense>
+                </div>
+                <Toaster />
+                <PasswordSetupDialog />
+                <StoryPreviewDrawer />
+              </StoryPreviewProvider>
+            </SplashWrapper>
+          </HomepageDisplayProvider>
         </AuthProvider>
       </DynamicIslandProvider>
     </ThemeProvider>

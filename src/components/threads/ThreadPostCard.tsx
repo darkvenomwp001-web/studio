@@ -4,6 +4,8 @@ import { useState, useEffect } from 'react';
 import type { ThreadPost } from '@/types';
 import { useAuth } from '@/hooks/useAuth';
 import { useDynamicIsland } from '@/context/DynamicIslandContext';
+import { useHomepageDisplay } from '@/context/HomepageDisplayProvider';
+import BookCoverImage from '@/components/shared/BookCoverImage';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
 import {
@@ -79,6 +81,7 @@ export default function ThreadPostCard({
 }: ThreadPostCardProps) {
   const { user, addNotification } = useAuth();
   const { showIsland } = useDynamicIsland();
+  const { config: displayConfig, aspectRatioCss } = useHomepageDisplay();
   const { toast } = useToast();
 
   const [isPreviewOpen, setIsPreviewOpen] = useState(false);
@@ -459,14 +462,21 @@ export default function ThreadPostCard({
             {storyIdForCard && (
               <Link href={`/stories/${storyIdForCard}`} className="block">
                 <div className="border border-border/50 rounded-2xl p-3 flex gap-3 hover:bg-muted/50 transition-colors bg-muted/25 group/story">
-                  <div className="relative w-12 h-[72px] rounded-lg overflow-hidden shrink-0">
-                    <NextImage
-                      src={
-                        storyCoverForCard || `https://picsum.photos/seed/${post.id}/200/300`
-                      }
-                      alt={storyTitleForCard || ''}
-                      fill
-                      className="object-cover group-hover/story:scale-105 transition-transform"
+                  <div
+                    style={{
+                      aspectRatio: aspectRatioCss,
+                      borderRadius: `${Math.min(displayConfig.cardRadius, 12)}px`,
+                    }}
+                    className={cn(
+                      'relative w-12 overflow-hidden shrink-0 bg-muted',
+                      displayConfig.cardBorder && 'border border-border/40'
+                    )}
+                  >
+                    <BookCoverImage
+                      src={storyCoverForCard}
+                      alt={storyTitleForCard || 'Story'}
+                      iconClassName="h-4 w-4"
+                      imgClassName="group-hover/story:scale-[1.03]"
                     />
                   </div>
                   <div className="flex-1 min-w-0 flex flex-col justify-center">

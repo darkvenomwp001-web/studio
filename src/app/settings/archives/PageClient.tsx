@@ -40,6 +40,8 @@ import NextImage from 'next/image';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { useToast } from '@/hooks/use-toast';
 import { formatDistanceToNow } from 'date-fns';
+import { useHomepageDisplay } from '@/context/HomepageDisplayProvider';
+import BookCoverImage from '@/components/shared/BookCoverImage';
 
 type ViewMode = 'grid' | 'list';
 
@@ -47,6 +49,7 @@ export default function ArchivesPage() {
     const { user, loading } = useAuth();
     const router = useRouter();
     const { toast } = useToast();
+    const { config: cfg, aspectRatioCss, shadowClass } = useHomepageDisplay();
     const [viewMode, setViewMode] = useState<ViewMode>('grid');
     const [isLoading, setIsLoading] = useState(true);
 
@@ -210,17 +213,29 @@ export default function ArchivesPage() {
                             viewMode === 'grid' ? "grid grid-cols-2 sm:grid-cols-3 gap-4" : "space-y-3"
                         )}>
                             {privateStories.map(story => (
-                                <Card key={story.id} className="rounded-3xl border-border/40 overflow-hidden bg-card/40 group">
-                                    <div className="relative aspect-[3/4] w-full bg-muted">
-                                        <NextImage src={story.coverImageUrl || `https://picsum.photos/seed/${story.id}/200/300`} alt="" fill className="object-cover opacity-60 grayscale" />
-                                        <div className="absolute inset-0 bg-black/40 flex flex-col justify-end p-4">
-                                            <h4 className="text-white font-bold text-sm truncate">{story.title}</h4>
-                                            <p className="text-white/60 text-[9px] uppercase font-black">{story.visibility}</p>
-                                        </div>
-                                        <div className="absolute top-2 right-2">
+                                <Card
+                                  key={story.id}
+                                  style={{ borderRadius: `${cfg.cardRadius}px` }}
+                                  className={cn(
+                                    'overflow-hidden bg-card/40 group',
+                                    shadowClass,
+                                    cfg.cardBorder ? 'border border-border/40' : 'border-0'
+                                  )}
+                                >
+                                    <div
+                                      style={{ aspectRatio: aspectRatioCss }}
+                                      className="relative w-full bg-muted overflow-hidden"
+                                    >
+                                        <BookCoverImage
+                                          src={story.coverImageUrl}
+                                          alt={story.title || 'Story'}
+                                          showFallbackTitle
+                                          imgClassName="opacity-80"
+                                        />
+                                        <div className="absolute top-2 right-2 z-20">
                                              <DropdownMenu>
                                                 <DropdownMenuTrigger asChild>
-                                                    <Button variant="ghost" size="icon" className="h-8 w-8 rounded-full text-white bg-black/20 backdrop-blur-md"><MoreHorizontal className="h-4 w-4"/></Button>
+                                                    <Button variant="ghost" size="icon" className="h-8 w-8 rounded-full text-white bg-black/45 backdrop-blur-md hover:bg-black/65"><MoreHorizontal className="h-4 w-4"/></Button>
                                                 </DropdownMenuTrigger>
                                                 <DropdownMenuContent align="end" className="rounded-xl">
                                                     <DropdownMenuItem onClick={() => router.push(`/write/edit-details?storyId=${story.id}`)} className="gap-2"><Book className="h-4 w-4"/> Edit</DropdownMenuItem>
@@ -228,6 +243,10 @@ export default function ArchivesPage() {
                                                 </DropdownMenuContent>
                                             </DropdownMenu>
                                         </div>
+                                    </div>
+                                    <div className="p-2.5 space-y-0.5">
+                                        <h4 className="text-foreground font-bold text-xs sm:text-sm truncate">{story.title}</h4>
+                                        <p className="text-muted-foreground text-[9px] uppercase font-bold">{story.visibility}</p>
                                     </div>
                                 </Card>
                             ))}

@@ -3,6 +3,7 @@
 import { useState, useRef, useEffect, useMemo, useCallback, ChangeEvent } from 'react';
 import { useAuth } from '@/hooks/useAuth';
 import { useDynamicIsland } from '@/context/DynamicIslandContext';
+import BookCoverImage from '@/components/shared/BookCoverImage';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Textarea } from '@/components/ui/textarea';
 import { Button } from '@/components/ui/button';
@@ -597,16 +598,13 @@ export default function CreatePostForm() {
 
               {attachedStory && (
                 <div className="p-2.5 border border-border/50 bg-muted/30 rounded-2xl flex items-center gap-3">
-                  <Image
-                    src={
-                      attachedStory.coverImageUrl ||
-                      `https://picsum.photos/seed/${attachedStory.id}/160/240`
-                    }
-                    alt={attachedStory.title}
-                    width={40}
-                    height={60}
-                    className="rounded-lg object-cover shrink-0"
-                  />
+                  <div className="w-10 h-14 rounded-lg overflow-hidden shrink-0 bg-muted">
+                    <BookCoverImage
+                      src={attachedStory.coverImageUrl}
+                      alt={attachedStory.title}
+                      iconClassName="h-4 w-4"
+                    />
+                  </div>
                   <div className="flex-1 min-w-0">
                     <p className="font-semibold text-sm truncate">{attachedStory.title}</p>
                     <p className="text-xs text-muted-foreground truncate">
@@ -791,15 +789,13 @@ export default function CreatePostForm() {
                       onClick={() => setAttachedStory(story)}
                     >
                       <div className="flex items-center gap-3 min-w-0">
-                        <Image
-                          src={
-                            story.coverImageUrl || `https://picsum.photos/seed/${story.id}/80/120`
-                          }
-                          alt={story.title}
-                          width={34}
-                          height={50}
-                          className="rounded-md object-cover shrink-0"
-                        />
+                        <div className="w-9 h-[52px] rounded-md overflow-hidden shrink-0 bg-muted">
+                          <BookCoverImage
+                            src={story.coverImageUrl}
+                            alt={story.title}
+                            iconClassName="h-3.5 w-3.5"
+                          />
+                        </div>
                         <span className="font-medium text-sm truncate">{story.title}</span>
                       </div>
                       <Button size="sm" variant="outline" className="rounded-xl shrink-0">

@@ -4,6 +4,8 @@ import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import type { ReadingListItem } from '@/types';
 import { useStoryPreview } from '@/context/StoryPreviewProvider';
+import { useHomepageDisplay } from '@/context/HomepageDisplayProvider';
+import BookCoverImage from '@/components/shared/BookCoverImage';
 import { cn } from '@/lib/utils';
 import {
   Check,
@@ -69,11 +71,11 @@ export default function LibraryStoryTile({
   onOpenShelfNote,
 }: LibraryStoryTileProps) {
   const { onOpen } = useStoryPreview();
+  const { config: cfg, aspectRatioCss, shadowClass } = useHomepageDisplay();
   const { removeFromLibrary } = useAuth();
   const router = useRouter();
   const { toast } = useToast();
   const [isTogglingOffline, setIsTogglingOffline] = useState(false);
-  const [imageError, setImageError] = useState(false);
 
   const publishedChapters = (story.chapters || []).filter(
     (ch) => ch.status === 'Published' || ch.accessType === 'premium'
@@ -243,21 +245,18 @@ export default function LibraryStoryTile({
         }}
         className="group flex items-center gap-3.5 p-2.5 rounded-xl bg-card/60 hover:bg-card border border-border/40 transition-colors cursor-pointer"
       >
-        <div className="relative w-14 aspect-[2/3] shrink-0 rounded-lg overflow-hidden bg-muted shadow-sm">
-          {coverUrl && !imageError ? (
-            <img
-              src={coverUrl}
-              alt={story.title}
-              referrerPolicy="no-referrer"
-              loading="lazy"
-              onError={() => setImageError(true)}
-              className="w-full h-full object-cover"
-            />
-          ) : (
-            <div className="w-full h-full flex items-center justify-center bg-muted text-muted-foreground">
-              <BookOpen className="h-5 w-5" />
-            </div>
+        <div
+          style={{
+            aspectRatio: aspectRatioCss,
+            borderRadius: `${cfg.cardRadius}px`,
+          }}
+          className={cn(
+            'relative w-14 shrink-0 overflow-hidden bg-muted',
+            shadowClass,
+            cfg.cardBorder && 'border border-border/40'
           )}
+        >
+          <BookCoverImage src={coverUrl} alt={story.title} iconClassName="h-5 w-5" />
         </div>
 
         <div className="min-w-0 flex-1 space-y-1.5">
@@ -343,26 +342,25 @@ export default function LibraryStoryTile({
             handleDirectRead();
           }
         }}
-        className="relative aspect-[2/3] w-full rounded-lg overflow-hidden bg-muted cursor-pointer shadow-sm ring-1 ring-border/30"
-      >
-        {coverUrl && !imageError ? (
-          <img
-            src={coverUrl}
-            alt={story.title}
-            referrerPolicy="no-referrer"
-            loading="lazy"
-            onError={() => setImageError(true)}
-            className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
-          />
-        ) : (
-          <div className="w-full h-full flex flex-col items-center justify-center gap-2 p-2 text-center bg-muted text-muted-foreground">
-            <BookOpen className="h-6 w-6 opacity-60" />
-            <span className="text-[11px] font-medium line-clamp-2 leading-tight">{story.title}</span>
-          </div>
+        style={{
+          aspectRatio: aspectRatioCss,
+          borderRadius: `${cfg.cardRadius}px`,
+        }}
+        className={cn(
+          'relative w-full overflow-hidden bg-muted cursor-pointer transition-all duration-300',
+          shadowClass,
+          cfg.cardBorder && 'border border-border/40'
         )}
+      >
+        <BookCoverImage
+          src={coverUrl}
+          alt={story.title}
+          showFallbackTitle
+          imgClassName="group-hover:scale-[1.03]"
+        />
 
         <div
-          className="absolute inset-x-1 top-1 flex items-start justify-between pointer-events-none"
+          className="absolute inset-x-1 top-1 z-20 flex items-start justify-between pointer-events-none"
           onClick={(e) => e.stopPropagation()}
         >
           {onToggleStar ? (
@@ -371,13 +369,13 @@ export default function LibraryStoryTile({
               onClick={() => onToggleStar(story.id)}
               aria-label={isStarred ? 'Remove star' : 'Star story'}
               className={cn(
-                'pointer-events-auto h-7 w-7 rounded-full flex items-center justify-center transition-all',
+                'pointer-events-auto h-6 w-6 rounded-full flex items-center justify-center transition-all',
                 isStarred
-                  ? 'bg-black/65 text-amber-400 backdrop-blur-sm opacity-100'
-                  : 'bg-black/45 text-white/90 backdrop-blur-sm opacity-0 group-hover:opacity-100 focus:opacity-100'
+                  ? 'bg-black/60 text-amber-400 backdrop-blur-sm opacity-100'
+                  : 'bg-black/40 text-white/90 backdrop-blur-sm opacity-0 group-hover:opacity-100 focus:opacity-100'
               )}
             >
-              <Star className={cn('h-3.5 w-3.5', isStarred && 'fill-amber-400')} />
+              <Star className={cn('h-3 w-3', isStarred && 'fill-amber-400')} />
             </button>
           ) : (
             <span />
@@ -388,9 +386,9 @@ export default function LibraryStoryTile({
               <button
                 type="button"
                 aria-label={`Options for ${story.title}`}
-                className="pointer-events-auto h-7 w-7 rounded-full bg-black/45 hover:bg-black/70 text-white backdrop-blur-sm flex items-center justify-center transition-opacity"
+                className="pointer-events-auto h-6 w-6 rounded-full bg-black/40 hover:bg-black/65 text-white backdrop-blur-sm flex items-center justify-center transition-opacity"
               >
-                <MoreVertical className="h-4 w-4" />
+                <MoreVertical className="h-3.5 w-3.5" />
               </button>
             </DropdownMenuTrigger>
             {menuContent}
@@ -398,7 +396,7 @@ export default function LibraryStoryTile({
         </div>
       </div>
 
-      <div className="flex items-center gap-2 mt-2">
+      <div className="flex items-center gap-1.5 mt-1.5">
         <div className="h-[3px] flex-1 rounded-full bg-muted-foreground/25 overflow-hidden">
           <div
             className={cn(
@@ -414,14 +412,14 @@ export default function LibraryStoryTile({
           disabled={isOffline || isTogglingOffline}
           aria-label={isSavedOffline ? 'Available offline' : 'Download for offline reading'}
           title={isSavedOffline ? 'Available offline (tap to remove)' : 'Save offline'}
-          className="h-6 w-6 -mr-1 shrink-0 rounded-full flex items-center justify-center hover:bg-muted transition-colors disabled:opacity-70"
+          className="h-5 w-5 -mr-0.5 shrink-0 rounded-full flex items-center justify-center hover:bg-muted transition-colors disabled:opacity-70"
         >
           {isTogglingOffline ? (
-            <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground" />
+            <Loader2 className="h-3 w-3 animate-spin text-muted-foreground" />
           ) : isSavedOffline ? (
-            <Check className="h-[17px] w-[17px] text-foreground" strokeWidth={2.5} />
+            <Check className="h-3.5 w-3.5 text-foreground" strokeWidth={2.5} />
           ) : (
-            <DownloadCloud className="h-4 w-4 text-muted-foreground/80 hover:text-foreground" />
+            <DownloadCloud className="h-3.5 w-3.5 text-muted-foreground/80 hover:text-foreground" />
           )}
         </button>
       </div>
@@ -429,10 +427,15 @@ export default function LibraryStoryTile({
       <button
         type="button"
         onClick={handleDirectRead}
-        className="mt-1 text-left text-[13px] sm:text-sm font-medium leading-snug text-foreground line-clamp-2 hover:text-primary transition-colors"
+        className="mt-0.5 text-left text-[11px] sm:text-xs font-semibold leading-snug text-foreground line-clamp-2 hover:text-primary transition-colors"
       >
         {story.title}
       </button>
+      {cfg.showCardMeta && story.author?.username && (
+        <p className="text-[10px] text-muted-foreground truncate mt-0.5 opacity-80">
+          @{story.author.username}
+        </p>
+      )}
     </article>
   );
 }

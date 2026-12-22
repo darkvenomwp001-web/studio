@@ -612,3 +612,26 @@ body.parchment-mode::after {
 .safe-area-inset-bottom {
   padding-bottom: env(safe-area-inset-bottom);
 }
+
+/* Global Book Card Sizing & Spacing (synced live with Carousel Studio) */
+:root {
+  --book-card-w-mobile: 104px;
+  --book-card-w-desktop: 136px;
+  --book-card-gap: 10px;
+  --book-card-radius: 6px;
+  --book-card-aspect: 2 / 3;
+  --homepage-banner-radius: 24px;
+}
+
+.book-card-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--book-card-w-mobile, 104px)), 1fr));
+  column-gap: var(--book-card-gap, 10px);
+  row-gap: calc(var(--book-card-gap, 10px) + 8px);
+}
+
+@media (min-width: 768px) {
+  .book-card-grid {
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--book-card-w-desktop, 136px)), 1fr));
+  }
+}
