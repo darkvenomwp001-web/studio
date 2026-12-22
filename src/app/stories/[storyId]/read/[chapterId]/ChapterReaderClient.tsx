@@ -197,7 +197,11 @@ export default function ChapterReaderClient({ storyId, chapterId }: { storyId: s
   
   const [controlsVisible, setControlsVisible] = useState(true);
   const lastScrollY = useRef(0);
+  const pointerDownPosRef = useRef<{ x: number; y: number } | null>(null);
+  const menuOpenAtPointerDownRef = useRef(false);
   const [isTocOpen, setIsTocOpen] = useState(false);
+  const [isModesOpen, setIsModesOpen] = useState(false);
+  const [isStyleOpen, setIsStyleOpen] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
   const [readingProgress, setReadingProgress] = useState(0);
   const [isAccessGranted, setIsAccessGranted] = useState(false);
@@ -371,19 +375,23 @@ export default function ChapterReaderClient({ storyId, chapterId }: { storyId: s
     const handleScroll = () => {
       const currentScrollY = window.scrollY;
       const docHeight = document.documentElement.scrollHeight - window.innerHeight;
-      const progress = (currentScrollY / docHeight) * 100;
+      const progress = docHeight > 0 ? (currentScrollY / docHeight) * 100 : 100;
       setReadingProgress(Math.min(100, Math.max(0, progress)));
 
-      if (currentScrollY > lastScrollY.current && currentScrollY > 100) {
-        setControlsVisible(false);
-      } else if (currentScrollY < lastScrollY.current) {
-        setControlsVisible(true);
+      if (!isTocOpen && !isModesOpen && !isStyleOpen && !isInteractionLocked) {
+        const delta = currentScrollY - lastScrollY.current;
+        if (delta > 12 && currentScrollY > 80) {
+          setControlsVisible(false);
+        } else if (currentScrollY <= 16) {
+          setControlsVisible(true);
+        }
       }
       lastScrollY.current = currentScrollY;
     };
+    handleScroll();
     window.addEventListener('scroll', handleScroll, { passive: true });
     return () => window.removeEventListener('scroll', handleScroll);
-  }, []);
+  }, [isTocOpen, isModesOpen, isStyleOpen, isInteractionLocked]);
 
   const sortedChapters = useMemo(() => {
       if (!story) return [];
@@ -445,13 +453,34 @@ export default function ChapterReaderClient({ storyId, chapterId }: { storyId: s
       setControlsVisible((prev) => !prev);
   };
 
+  const handleReaderPointerDown = (e: React.PointerEvent) => {
+    pointerDownPosRef.current = { x: e.clientX, y: e.clientY };
+    menuOpenAtPointerDownRef.current = isTocOpen || isModesOpen || isStyleOpen;
+  };
+
   const handleManuscriptClick = (e: React.MouseEvent) => {
+    if (isInteractionLocked) return;
+
+    if (pointerDownPosRef.current) {
+      const dist = Math.hypot(
+        e.clientX - pointerDownPosRef.current.x,
+        e.clientY - pointerDownPosRef.current.y
+      );
+      pointerDownPosRef.current = null;
+      if (dist > 10) return;
+    }
+
+    if (menuOpenAtPointerDownRef.current) {
+      menuOpenAtPointerDownRef.current = false;
+      return;
+    }
+
     const selection = window.getSelection();
     if (selection && selection.toString().trim().length > 0) return;
     const target = e.target as HTMLElement;
     if (
       target.closest(
-        'button, a, input, textarea, [role="dialog"], [role="menuitem"], .tippy-box, .discussion-node, [data-radix-popper-content-wrapper]'
+        'header, footer, button, a, input, textarea, [role="dialog"], [role="menuitem"], .tippy-box, .discussion-node, [data-radix-popper-content-wrapper]'
       )
     ) {
       return;
@@ -853,7 +882,7 @@ export default function ChapterReaderClient({ storyId, chapterId }: { storyId: s
       : null;
 
   const articleClasses = cn(
-      "prose dark:prose-invert max-w-none pt-8 pb-32 px-4 sm:px-6 md:px-12 selection:bg-primary/40 transition-all duration-500 transform-gpu",
+      "prose dark:prose-invert max-w-none pt-8 pb-32 px-4 sm:px-6 md:px-12 selection:bg-primary/40 transition-all duration-500",
       isCopyProtected && "copy-shield-active select-none",
       isZenFocus && "zen-mode",
       isParchmentMode && "parchment-mode",
@@ -950,7 +979,7 @@ export default function ChapterReaderClient({ storyId, chapterId }: { storyId: s
   return (
     <TooltipProvider delayDuration={300}>
     <div className={cn(
-        "relative min-h-screen w-full min-w-0 transition-colors duration-300 transform-gpu overflow-x-clip",
+        "relative min-h-screen w-full min-w-0 transition-colors duration-300 overflow-x-clip",
         pageTheme === 'default' && "bg-background text-foreground",
         pageTheme === 'warm' && "bg-[#f6efe2] text-[#3a2f22]",
         pageTheme === 'dark' && "dark bg-[#141418] text-[#e7e5e4]",
@@ -1021,7 +1050,7 @@ export default function ChapterReaderClient({ storyId, chapterId }: { storyId: s
         <div className="flex items-center gap-1 mr-1">
             <Button variant="ghost" size="icon" className="rounded-full h-10 w-10 hover:bg-primary/10" onClick={() => setIsTocOpen(true)}><ListOrdered className="h-5 w-5" /></Button>
             
-            <Popover>
+            <Popover open={isModesOpen} onOpenChange={setIsModesOpen}>
                 <PopoverTrigger asChild>
                     <Button variant="ghost" size="icon" className="rounded-full h-10 w-10 hover:bg-primary/10 relative">
                         <Zap className="h-5 w-5" />
@@ -1059,7 +1088,7 @@ export default function ChapterReaderClient({ storyId, chapterId }: { storyId: s
                 </PopoverContent>
             </Popover>
 
-            <Popover>
+            <Popover open={isStyleOpen} onOpenChange={setIsStyleOpen}>
                 <PopoverTrigger asChild>
                     <Button variant="ghost" size="icon" className="rounded-full h-10 w-10 hover:bg-primary/10" title="Text & Sounds"><Palette className="h-5 w-5" /></Button>
                 </PopoverTrigger>
@@ -1246,7 +1275,11 @@ export default function ChapterReaderClient({ storyId, chapterId }: { storyId: s
           </SheetContent>
       </Sheet>
 
-      <main className="pt-24 sm:pt-28 pb-0 min-h-screen w-full min-w-0">
+      <main
+        className="pt-24 sm:pt-28 pb-0 min-h-screen w-full min-w-0"
+        onPointerDown={handleReaderPointerDown}
+        onClick={handleManuscriptClick}
+      >
         <AlertDialog open={isDisclaimerOpen} onOpenChange={(open) => { if (open) setIsDisclaimerOpen(true); }}>
             <AlertDialogContent className="max-w-xl rounded-2xl border border-border shadow-2xl p-0 overflow-hidden bg-background">
                 <AlertDialogHeader className="p-6 sm:p-8 bg-muted/40 border-b border-border">
@@ -1266,7 +1299,6 @@ export default function ChapterReaderClient({ storyId, chapterId }: { storyId: s
         {isAccessGranted ? (
             <div
               className={cn("relative w-full min-w-0", isCopyProtected && "copy-shield-active select-none")}
-              onClick={handleManuscriptClick}
               onContextMenu={(e) => {
                 if (isCopyProtected) {
                   e.preventDefault();
