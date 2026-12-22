@@ -14,7 +14,7 @@ import {
 
 interface CompactStoryCardProps {
   story: Pick<Story, 'id' | 'title' | 'coverImageUrl'> &
-    Partial<Pick<Story, 'author' | 'status' | 'genre' | 'chapters' | 'lastUpdated' | 'seriesName' | 'seriesOrder'>> & {
+    Partial<Pick<Story, 'author' | 'status' | 'genre' | 'chapters' | 'lastUpdated' | 'seriesName' | 'seriesOrder' | 'seriesLabel'>> & {
       dataAiHint?: string;
     };
   onLongPress?: (story: SpotlightStory) => void;
@@ -84,7 +84,7 @@ export default function CompactStoryCard({ story, onLongPress, displayConfig }: 
       } else {
         setIsFallbackSpotlightOpen(true);
       }
-    }, 420);
+    }, 360);
   };
 
   const handlePointerMove = (e: React.PointerEvent) => {
@@ -124,8 +124,8 @@ export default function CompactStoryCard({ story, onLongPress, displayConfig }: 
           } as React.CSSProperties
         }
         className={cn(
-          'flex-shrink-0 w-[var(--card-w-mobile)] md:w-[var(--card-w-desktop)] group cursor-pointer transition-transform duration-200 select-none',
-          isPressing ? 'scale-[0.95]' : 'active:scale-95'
+          'flex-shrink-0 w-[var(--card-w-mobile)] md:w-[var(--card-w-desktop)] group cursor-pointer transition-transform duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] select-none',
+          isPressing ? 'scale-[0.94]' : 'active:scale-95'
         )}
       >
         <div
@@ -149,9 +149,9 @@ export default function CompactStoryCard({ story, onLongPress, displayConfig }: 
         <p className="mt-1.5 text-[11px] md:text-xs font-semibold text-foreground line-clamp-1 group-hover:text-primary transition-colors px-0.5 leading-snug">
           {story.title}
         </p>
-        {story.seriesName && typeof story.seriesOrder === 'number' && story.seriesOrder > 0 && (
+        {story.seriesName && (story.seriesLabel?.trim() || (typeof story.seriesOrder === 'number' && story.seriesOrder > 0)) && (
           <p className="text-[10px] font-semibold text-primary line-clamp-1 px-0.5 tabular-nums leading-tight">
-            Book {story.seriesOrder} · {story.seriesName}
+            {story.seriesLabel?.trim() || `Book ${story.seriesOrder}`} · {story.seriesName}
           </p>
         )}
       </div>

@@ -2,7 +2,6 @@
 
 import { useEffect, useState, useCallback, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import Image from 'next/image';
 import { useRouter } from 'next/navigation';
 import { BookOpen, BookmarkPlus, BookmarkCheck, ChevronLeft, ChevronRight, Loader2, X } from 'lucide-react';
 import type { ReadingListItem, Story } from '@/types';
@@ -108,7 +107,7 @@ export default function StorySpotlightOverlay({
     setVisible(false);
     setTimeout(() => {
       onClose();
-    }, 260);
+    }, 220);
   }, [onClose]);
 
   const goToIndex = useCallback(
@@ -239,56 +238,27 @@ export default function StorySpotlightOverlay({
     }
   };
 
-  const activeCoverUrl =
-    activeStory?.coverImageUrl || `https://picsum.photos/seed/${activeStory?.id}/512/800`;
-
   return createPortal(
     <div
       role="dialog"
       aria-modal="true"
       aria-label={activeStory?.title || 'Story spotlight'}
       className={cn(
-        'fixed inset-0 z-[95] flex flex-col items-center justify-center overflow-hidden select-none transition-opacity duration-300 ease-out',
+        'fixed inset-0 z-[95] flex flex-col items-center justify-center overflow-hidden select-none transition-opacity duration-200 ease-out',
         visible ? 'opacity-100' : 'opacity-0'
       )}
     >
-      {/* Rich Frosted Backdrop Blur Layer */}
+      {/* Natural Low-Opacity Neutral Frosted Blur Backdrop */}
       <div
         onClick={handleClose}
-        className="absolute inset-0 bg-black/[0.72] transition-all duration-300 ease-out"
+        className={cn(
+          'absolute inset-0 transition-all duration-300 ease-[cubic-bezier(0.16,1,0.3,1)]',
+          visible ? 'bg-black/[0.38]' : 'bg-black/0'
+        )}
         style={{
-          backdropFilter: visible ? 'blur(30px) saturate(150%)' : 'blur(0px)',
-          WebkitBackdropFilter: visible ? 'blur(30px) saturate(150%)' : 'blur(0px)',
+          backdropFilter: visible ? 'blur(18px)' : 'blur(0px)',
+          WebkitBackdropFilter: visible ? 'blur(18px)' : 'blur(0px)',
         }}
-      />
-
-      {/* Cover-matched Ambient Blurred Aura (creates genuine focus-light depth behind the centered story) */}
-      <div
-        aria-hidden="true"
-        className={cn(
-          'pointer-events-none absolute left-1/2 top-[44%] -translate-x-1/2 -translate-y-1/2 w-[380px] sm:w-[460px] h-[500px] rounded-full overflow-hidden transition-all duration-500 ease-out',
-          visible ? 'opacity-50 scale-100' : 'opacity-0 scale-75'
-        )}
-        style={{ filter: 'blur(90px) saturate(160%)' }}
-      >
-        <Image
-          src={activeCoverUrl}
-          alt=""
-          fill
-          referrerPolicy="no-referrer"
-          className="object-cover"
-          sizes="460px"
-        />
-      </div>
-
-      {/* Crisp Central Spotlight Halo */}
-      <div
-        aria-hidden="true"
-        className={cn(
-          'pointer-events-none absolute left-1/2 top-[42%] -translate-x-1/2 -translate-y-1/2 w-[260px] h-[360px] rounded-full bg-white/[0.14] transition-all duration-500 ease-out',
-          visible ? 'opacity-100 scale-100' : 'opacity-0 scale-75'
-        )}
-        style={{ filter: 'blur(65px)' }}
       />
 
       {/* Top Close Button */}
@@ -297,12 +267,12 @@ export default function StorySpotlightOverlay({
         onClick={handleClose}
         aria-label="Close spotlight"
         className={cn(
-          'absolute top-5 right-5 z-30 h-11 w-11 rounded-full bg-white/[0.14] hover:bg-white/[0.24] border border-white/25 text-white flex items-center justify-center shadow-[inset_0_1px_0_rgba(255,255,255,0.35),0_8px_24px_rgba(0,0,0,0.4)] transition-all duration-200 active:scale-90',
+          'absolute top-5 right-5 z-30 h-11 w-11 rounded-full bg-black/30 hover:bg-black/45 border border-white/20 text-white flex items-center justify-center shadow-lg transition-all duration-200 active:scale-90',
           visible ? 'opacity-100 scale-100' : 'opacity-0 scale-90'
         )}
         style={{
-          backdropFilter: 'blur(20px) saturate(160%)',
-          WebkitBackdropFilter: 'blur(20px) saturate(160%)',
+          backdropFilter: 'blur(14px)',
+          WebkitBackdropFilter: 'blur(14px)',
         }}
       >
         <X className="h-5 w-5" />
@@ -311,8 +281,8 @@ export default function StorySpotlightOverlay({
       {/* Main Centered Stage */}
       <div
         className={cn(
-          'relative z-20 w-full flex flex-col items-center transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]',
-          visible ? 'scale-100 translate-y-0 opacity-100' : 'scale-[0.86] translate-y-6 opacity-0'
+          'relative z-20 w-full flex flex-col items-center transition-[transform,opacity] duration-300 ease-[cubic-bezier(0.16,1,0.3,1)]',
+          visible ? 'scale-100 translate-y-0 opacity-100' : 'scale-[0.9] translate-y-3 opacity-0'
         )}
       >
         {/* Full-Width Centered Carousel Track */}
@@ -369,10 +339,10 @@ export default function StorySpotlightOverlay({
                       borderRadius: `${cfg.cardRadius}px`,
                     }}
                     className={cn(
-                      'relative w-full overflow-hidden bg-zinc-900 transition-all duration-300',
+                      'relative w-full overflow-hidden bg-zinc-900 transition-all duration-300 ease-[cubic-bezier(0.16,1,0.3,1)]',
                       isFocused
-                        ? 'ring-1 ring-white/40 shadow-[0_30px_80px_rgba(0,0,0,0.85),0_0_55px_rgba(255,255,255,0.2)]'
-                        : 'ring-1 ring-white/10 shadow-xl'
+                        ? 'ring-1 ring-white/25 shadow-[0_24px_56px_-12px_rgba(0,0,0,0.55)]'
+                        : 'ring-1 ring-white/10 shadow-lg'
                     )}
                   >
                     <BookCoverImage
@@ -382,11 +352,11 @@ export default function StorySpotlightOverlay({
                       showFallbackTitle
                     />
                   </div>
-                  <div className="mt-2.5 text-center space-y-0.5 pointer-events-none px-1">
-                    <h3 className="text-sm sm:text-base font-headline font-bold text-white leading-snug line-clamp-1 drop-shadow">
+                  <div className="mt-3 text-center space-y-0.5 pointer-events-none px-1">
+                    <h3 className="text-sm sm:text-base font-headline font-bold text-white leading-snug line-clamp-1 drop-shadow-[0_1px_6px_rgba(0,0,0,0.65)]">
                       {story.title}
                     </h3>
-                    <div className="flex items-center justify-center gap-1.5 text-xs text-white/75 truncate">
+                    <div className="flex items-center justify-center gap-1.5 text-xs text-white/85 truncate drop-shadow-[0_1px_4px_rgba(0,0,0,0.55)]">
                       {story.author?.username && <span>@{story.author.username}</span>}
                       {story.author?.username && (story.genre || story.status) && (
                         <span aria-hidden="true">·</span>
@@ -409,10 +379,10 @@ export default function StorySpotlightOverlay({
                 onClick={() => goToIndex(selectedIndex - 1)}
                 disabled={selectedIndex === 0}
                 aria-label="Previous story"
-                className="hidden sm:flex absolute left-6 top-1/2 -translate-y-1/2 z-30 h-11 w-11 rounded-full bg-white/[0.14] hover:bg-white/[0.24] disabled:opacity-25 disabled:pointer-events-none border border-white/25 text-white items-center justify-center shadow-[inset_0_1px_0_rgba(255,255,255,0.3),0_8px_24px_rgba(0,0,0,0.4)] transition-all active:scale-90"
+                className="hidden sm:flex absolute left-6 top-1/2 -translate-y-1/2 z-30 h-11 w-11 rounded-full bg-black/30 hover:bg-black/45 disabled:opacity-25 disabled:pointer-events-none border border-white/20 text-white items-center justify-center shadow-lg transition-all active:scale-90"
                 style={{
-                  backdropFilter: 'blur(20px) saturate(160%)',
-                  WebkitBackdropFilter: 'blur(20px) saturate(160%)',
+                  backdropFilter: 'blur(14px)',
+                  WebkitBackdropFilter: 'blur(14px)',
                 }}
               >
                 <ChevronLeft className="h-5 w-5" />
@@ -422,10 +392,10 @@ export default function StorySpotlightOverlay({
                 onClick={() => goToIndex(selectedIndex + 1)}
                 disabled={selectedIndex === stories.length - 1}
                 aria-label="Next story"
-                className="hidden sm:flex absolute right-6 top-1/2 -translate-y-1/2 z-30 h-11 w-11 rounded-full bg-white/[0.14] hover:bg-white/[0.24] disabled:opacity-25 disabled:pointer-events-none border border-white/25 text-white items-center justify-center shadow-[inset_0_1px_0_rgba(255,255,255,0.3),0_8px_24px_rgba(0,0,0,0.4)] transition-all active:scale-90"
+                className="hidden sm:flex absolute right-6 top-1/2 -translate-y-1/2 z-30 h-11 w-11 rounded-full bg-black/30 hover:bg-black/45 disabled:opacity-25 disabled:pointer-events-none border border-white/20 text-white items-center justify-center shadow-lg transition-all active:scale-90"
                 style={{
-                  backdropFilter: 'blur(20px) saturate(160%)',
-                  WebkitBackdropFilter: 'blur(20px) saturate(160%)',
+                  backdropFilter: 'blur(14px)',
+                  WebkitBackdropFilter: 'blur(14px)',
                 }}
               >
                 <ChevronRight className="h-5 w-5" />
@@ -434,22 +404,18 @@ export default function StorySpotlightOverlay({
           )}
         </div>
 
-        {/* Two Centered Frosted Glassmorphism Action Buttons Directly Below Focused Card */}
+        {/* Two Centered Neutral Frosted Action Buttons Directly Below Focused Card */}
         <div
           className={cn(
-            'mt-2 w-full max-w-[360px] px-4 flex items-center justify-center gap-3 transition-all duration-300 delay-75 ease-[cubic-bezier(0.22,1,0.36,1)]',
-            visible ? 'translate-y-0 opacity-100' : 'translate-y-4 opacity-0'
+            'mt-2 w-full max-w-[360px] px-4 flex items-center justify-center gap-3 transition-[transform,opacity] duration-300 delay-75 ease-[cubic-bezier(0.16,1,0.3,1)]',
+            visible ? 'translate-y-0 opacity-100 scale-100' : 'translate-y-3 opacity-0 scale-95'
           )}
         >
           <button
             type="button"
             onClick={handleStartReading}
             disabled={isOpeningReader}
-            className="flex-1 h-12 px-4 rounded-2xl bg-white/[0.24] hover:bg-white/[0.34] active:scale-[0.96] border border-white/40 text-white font-semibold text-sm shadow-[inset_0_1px_0_rgba(255,255,255,0.45),0_14px_34px_rgba(0,0,0,0.45)] flex items-center justify-center gap-2 transition-all duration-200 whitespace-nowrap shrink-0 disabled:opacity-60"
-            style={{
-              backdropFilter: 'blur(22px) saturate(180%)',
-              WebkitBackdropFilter: 'blur(22px) saturate(180%)',
-            }}
+            className="flex-1 h-12 px-4 rounded-2xl bg-white/95 hover:bg-white active:scale-[0.96] border border-white/80 text-zinc-900 font-semibold text-sm shadow-lg flex items-center justify-center gap-2 transition-all duration-200 whitespace-nowrap shrink-0 disabled:opacity-60"
           >
             {isOpeningReader ? (
               <Loader2 className="h-4 w-4 animate-spin shrink-0" />
@@ -463,16 +429,16 @@ export default function StorySpotlightOverlay({
             type="button"
             onClick={handleAddToLibrary}
             disabled={isAddingLibrary}
-            className="flex-1 h-12 px-4 rounded-2xl bg-white/[0.13] hover:bg-white/[0.22] active:scale-[0.96] border border-white/25 text-white font-semibold text-sm shadow-[inset_0_1px_0_rgba(255,255,255,0.3),0_14px_34px_rgba(0,0,0,0.45)] flex items-center justify-center gap-2 transition-all duration-200 whitespace-nowrap shrink-0 disabled:opacity-60"
+            className="flex-1 h-12 px-4 rounded-2xl bg-black/35 hover:bg-black/50 active:scale-[0.96] border border-white/25 text-white font-semibold text-sm shadow-lg flex items-center justify-center gap-2 transition-all duration-200 whitespace-nowrap shrink-0 disabled:opacity-60"
             style={{
-              backdropFilter: 'blur(22px) saturate(180%)',
-              WebkitBackdropFilter: 'blur(22px) saturate(180%)',
+              backdropFilter: 'blur(16px)',
+              WebkitBackdropFilter: 'blur(16px)',
             }}
           >
             {isAddingLibrary ? (
               <Loader2 className="h-4 w-4 animate-spin shrink-0" />
             ) : isInLibrary ? (
-              <BookmarkCheck className="h-4 w-4 text-emerald-300 shrink-0" />
+              <BookmarkCheck className="h-4 w-4 text-white shrink-0" />
             ) : (
               <BookmarkPlus className="h-4 w-4 shrink-0" />
             )}

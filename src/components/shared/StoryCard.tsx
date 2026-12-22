@@ -15,7 +15,7 @@ import {
 
 interface StoryCardProps {
   story: Pick<Story, 'id' | 'title' | 'author' | 'coverImageUrl' | 'status' | 'summary' | 'tags' | 'views' | 'genre'> &
-    Partial<Pick<Story, 'chapters' | 'lastUpdated' | 'seriesName' | 'seriesOrder'>> & {
+    Partial<Pick<Story, 'chapters' | 'lastUpdated' | 'seriesName' | 'seriesOrder' | 'seriesLabel'>> & {
       rating?: number;
       dataAiHint?: string;
     };
@@ -75,7 +75,7 @@ export default function StoryCard({ story, onLongPress, displayConfig, fullWidth
       } else {
         setIsFallbackSpotlightOpen(true);
       }
-    }, 420);
+    }, 360);
   };
 
   const handlePointerMove = (e: React.PointerEvent) => {
@@ -117,11 +117,11 @@ export default function StoryCard({ story, onLongPress, displayConfig, fullWidth
               } as React.CSSProperties)
         }
         className={cn(
-          'group cursor-pointer flex flex-col space-y-1.5 animate-in fade-in duration-500 select-none transition-transform duration-200',
+          'group cursor-pointer flex flex-col space-y-1.5 animate-in fade-in duration-500 select-none transition-transform duration-200 ease-[cubic-bezier(0.16,1,0.3,1)]',
           fullWidth
             ? 'w-full'
             : 'flex-shrink-0 w-[var(--card-w-mobile)] md:w-[var(--card-w-desktop)]',
-          isPressing && 'scale-[0.95]'
+          isPressing && 'scale-[0.94]'
         )}
       >
         <div
@@ -164,9 +164,9 @@ export default function StoryCard({ story, onLongPress, displayConfig, fullWidth
                 <span className="inline-flex items-center rounded-[4px] bg-muted px-1.5 py-0.5 text-[9px] font-medium text-muted-foreground lowercase truncate max-w-full leading-none">
                   {(story.genre || 'story').replace(/\s+/g, '')}
                 </span>
-                {story.seriesName && typeof story.seriesOrder === 'number' && story.seriesOrder > 0 && (
+                {story.seriesName && (story.seriesLabel?.trim() || (typeof story.seriesOrder === 'number' && story.seriesOrder > 0)) && (
                   <span className="inline-flex items-center rounded-[4px] bg-primary/10 px-1.5 py-0.5 text-[9px] font-bold text-primary shrink-0 leading-none tabular-nums">
-                    Book {story.seriesOrder}
+                    {story.seriesLabel?.trim() || `Book ${story.seriesOrder}`}
                   </span>
                 )}
               </div>

@@ -3,10 +3,10 @@
 import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { collection, onSnapshot, query, where } from 'firebase/firestore';
-import { Layers } from 'lucide-react';
+import { Check, List } from 'lucide-react';
 import type { Story } from '@/types';
 import { db } from '@/lib/firebase';
-import { cn, formatCompactNumber } from '@/lib/utils';
+import { cn } from '@/lib/utils';
 import { useStoryPreview } from '@/context/StoryPreviewProvider';
 import { useHomepageDisplay } from '@/context/HomepageDisplayProvider';
 import BookCoverImage from '@/components/shared/BookCoverImage';
@@ -71,8 +71,14 @@ export default function StorySeriesSection({
     }
 
     return [...matching].sort((a, b) => {
-      const orderA = typeof a.seriesOrder === 'number' && a.seriesOrder > 0 ? a.seriesOrder : Number.MAX_SAFE_INTEGER;
-      const orderB = typeof b.seriesOrder === 'number' && b.seriesOrder > 0 ? b.seriesOrder : Number.MAX_SAFE_INTEGER;
+      const orderA =
+        typeof a.seriesOrder === 'number' && a.seriesOrder > 0
+          ? a.seriesOrder
+          : Number.MAX_SAFE_INTEGER;
+      const orderB =
+        typeof b.seriesOrder === 'number' && b.seriesOrder > 0
+          ? b.seriesOrder
+          : Number.MAX_SAFE_INTEGER;
       if (orderA !== orderB) return orderA - orderB;
       return (a.title || '').localeCompare(b.title || '');
     });
@@ -82,58 +88,45 @@ export default function StorySeriesSection({
     return null;
   }
 
-  const totalBooks = seriesBooks.length;
-  const currentPosition = seriesBooks.findIndex((b) => b.id === story.id);
-  const currentOrderLabel =
-    typeof story.seriesOrder === 'number' && story.seriesOrder > 0
-      ? story.seriesOrder
-      : currentPosition >= 0
-        ? currentPosition + 1
-        : null;
-
   return (
-    <section className="space-y-3" aria-label="Book series">
-      <div className="flex items-baseline justify-between gap-2">
-        <div className="min-w-0 space-y-0.5">
-          <div className="flex items-center gap-1.5">
-            <Layers className="h-4 w-4 text-primary shrink-0" />
-            <h2 className="text-lg font-headline font-bold text-foreground">Series</h2>
-          </div>
-          <p className="text-xs sm:text-sm text-muted-foreground truncate">
-            <span className="font-semibold text-foreground/90">{trimmedSeriesName}</span>
-            <span aria-hidden="true"> · </span>
-            <span className="tabular-nums">
-              {currentOrderLabel ? `Book ${currentOrderLabel} of ${totalBooks}` : `${totalBooks} ${totalBooks === 1 ? 'Book' : 'Books'}`}
-            </span>
-          </p>
-        </div>
+    <section
+      className="space-y-3 border-t border-border/40 pt-5"
+      aria-label="Book series"
+    >
+      <div className="space-y-0.5 min-w-0">
+        <p className="text-xs sm:text-sm text-muted-foreground font-normal leading-none">
+          Series
+        </p>
+        <h2 className="text-lg sm:text-xl font-headline font-bold text-foreground tracking-tight leading-snug truncate">
+          {trimmedSeriesName}
+        </h2>
       </div>
 
-      <div className="flex gap-3.5 overflow-x-auto pb-2 no-scrollbar">
+      <div className="flex gap-3 overflow-x-auto pb-1 no-scrollbar">
         {seriesBooks.map((book, idx) => {
           const isCurrent = book.id === story.id;
           const bookOrder =
             typeof book.seriesOrder === 'number' && book.seriesOrder > 0
               ? book.seriesOrder
               : idx + 1;
+          const entryLabel = book.seriesLabel?.trim() || `Book ${bookOrder}`;
           const publishedParts =
             book.chapters?.filter(
               (ch) => ch.status === 'Published' || ch.accessType === 'premium'
             ).length || 0;
 
           const cardInner = (
-            <div className="w-[116px] sm:w-[128px] shrink-0 group flex flex-col gap-1.5 text-left">
+            <div className="w-[118px] sm:w-[132px] shrink-0 group flex flex-col text-left">
               <div
                 style={{
                   aspectRatio: aspectRatioCss,
-                  borderRadius: `${cfg.cardRadius}px`,
+                  borderRadius: `${Math.min(cfg.cardRadius, 12)}px`,
                 }}
                 className={cn(
                   'relative w-full overflow-hidden bg-muted transition-all duration-300',
                   shadowClass,
-                  isCurrent
-                    ? 'ring-2 ring-primary ring-offset-2 ring-offset-background'
-                    : 'group-hover:shadow-lg group-hover:-translate-y-0.5 border border-border/40'
+                  cfg.cardBorder && 'border border-border/40',
+                  !isCurrent && 'group-hover:shadow-lg group-hover:-translate-y-0.5'
                 )}
               >
                 <BookCoverImage
@@ -142,26 +135,33 @@ export default function StorySeriesSection({
                   showFallbackTitle
                   imgClassName={!isCurrent ? 'group-hover:scale-[1.03]' : undefined}
                 />
+
+                {isCurrent && (
+                  <div className="absolute inset-0 z-20 bg-black/50 flex flex-col items-center justify-center p-2 text-center select-none pointer-events-none">
+                    <div className="h-10 w-10 rounded-full bg-zinc-900/90 border border-white/15 text-white flex items-center justify-center shadow-lg">
+                      <Check className="h-5 w-5 stroke-[2.5]" />
+                    </div>
+                    <span className="mt-2 text-xs sm:text-[13px] font-semibold text-white tracking-tight drop-shadow-sm">
+                      Current read
+                    </span>
+                  </div>
+                )}
               </div>
 
-              <div className="px-0.5 space-y-0.5 min-w-0">
-                <div className="flex items-center justify-between gap-1 text-[10px] font-bold uppercase tracking-wider leading-none tabular-nums">
-                  <span className={isCurrent ? 'text-primary' : 'text-foreground/80'}>
-                    Book {bookOrder} of {totalBooks}
-                  </span>
-                </div>
-                <p
-                  className={cn(
-                    'text-xs font-semibold line-clamp-1 leading-snug transition-colors',
-                    isCurrent ? 'text-primary' : 'text-foreground group-hover:text-primary'
-                  )}
-                >
-                  {book.title}
-                </p>
-                <p className="text-[10px] text-muted-foreground truncate tabular-nums">
-                  {publishedParts} {publishedParts === 1 ? 'Part' : 'Parts'} ·{' '}
-                  {formatCompactNumber(book.views || 0)} Reads
-                </p>
+              <p
+                className={cn(
+                  'mt-2 text-xs sm:text-sm font-medium leading-snug truncate transition-colors',
+                  isCurrent ? 'text-foreground' : 'text-foreground group-hover:text-primary'
+                )}
+              >
+                {entryLabel}
+              </p>
+
+              <div className="mt-0.5 flex items-center gap-1.5 text-[11px] sm:text-xs text-muted-foreground tabular-nums leading-tight">
+                <List className="h-3.5 w-3.5 shrink-0 opacity-80" />
+                <span>
+                  {publishedParts} {publishedParts === 1 ? 'part' : 'parts'}
+                </span>
               </div>
             </div>
           );

@@ -174,6 +174,7 @@ export interface Story {
   chapterSpotlights?: Record<string, AuthorSpotlightConfig>;
   seriesName?: string;
   seriesOrder?: number;
+  seriesLabel?: string;
   dataAiHint?: string;
   rating?: number;
 }

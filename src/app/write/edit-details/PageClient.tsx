@@ -290,6 +290,7 @@ function StoryDetailsInner() {
   const [tagInput, setTagInput] = useState('');
   const [seriesName, setSeriesName] = useState('');
   const [seriesOrder, setSeriesOrder] = useState('');
+  const [seriesLabel, setSeriesLabel] = useState('');
   const [authorStoriesList, setAuthorStoriesList] = useState<Story[]>([]);
   const [disclaimer, setDisclaimer] = useState('');
   const [protectCopying, setProtectCopying] = useState(false);
@@ -405,6 +406,7 @@ function StoryDetailsInner() {
           if (focusedFieldRef.current !== 'seriesOrder') {
             setSeriesOrder(typeof data.seriesOrder === 'number' && data.seriesOrder > 0 ? String(data.seriesOrder) : '');
           }
+          if (focusedFieldRef.current !== 'seriesLabel') setSeriesLabel(data.seriesLabel || '');
           setGenre(data.genre || 'Fantasy');
           setLanguage(data.language || 'English');
           setIsMature(data.isMature || false);
@@ -472,7 +474,7 @@ function StoryDetailsInner() {
     return () => {
       active = false;
     };
-  }, [userId, userCanWrite, story?.seriesName, story?.seriesOrder]);
+  }, [userId, userCanWrite, story?.seriesName, story?.seriesOrder, story?.seriesLabel]);
 
   const handleUpdateField = useCallback(async (fieldName: string, value: any) => {
     const activeDb = db;
@@ -1049,8 +1051,10 @@ function StoryDetailsInner() {
                                         onClick={() => {
                                           setSeriesName('');
                                           setSeriesOrder('');
+                                          setSeriesLabel('');
                                           handleUpdateField('seriesName', '');
                                           handleUpdateField('seriesOrder', null);
+                                          handleUpdateField('seriesLabel', '');
                                         }}
                                         className="text-[11px] font-semibold text-muted-foreground hover:text-destructive transition-colors"
                                       >
@@ -1059,7 +1063,7 @@ function StoryDetailsInner() {
                                   )}
                               </div>
                               <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
-                                  <div className="sm:col-span-8 space-y-1.5">
+                                  <div className="sm:col-span-6 space-y-1.5">
                                       <Input
                                         id="seriesName"
                                         list="author-series-suggestions"
@@ -1072,10 +1076,12 @@ function StoryDetailsInner() {
                                           handleUpdateField('seriesName', cleanName);
                                           if (!cleanName) {
                                             setSeriesOrder('');
+                                            setSeriesLabel('');
                                             handleUpdateField('seriesOrder', null);
+                                            handleUpdateField('seriesLabel', '');
                                           }
                                         }}
-                                        placeholder="Enter series title (e.g., Highschool Detectives)..."
+                                        placeholder="Series title (e.g., Highschool Detectives)..."
                                         className="h-11 rounded-xl bg-muted/30 border border-border/70 text-sm"
                                       />
                                       <datalist id="author-series-suggestions">
@@ -1090,7 +1096,7 @@ function StoryDetailsInner() {
                                           ))}
                                       </datalist>
                                   </div>
-                                  <div className="sm:col-span-4 space-y-1.5">
+                                  <div className="sm:col-span-3 space-y-1.5">
                                       <Input
                                         id="seriesOrder"
                                         type="number"
@@ -1107,8 +1113,23 @@ function StoryDetailsInner() {
                                           setSeriesOrder(cleanOrder ? String(cleanOrder) : '');
                                           handleUpdateField('seriesOrder', cleanOrder);
                                         }}
-                                        placeholder="Book # (e.g., 1)"
+                                        placeholder="Order # (1)"
                                         className="h-11 rounded-xl bg-muted/30 border border-border/70 text-sm tabular-nums"
+                                      />
+                                  </div>
+                                  <div className="sm:col-span-3 space-y-1.5">
+                                      <Input
+                                        id="seriesLabel"
+                                        disabled={!seriesName.trim()}
+                                        value={seriesLabel}
+                                        onFocus={() => { focusedFieldRef.current = 'seriesLabel'; }}
+                                        onChange={e => setSeriesLabel(e.target.value)}
+                                        onBlur={() => {
+                                          focusedFieldRef.current = null;
+                                          handleUpdateField('seriesLabel', seriesLabel.trim());
+                                        }}
+                                        placeholder="Label (Season 1)"
+                                        className="h-11 rounded-xl bg-muted/30 border border-border/70 text-sm"
                                       />
                                   </div>
                               </div>
@@ -1132,7 +1153,11 @@ function StoryDetailsInner() {
                                                 href={`/write/edit-details?storyId=${b.id}`}
                                                 className="text-primary hover:underline tabular-nums"
                                               >
-                                                {b.seriesOrder ? `Book ${b.seriesOrder}: ` : ''}
+                                                {b.seriesLabel?.trim()
+                                                  ? `${b.seriesLabel.trim()}: `
+                                                  : b.seriesOrder
+                                                    ? `Book ${b.seriesOrder}: `
+                                                    : ''}
                                                 {b.title}
                                                 {b.visibility !== 'Public' || b.status === 'Draft' ? ' (Draft)' : ''}
                                               </Link>

@@ -74,9 +74,9 @@ export default function DashboardStoryCard({ story }: DashboardStoryCardProps) {
             <Link href={`/write/edit-details?storyId=${story.id}`} className="font-semibold text-[11px] sm:text-xs hover:underline line-clamp-1 leading-snug">
               {story.title}
             </Link>
-            {story.seriesName && typeof story.seriesOrder === 'number' && story.seriesOrder > 0 && (
+            {story.seriesName && (story.seriesLabel?.trim() || (typeof story.seriesOrder === 'number' && story.seriesOrder > 0)) && (
               <p className="text-[10px] font-semibold text-primary truncate tabular-nums">
-                Book {story.seriesOrder} · {story.seriesName}
+                {story.seriesLabel?.trim() || `Book ${story.seriesOrder}`} · {story.seriesName}
               </p>
             )}
             {isCollaborator && (
