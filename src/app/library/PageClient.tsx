@@ -9,9 +9,19 @@ import { useToast } from '@/hooks/use-toast';
 import { useOnlineStatus } from '@/hooks/useOnlineStatus';
 import Header from '@/components/layout/Header';
 import BottomNavigationBar from '@/components/layout/BottomNavigationBar';
+import LiquidGlassToolbarTrack, { type ToolbarNavItem } from '@/components/layout/LiquidGlassToolbarTrack';
 import LibraryStoryTile from '@/components/library/LibraryStoryTile';
 import ReadingListsTab from '@/components/library/ReadingListsTab';
 import ShelfNotesTab from '@/components/library/ShelfNotesTab';
+import {
+  DEFAULT_TOOLBAR_APPEARANCE,
+  TOOLBAR_EVENT_NAME,
+  TOOLBAR_STORAGE_KEY,
+  loadToolbarAppearance,
+  normalizeHexColor,
+  type ToolbarAppearanceConfig,
+  type ToolbarStyle,
+} from '@/lib/toolbarAppearance';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import {
@@ -140,6 +150,65 @@ export default function LibraryPage() {
   );
   const [offlineStories, setOfflineStories] = useState<OfflineStory[]>([]);
   const [progressMap, setProgressMap] = useState<Record<string, ReadingProgress>>({});
+  const [toolbarConfig, setToolbarConfig] = useState<ToolbarAppearanceConfig>(DEFAULT_TOOLBAR_APPEARANCE);
+
+  // Sync liquid-glass toolbar appearance with Home/Library/Search navigation dock
+  useEffect(() => {
+    setToolbarConfig(loadToolbarAppearance());
+
+    const handleToolbarEvent = (event: Event) => {
+      const customEvent = event as CustomEvent<ToolbarAppearanceConfig>;
+      if (customEvent.detail) {
+        setToolbarConfig(customEvent.detail);
+      } else {
+        setToolbarConfig(loadToolbarAppearance());
+      }
+    };
+
+    const handleStorageEvent = (event: StorageEvent) => {
+      if (event.key === TOOLBAR_STORAGE_KEY) {
+        setToolbarConfig(loadToolbarAppearance());
+      }
+    };
+
+    window.addEventListener(TOOLBAR_EVENT_NAME, handleToolbarEvent);
+    window.addEventListener('storage', handleStorageEvent);
+    return () => {
+      window.removeEventListener(TOOLBAR_EVENT_NAME, handleToolbarEvent);
+      window.removeEventListener('storage', handleStorageEvent);
+    };
+  }, []);
+
+  const userToolbarStyle = user?.appearanceSettings?.toolbarStyle;
+  const userToolbarTint = user?.appearanceSettings?.toolbarTintColor;
+  const userToolbarSurface = user?.appearanceSettings?.toolbarSurfaceColor;
+
+  useEffect(() => {
+    if (!userToolbarStyle && userToolbarTint === undefined && userToolbarSurface === undefined) return;
+    setToolbarConfig((prev) => {
+      const nextStyle: ToolbarStyle =
+        userToolbarStyle === 'obsidian' || userToolbarStyle === 'crystal' || userToolbarStyle === 'classic'
+          ? userToolbarStyle
+          : prev.toolbarStyle;
+      const nextTint = userToolbarTint !== undefined ? normalizeHexColor(userToolbarTint) : prev.toolbarTintColor;
+      const nextSurface =
+        userToolbarSurface !== undefined ? normalizeHexColor(userToolbarSurface) : prev.toolbarSurfaceColor;
+
+      if (
+        prev.toolbarStyle === nextStyle &&
+        prev.toolbarTintColor === nextTint &&
+        prev.toolbarSurfaceColor === nextSurface
+      ) {
+        return prev;
+      }
+
+      return {
+        toolbarStyle: nextStyle,
+        toolbarTintColor: nextTint,
+        toolbarSurfaceColor: nextSurface,
+      };
+    });
+  }, [userToolbarStyle, userToolbarTint, userToolbarSurface]);
 
   // Custom library organization metadata (Archive, Starred, Reading Lists, Shelf Notes)
   const [meta, setMeta] = useState<LibraryMeta>({
@@ -635,12 +704,50 @@ export default function LibraryPage() {
     ? Math.round((syncProgress.done / Math.max(1, syncProgress.total)) * 100)
     : 0;
 
-  const tabs: { id: LibraryTab; label: string; icon: typeof BookOpen }[] = [
-    { id: 'current', label: 'Current Reads', icon: BookOpen },
-    { id: 'archive', label: 'Archive', icon: Archive },
-    { id: 'lists', label: 'Reading Lists', icon: Layers },
-    { id: 'shelf-notes', label: 'Shelf Notes', icon: NotebookPen },
-  ];
+  const tabs: { id: LibraryTab; label: string; icon: typeof BookOpen }[] = useMemo(
+    () => [
+      { id: 'current', label: 'Current Reads', icon: BookOpen },
+      { id: 'archive', label: 'Archive', icon: Archive },
+      { id: 'lists', label: 'Reading Lists', icon: Layers },
+      { id: 'shelf-notes', label: 'Shelf Notes', icon: NotebookPen },
+    ],
+    []
+  );
+
+  const libraryDockItems: ToolbarNavItem[] = useMemo(
+    () =>
+      tabs.map((tab) => ({
+        id: tab.id,
+        href: tab.id === 'current' ? '/library' : `/library?tab=${tab.id}`,
+        label: tab.label,
+        icon: tab.icon,
+      })),
+    [tabs]
+  );
+
+  const activeTabIndex = Math.max(
+    0,
+    tabs.findIndex((t) => t.id === activeTab)
+  );
+
+  const handleSelectLibraryTab = useCallback(
+    (index: number, _item: ToolbarNavItem, viaDrag: boolean) => {
+      const targetTab = tabs[index]?.id;
+      if (!targetTab) return;
+      if (targetTab === activeTab) {
+        if (!viaDrag && typeof window !== 'undefined' && window.scrollY > 80) {
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        }
+        return;
+      }
+      setActiveTab(targetTab);
+      if (typeof window !== 'undefined') {
+        const nextUrl = targetTab === 'current' ? '/library' : `/library?tab=${targetTab}`;
+        window.history.replaceState(null, '', nextUrl);
+      }
+    },
+    [tabs, activeTab]
+  );
 
   const renderUtilityBar = (count: number, noun = 'story') => (
     <div className="space-y-3">
@@ -650,7 +757,7 @@ export default function LibraryPage() {
         </span>
 
         <div className="flex items-center gap-1.5 shrink-0">
-          {/* Icon-only Search toggle */}
+          {/* Frosted glass Search toggle */}
           <button
             type="button"
             onClick={() => {
@@ -661,32 +768,32 @@ export default function LibraryPage() {
             }}
             aria-label="Search library"
             className={cn(
-              'h-9 w-9 rounded-full flex items-center justify-center transition-colors',
+              'h-9 w-9 rounded-full flex items-center justify-center border backdrop-blur-xl transition-all',
               searchOpen
-                ? 'bg-primary/15 text-primary'
-                : 'text-muted-foreground hover:text-foreground hover:bg-muted/70'
+                ? 'bg-primary/15 border-primary/35 text-primary shadow-sm'
+                : 'bg-background/60 dark:bg-white/[0.06] border-border/50 dark:border-white/15 text-muted-foreground hover:text-foreground hover:bg-background/85 dark:hover:bg-white/10'
             )}
           >
-            {searchOpen ? <X className="h-[18px] w-[18px]" /> : <Search className="h-[18px] w-[18px]" />}
+            {searchOpen ? <X className="h-[17px] w-[17px]" /> : <Search className="h-[17px] w-[17px]" />}
           </button>
 
-          {/* Compact Sort pill matching reference */}
+          {/* Compact frosted glass Sort pill */}
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <button
                 type="button"
-                className="h-9 px-3 rounded-full bg-muted/70 hover:bg-muted text-foreground text-xs sm:text-sm font-medium inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
+                className="h-9 px-3 rounded-full bg-background/60 dark:bg-white/[0.06] hover:bg-background/85 dark:hover:bg-white/10 backdrop-blur-xl border border-border/50 dark:border-white/15 text-foreground text-xs sm:text-sm font-medium inline-flex items-center gap-1.5 whitespace-nowrap shadow-sm transition-all"
               >
                 <ArrowUpDown className="h-3.5 w-3.5 text-muted-foreground" />
                 <span>{SORT_LABELS[sortBy]}</span>
               </button>
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-48 rounded-xl">
+            <DropdownMenuContent align="end" className="w-48 rounded-2xl backdrop-blur-2xl bg-card/90 border-border/60 dark:border-white/15">
               {(Object.keys(SORT_LABELS) as SortOption[]).map((opt) => (
                 <DropdownMenuItem
                   key={opt}
                   onClick={() => setSortBy(opt)}
-                  className="justify-between cursor-pointer py-2.5"
+                  className="justify-between cursor-pointer py-2.5 rounded-xl"
                 >
                   <span>{SORT_LABELS[opt]}</span>
                   {sortBy === opt && <Check className="h-4 w-4 text-primary" />}
@@ -695,32 +802,32 @@ export default function LibraryPage() {
             </DropdownMenuContent>
           </DropdownMenu>
 
-          {/* Icon-only Grid / List toggle (no unnecessary text label) */}
+          {/* Frosted glass Grid / List toggle */}
           <button
             type="button"
             onClick={() => setViewMode((v) => (v === 'grid' ? 'list' : 'grid'))}
             aria-label={viewMode === 'grid' ? 'Switch to list view' : 'Switch to grid view'}
             title={viewMode === 'grid' ? 'List view' : 'Grid view'}
-            className="h-9 w-9 rounded-full flex items-center justify-center text-foreground hover:bg-muted/70 transition-colors"
+            className="h-9 w-9 rounded-full flex items-center justify-center bg-background/60 dark:bg-white/[0.06] hover:bg-background/85 dark:hover:bg-white/10 backdrop-blur-xl border border-border/50 dark:border-white/15 text-foreground shadow-sm transition-all"
           >
             {viewMode === 'grid' ? (
-              <List className="h-[19px] w-[19px]" />
+              <List className="h-[18px] w-[18px]" />
             ) : (
-              <LayoutGrid className="h-[19px] w-[19px]" />
+              <LayoutGrid className="h-[18px] w-[18px]" />
             )}
           </button>
         </div>
       </div>
 
       {searchOpen && (
-        <div className="relative">
+        <div className="relative animate-in fade-in slide-in-from-top-1 duration-200">
           <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground pointer-events-none" />
           <Input
             autoFocus
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
             placeholder="Search stories or authors..."
-            className="pl-10 pr-10 h-10 rounded-xl bg-muted/40 border-border/50"
+            className="pl-10 pr-10 h-10 rounded-2xl bg-background/65 dark:bg-white/[0.05] backdrop-blur-xl border-border/50 dark:border-white/15 shadow-sm"
           />
           {searchTerm && (
             <button
@@ -813,41 +920,41 @@ export default function LibraryPage() {
           </div>
         ) : (
           <div>
-            {/* Clean Title Row */}
+            {/* Clean Title Row with glass quick-action pills */}
             <div className="flex items-center justify-between gap-3 pb-3">
               <div className="flex items-center gap-2.5 min-w-0">
                 <h1 className="text-2xl sm:text-3xl font-headline font-bold tracking-tight text-foreground">
                   Library
                 </h1>
                 {isOffline && (
-                  <span className="inline-flex items-center gap-1 text-xs font-medium text-amber-500">
+                  <span className="inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-xs font-medium text-amber-500 bg-amber-500/10 border border-amber-500/25 backdrop-blur-md">
                     <WifiOff className="h-3.5 w-3.5" />
                     <span>Offline</span>
                   </span>
                 )}
               </div>
 
-              <div className="flex items-center gap-1 shrink-0">
+              <div className="flex items-center gap-1.5 shrink-0">
                 {combinedLibraryStories.length > 0 && !isOffline && (
                   <button
                     type="button"
                     onClick={handleSyncAll}
                     disabled={isSyncingAll}
                     className={cn(
-                      'flex flex-col items-center justify-center min-w-[54px] px-2.5 py-1.5 rounded-xl transition-colors disabled:opacity-60',
+                      'inline-flex items-center justify-center gap-1.5 h-9 px-3.5 rounded-full backdrop-blur-xl border text-xs font-semibold transition-all disabled:opacity-60 shadow-sm',
                       allSavedOffline
-                        ? 'text-emerald-500 hover:bg-emerald-500/10'
-                        : 'text-muted-foreground hover:text-foreground hover:bg-muted/70'
+                        ? 'text-emerald-500 bg-emerald-500/10 border-emerald-500/30 hover:bg-emerald-500/15'
+                        : 'text-foreground/85 bg-background/60 dark:bg-white/[0.06] border-border/50 dark:border-white/15 hover:bg-background/85 dark:hover:bg-white/10'
                     )}
                   >
                     {isSyncingAll ? (
-                      <Loader2 className="h-[18px] w-[18px] animate-spin" />
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
                     ) : allSavedOffline ? (
-                      <Check className="h-[18px] w-[18px]" strokeWidth={2.4} />
+                      <Check className="h-3.5 w-3.5" strokeWidth={2.4} />
                     ) : (
-                      <DownloadCloud className="h-[18px] w-[18px]" />
+                      <DownloadCloud className="h-3.5 w-3.5" />
                     )}
-                    <span className="text-[10px] font-medium mt-0.5 whitespace-nowrap">
+                    <span className="whitespace-nowrap">
                       {isSyncingAll && syncProgress
                         ? `${syncProgress.done}/${syncProgress.total}`
                         : allSavedOffline
@@ -865,9 +972,9 @@ export default function LibraryPage() {
                         disabled={isSyncingAll || isClearingOffline}
                         aria-label="Clear offline downloads"
                         title="Clear offline downloads"
-                        className="h-10 w-10 rounded-xl flex items-center justify-center text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-colors disabled:opacity-60"
+                        className="h-9 w-9 rounded-full flex items-center justify-center bg-background/60 dark:bg-white/[0.06] backdrop-blur-xl border border-border/50 dark:border-white/15 text-muted-foreground hover:text-destructive hover:bg-destructive/10 hover:border-destructive/30 transition-all disabled:opacity-60 shadow-sm"
                       >
-                        <Trash2 className="h-[18px] w-[18px]" />
+                        <Trash2 className="h-4 w-4" />
                       </button>
                     </AlertDialogTrigger>
                     <AlertDialogContent className="rounded-2xl">
@@ -893,41 +1000,20 @@ export default function LibraryPage() {
               </div>
             </div>
 
-            {/* 4-Tab Underline Toolbar directly below Library title (icon + small text below) */}
-            <nav
-              aria-label="Library sections"
-              className="grid grid-cols-4 border-b border-border/60 -mx-3 px-3 sm:mx-0 sm:px-0"
-            >
-              {tabs.map((tab) => {
-                const Icon = tab.icon;
-                const isActive = activeTab === tab.id;
-                return (
-                  <button
-                    key={tab.id}
-                    type="button"
-                    onClick={() => setActiveTab(tab.id)}
-                    aria-current={isActive ? 'page' : undefined}
-                    className={cn(
-                      'relative flex flex-col items-center justify-center gap-1 py-2.5 px-1 transition-colors min-h-[56px]',
-                      isActive
-                        ? 'text-foreground'
-                        : 'text-muted-foreground hover:text-foreground/85'
-                    )}
-                  >
-                    <Icon className={cn('h-[19px] w-[19px]', isActive && 'text-primary')} strokeWidth={isActive ? 2.2 : 1.8} />
-                    <span className="text-[10px] sm:text-[11px] font-semibold tracking-tight leading-none text-center whitespace-nowrap">
-                      {tab.label}
-                    </span>
-                    <span
-                      className={cn(
-                        'absolute inset-x-2 bottom-0 h-[2.5px] rounded-full transition-opacity',
-                        isActive ? 'bg-primary opacity-100' : 'opacity-0'
-                      )}
-                    />
-                  </button>
-                );
-              })}
-            </nav>
+            {/* Sticky Liquid-Glass Library Section Switcher (matches Home/Library/Search dock) */}
+            <div className="sticky top-[62px] md:top-[72px] z-30 pb-1.5">
+              <div className="w-full max-w-2xl">
+                <LiquidGlassToolbarTrack
+                  items={libraryDockItems}
+                  activeIndex={activeTabIndex}
+                  config={toolbarConfig}
+                  ariaLabel="Library sections"
+                  onSelectIndex={handleSelectLibraryTab}
+                  hapticsEnabled={user?.appearanceSettings?.hapticFeedback !== false}
+                  className="!h-[58px] sm:!h-[62px] [&_.liquid-glass-icon]:h-[19px] [&_.liquid-glass-icon]:w-[19px] [&_.liquid-glass-label]:text-[9.5px] sm:[&_.liquid-glass-label]:text-[10.5px]"
+                />
+              </div>
+            </div>
 
             {/* Progress bar when syncing all stories offline */}
             {isSyncingAll && syncProgress && (
