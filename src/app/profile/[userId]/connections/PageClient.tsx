@@ -111,7 +111,8 @@ function ConnectionsContent() {
     const { toast } = useToast();
     
     const userId = Array.isArray(params.userId) ? params.userId[0] : params.userId;
-    const defaultTab = searchParams.get('tab') || 'followers';
+    const rawTab = searchParams.get('tab') || 'circles';
+    const defaultTab = rawTab === 'moots' || rawTab === 'following' ? 'moots' : 'circles';
 
     const [profileUser, setProfileUser] = useState<AppUser | null>(null);
     const [followers, setFollowers] = useState<AppUser[]>([]);
@@ -205,6 +206,13 @@ function ConnectionsContent() {
         }
     };
 
+    const circles = useMemo(() => {
+        const map = new Map<string, AppUser>();
+        for (const u of followers) map.set(u.id, u);
+        for (const u of following) map.set(u.id, u);
+        return Array.from(map.values());
+    }, [followers, following]);
+
     const moots = useMemo(() => {
         if (!profileUser) return [];
         return followers.filter(f => profileUser.followingIds?.includes(f.id));
@@ -238,14 +246,14 @@ function ConnectionsContent() {
                         <h1 className="text-2xl sm:text-3xl font-headline font-bold truncate tracking-tight">
                             {profileUser.displayName || profileUser.username}
                         </h1>
-                        <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-muted-foreground/60">Creative Signal Hub</p>
+                        <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-muted-foreground/60">Creative Circles Hub</p>
                     </div>
                 </div>
 
                 <div className="relative group">
                     <Search className="absolute left-4 top-1/2 -translate-y-1/2 h-5 w-5 text-muted-foreground/40 group-focus-within:text-primary transition-colors" />
                     <Input 
-                        placeholder="Search connections..." 
+                        placeholder="Search circles & moots..." 
                         value={searchTerm}
                         onChange={e => setSearchTerm(e.target.value)}
                         className="pl-12 h-14 rounded-[2rem] bg-muted/20 border-none shadow-inner text-base focus-visible:ring-primary/20"
@@ -255,55 +263,35 @@ function ConnectionsContent() {
 
             <Tabs defaultValue={defaultTab} className="w-full">
                 <div className="flex justify-center mb-8 border-b border-border/20 pb-4">
-                    <TabsList className="bg-muted/50 p-1 rounded-full border border-border/40 shadow-sm backdrop-blur-md h-12 w-full max-w-sm">
-                        <TabsTrigger value="followers" className="rounded-full font-bold flex-1 text-xs md:text-sm data-[state=active]:bg-background data-[state=active]:shadow-md">
-                            Followers
+                    <TabsList className="bg-muted/50 p-1 rounded-full border border-border/40 shadow-sm backdrop-blur-md h-12 w-full max-w-xs">
+                        <TabsTrigger value="circles" className="rounded-full font-bold flex-1 text-xs md:text-sm data-[state=active]:bg-background data-[state=active]:shadow-md gap-1.5">
+                            Circles <span className="text-[11px] text-muted-foreground tabular-nums">{circles.length}</span>
                         </TabsTrigger>
-                        <TabsTrigger value="following" className="rounded-full font-bold flex-1 text-xs md:text-sm data-[state=active]:bg-background data-[state=active]:shadow-md">
-                            Following
-                        </TabsTrigger>
-                        <TabsTrigger value="moots" className="rounded-full font-bold flex-1 text-xs md:text-sm data-[state=active]:bg-background data-[state=active]:shadow-md gap-2">
-                            Moots <Sparkles className="h-3 w-3 text-primary" />
+                        <TabsTrigger value="moots" className="rounded-full font-bold flex-1 text-xs md:text-sm data-[state=active]:bg-background data-[state=active]:shadow-md gap-1.5">
+                            Moots <Sparkles className="h-3 w-3 text-primary" /> <span className="text-[11px] text-muted-foreground tabular-nums">{moots.length}</span>
                         </TabsTrigger>
                     </TabsList>
                 </div>
 
-                <TabsContent value="followers" className="mt-0 space-y-3 animate-in fade-in duration-500">
-                    {filteredData(followers).length > 0 ? (
-                        filteredData(followers).map(u => (
-                            <ConnectionCard 
-                                key={u.id} 
-                                targetUser={u} 
-                                isMoot={profileUser.followingIds?.includes(u.id) || false}
-                                isOwnProfile={isOwnProfile}
-                                isCloseFriend={currentUser?.closeFriendIds?.includes(u.id) || false}
-                                onToggleCloseFriend={isOwnProfile ? handleToggleMootCF : undefined}
-                            />
-                        ))
+                <TabsContent value="circles" className="mt-0 space-y-3 animate-in fade-in duration-500">
+                    {filteredData(circles).length > 0 ? (
+                        filteredData(circles).map(u => {
+                            const isMutual = Boolean(profileUser.followingIds?.includes(u.id) && followers.some(f => f.id === u.id));
+                            return (
+                                <ConnectionCard 
+                                    key={u.id} 
+                                    targetUser={u} 
+                                    isMoot={isMutual}
+                                    isOwnProfile={isOwnProfile}
+                                    isCloseFriend={currentUser?.closeFriendIds?.includes(u.id) || false}
+                                    onToggleCloseFriend={isOwnProfile ? handleToggleMootCF : undefined}
+                                />
+                            );
+                        })
                     ) : (
                         <div className="text-center py-32 text-muted-foreground bg-muted/5 rounded-[3rem] border-2 border-dashed border-border/40">
                             <Users className="mx-auto h-12 w-12 opacity-10 mb-4" />
-                            <p className="font-bold text-sm">No followers yet.</p>
-                        </div>
-                    )}
-                </TabsContent>
-
-                <TabsContent value="following" className="mt-0 space-y-3 animate-in fade-in duration-500">
-                    {filteredData(following).length > 0 ? (
-                        filteredData(following).map(u => (
-                            <ConnectionCard 
-                                key={u.id} 
-                                targetUser={u} 
-                                isMoot={followers.some(f => f.id === u.id)}
-                                isOwnProfile={isOwnProfile}
-                                isCloseFriend={currentUser?.closeFriendIds?.includes(u.id) || false}
-                                onToggleCloseFriend={isOwnProfile ? handleToggleMootCF : undefined}
-                            />
-                        ))
-                    ) : (
-                        <div className="text-center py-32 text-muted-foreground bg-muted/5 rounded-[3rem] border-2 border-dashed border-border/40">
-                            <UserPlus className="mx-auto h-12 w-12 opacity-10 mb-4" />
-                            <p className="font-bold text-sm">Not following anyone yet.</p>
+                            <p className="font-bold text-sm">No one in Circles yet.</p>
                         </div>
                     )}
                 </TabsContent>
@@ -323,8 +311,8 @@ function ConnectionsContent() {
                     ) : (
                         <div className="text-center py-32 text-muted-foreground bg-muted/5 rounded-[3rem] border-2 border-dashed border-border/40">
                             <Sparkles className="mx-auto h-12 w-12 opacity-10 mb-4" />
-                            <h3 className="font-bold text-foreground mb-1 text-lg">No mutual archives</h3>
-                            <p className="text-xs px-12 leading-relaxed">Mutual connections appear when two creators signal follow each other.</p>
+                            <h3 className="font-bold text-foreground mb-1 text-lg">No Moots yet</h3>
+                            <p className="text-xs px-12 leading-relaxed">Moots appear when two creators join each other&apos;s Circles.</p>
                         </div>
                     )}
                 </TabsContent>

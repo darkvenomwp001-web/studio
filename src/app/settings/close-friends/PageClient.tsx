@@ -44,7 +44,7 @@ export default function CloseFriendsPage() {
       setIsLoading(false);
     }, (error) => {
       console.error("Error fetching followers:", error);
-      toast({ title: 'Error', description: 'Could not load your followers.', variant: 'destructive'});
+      toast({ title: 'Error', description: 'Could not load your Circles.', variant: 'destructive'});
       setIsLoading(false);
     });
 
@@ -157,7 +157,7 @@ export default function CloseFriendsPage() {
                 </ScrollArea>
             ) : (
                  <div className="text-center py-10 text-muted-foreground">
-                    <p>You haven't added any close friends yet. Add followers from the list below.</p>
+                    <p>You haven&apos;t added any close friends yet. Add readers from your Circles below.</p>
                 </div>
             )}
         </CardContent>
@@ -165,10 +165,10 @@ export default function CloseFriendsPage() {
 
       <Card>
         <CardHeader>
-            <CardTitle>Suggestions from Your Followers</CardTitle>
-            <CardDescription>Select followers to add to your Close Friends list.</CardDescription>
+            <CardTitle>Suggestions from Your Circles</CardTitle>
+            <CardDescription>Select members from your Circles to add to your Close Friends list.</CardDescription>
             <Input 
-                placeholder="Search followers..."
+                placeholder="Search Circles..."
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
                 className="mt-2"
@@ -211,7 +211,7 @@ export default function CloseFriendsPage() {
             ) : (
                 <div className="text-center py-10 text-muted-foreground">
                     <UserPlus className="h-12 w-12 mx-auto mb-4" />
-                    <p>You don't have any followers yet.</p>
+                    <p>No one in your Circles yet.</p>
                 </div>
             )}
         </CardContent>

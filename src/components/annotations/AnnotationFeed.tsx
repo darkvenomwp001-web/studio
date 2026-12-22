@@ -27,16 +27,15 @@ import {
   Check,
   Download,
   Image as ImageIcon,
-  EllipsisVertical,
+  MoreHorizontal,
   Trash2,
-  MessageSquare,
+  MessageCircle,
   Send,
   X,
   Edit3,
   Save,
   Bookmark,
   Search,
-  Shuffle,
   Volume2,
   VolumeX,
   Share2,
@@ -44,18 +43,14 @@ import {
   Minus,
   Plus,
   Palette,
-  ArrowUpDown,
-  Highlighter,
   Type,
-  LayoutGrid,
-  List,
+  SlidersHorizontal,
   FolderOpen,
   FileText,
   StickyNote,
   RotateCcw,
   ChevronDown,
   ChevronRight,
-  PlusCircle,
 } from 'lucide-react';
 import Link from 'next/link';
 import { Button } from '@/components/ui/button';
@@ -93,6 +88,7 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
@@ -102,7 +98,7 @@ import { useDynamicIsland } from '@/context/DynamicIslandContext';
 import { isAppOwner as checkAppOwner } from '@/lib/ownership';
 
 type SortMode = 'newest' | 'oldest' | 'loved' | 'discussed' | 'shortest' | 'longest';
-type ViewMode = 'grid' | 'list' | 'grouped';
+type ViewMode = 'feed' | 'grouped';
 type PosterThemeKey = 'paper' | 'highlighter' | 'ink' | 'slate' | 'sage';
 type PosterFontKey = 'serif' | 'sans' | 'mono';
 
@@ -227,11 +223,6 @@ function hasRealStoryLink(annotation: Annotation): boolean {
   return Boolean(annotation.storyId && annotation.storyId !== 'custom' && annotation.chapterId && annotation.chapterId !== 'custom');
 }
 
-function countWords(text: string): number {
-  const clean = text.trim();
-  return clean ? clean.split(/\s+/).length : 0;
-}
-
 function formatHighlightAsText(annotation: Annotation): string {
   const lines = [`"${annotation.highlightedText.trim()}"`];
   const meta = [annotation.storyTitle, annotation.chapterTitle].filter(Boolean).join(' · ');
@@ -272,12 +263,14 @@ function wrapCanvasText(
 function HighlightEditorForm({
   initial,
   storySuggestions,
+  currentUser,
   onSave,
   onCancel,
   isSaving,
 }: {
   initial?: Annotation | null;
   storySuggestions: string[];
+  currentUser?: { username?: string; displayName?: string; avatarUrl?: string } | null;
   onSave: (payload: {
     highlightedText: string;
     storyTitle: string;
@@ -295,6 +288,7 @@ function HighlightEditorForm({
   const [note, setNote] = useState(initial?.note || '');
   const [highlightColor, setHighlightColor] = useState(getSafeColor(initial?.highlightColor));
   const [visibility, setVisibility] = useState<'public' | 'private'>(initial?.visibility || 'public');
+  const [showNoteField, setShowNoteField] = useState(Boolean(initial?.note));
 
   const canSubmit = highlightedText.trim().length >= 3 && storyTitle.trim().length >= 1 && !isSaving;
 
@@ -312,51 +306,82 @@ function HighlightEditorForm({
   };
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-5">
-      {/* Live preview strip */}
-      <div
-        className="rounded-lg border border-border bg-muted/40 p-4 border-l-4 transition-colors"
-        style={{ borderLeftColor: highlightColor }}
-      >
-        <p className="font-serif italic text-sm text-foreground leading-relaxed line-clamp-3 select-text">
-          {highlightedText.trim()
-            ? `“${highlightedText.trim()}”`
-            : 'Your selected line or favorite quote will appear here.'}
-        </p>
-        <p className="mt-2 text-xs text-muted-foreground truncate">
-          {storyTitle.trim() || 'Story title'}
-          {chapterTitle.trim() ? ` · ${chapterTitle.trim()}` : ''}
-        </p>
-      </div>
-
-      {/* Quote text */}
-      <div className="space-y-1.5">
-        <div className="flex items-center justify-between">
-          <label className="text-xs font-semibold text-foreground">Highlighted quote</label>
-          <span className="text-[11px] text-muted-foreground">
-            {countWords(highlightedText)} words · {highlightedText.length}/1000
-          </span>
+    <form onSubmit={handleSubmit} className="space-y-4">
+      {/* Social Post Header */}
+      <div className="flex items-center justify-between gap-3">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <Avatar className="h-9 w-9 border border-border/60 shrink-0">
+            <AvatarImage src={currentUser?.avatarUrl} />
+            <AvatarFallback className="text-xs font-semibold">
+              {(currentUser?.username || 'R').charAt(0).toUpperCase()}
+            </AvatarFallback>
+          </Avatar>
+          <div className="min-w-0">
+            <p className="text-sm font-semibold text-foreground truncate">
+              {currentUser?.displayName || currentUser?.username || 'Reader'}
+            </p>
+            <p className="text-xs text-muted-foreground truncate">
+              @{currentUser?.username || 'you'}
+            </p>
+          </div>
         </div>
-        <Textarea
-          value={highlightedText}
-          onChange={(e) => setHighlightedText(e.target.value.slice(0, 1000))}
-          placeholder="Paste or type the line you want to remember..."
-          className="min-h-[104px] resize-y text-sm font-serif bg-background border-border"
-          required
-          disabled={isSaving}
-        />
+
+        <button
+          type="button"
+          onClick={() => setVisibility((prev) => (prev === 'public' ? 'private' : 'public'))}
+          className={cn(
+            'inline-flex items-center gap-1.5 h-8 px-3 rounded-full text-xs font-medium border transition-all duration-200 active:scale-95',
+            visibility === 'public'
+              ? 'bg-primary/10 text-primary border-primary/25 hover:bg-primary/15'
+              : 'bg-muted text-muted-foreground border-border hover:text-foreground'
+          )}
+        >
+          {visibility === 'public' ? (
+            <>
+              <Globe className="h-3.5 w-3.5" />
+              <span>Public</span>
+            </>
+          ) : (
+            <>
+              <Lock className="h-3.5 w-3.5" />
+              <span>Private</span>
+            </>
+          )}
+        </button>
       </div>
 
-      {/* Story + Chapter */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        <div className="space-y-1.5">
-          <label className="text-xs font-semibold text-foreground">Story or book title</label>
+      {/* Clean Composer Quote Area */}
+      <div className="relative rounded-2xl bg-muted/30 p-3.5 transition-colors focus-within:bg-muted/45">
+        <div className="flex items-start gap-2.5">
+          <span
+            className="mt-1.5 h-2.5 w-2.5 rounded-full shrink-0 transition-transform duration-200"
+            style={{ backgroundColor: highlightColor }}
+          />
+          <Textarea
+            value={highlightedText}
+            onChange={(e) => setHighlightedText(e.target.value.slice(0, 1000))}
+            placeholder="Share a line or quote that stayed with you..."
+            className="min-h-[108px] resize-none border-0 bg-transparent p-0 text-[15px] font-serif leading-relaxed shadow-none focus-visible:ring-0 placeholder:text-muted-foreground/60"
+            required
+            autoFocus
+            disabled={isSaving}
+          />
+        </div>
+        <div className="mt-2 flex items-center justify-end text-[11px] text-muted-foreground/70 tabular-nums">
+          <span>{highlightedText.length}/1000</span>
+        </div>
+      </div>
+
+      {/* Clean Story & Chapter Strip */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+        <div className="relative">
+          <BookOpen className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground pointer-events-none" />
           <Input
             list="highlight-story-suggestions"
             value={storyTitle}
             onChange={(e) => setStoryTitle(e.target.value.slice(0, 120))}
-            placeholder="e.g. The Midnight Library"
-            className="h-10 text-sm bg-background border-border"
+            placeholder="Story or book title *"
+            className="h-10 pl-9 rounded-xl bg-muted/25 border-border/50 text-sm focus-visible:ring-1"
             required
             disabled={isSaving}
           />
@@ -368,39 +393,32 @@ function HighlightEditorForm({
             </datalist>
           )}
         </div>
-        <div className="space-y-1.5">
-          <label className="text-xs font-semibold text-foreground">
-            Chapter <span className="font-normal text-muted-foreground">(optional)</span>
-          </label>
-          <Input
-            value={chapterTitle}
-            onChange={(e) => setChapterTitle(e.target.value.slice(0, 100))}
-            placeholder="e.g. Chapter 4"
-            className="h-10 text-sm bg-background border-border"
-            disabled={isSaving}
-          />
-        </div>
-      </div>
-
-      {/* Personal note */}
-      <div className="space-y-1.5">
-        <label className="text-xs font-semibold text-foreground">
-          Personal note <span className="font-normal text-muted-foreground">(optional)</span>
-        </label>
-        <Textarea
-          value={note}
-          onChange={(e) => setNote(e.target.value.slice(0, 600))}
-          placeholder="Why did this line stand out to you?"
-          className="min-h-[72px] resize-y text-sm bg-background border-border"
+        <Input
+          value={chapterTitle}
+          onChange={(e) => setChapterTitle(e.target.value.slice(0, 100))}
+          placeholder="Chapter (optional)"
+          className="h-10 rounded-xl bg-muted/25 border-border/50 text-sm focus-visible:ring-1"
           disabled={isSaving}
         />
       </div>
 
-      {/* Color & Visibility */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pt-1 border-t border-border">
-        <div className="space-y-1.5">
-          <span className="text-xs font-semibold text-foreground block">Highlight color</span>
-          <div className="flex items-center gap-2">
+      {/* Optional Caption / Note */}
+      {showNoteField ? (
+        <div className="animate-in fade-in slide-in-from-top-1 duration-200">
+          <Textarea
+            value={note}
+            onChange={(e) => setNote(e.target.value.slice(0, 600))}
+            placeholder="Add your thoughts or why this line stands out..."
+            className="min-h-[68px] resize-none rounded-xl bg-muted/25 border-border/50 text-sm"
+            disabled={isSaving}
+          />
+        </div>
+      ) : null}
+
+      {/* Bottom Social Composer Bar */}
+      <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-border/40">
+        <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5" role="group" aria-label="Highlight ink color">
             {INK_SWATCHES.map((swatch) => {
               const active = highlightColor.toLowerCase() === swatch.hex.toLowerCase();
               return (
@@ -411,58 +429,43 @@ function HighlightEditorForm({
                   title={swatch.label}
                   aria-label={`${swatch.label} highlight color`}
                   className={cn(
-                    'h-7 w-7 rounded-md border flex items-center justify-center transition-transform',
-                    active ? 'border-foreground scale-110 ring-2 ring-ring ring-offset-1 ring-offset-background' : 'border-black/15 hover:scale-105'
+                    'h-6 w-6 rounded-full flex items-center justify-center transition-all duration-200',
+                    active ? 'scale-110 ring-2 ring-foreground/70 ring-offset-2 ring-offset-background' : 'opacity-75 hover:opacity-100 hover:scale-105'
                   )}
                   style={{ backgroundColor: swatch.hex }}
                 >
-                  {active && <Check className="h-3.5 w-3.5 text-zinc-900" />}
+                  {active && <Check className="h-3 w-3 text-zinc-900" />}
                 </button>
               );
             })}
           </div>
+
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            onClick={() => setShowNoteField((prev) => !prev)}
+            className={cn(
+              'h-8 w-8 rounded-full transition-colors',
+              showNoteField ? 'bg-primary/15 text-primary' : 'text-muted-foreground hover:text-foreground'
+            )}
+            title={showNoteField ? 'Hide note' : 'Add personal note'}
+            aria-label="Toggle personal note"
+          >
+            <StickyNote className="h-4 w-4" />
+          </Button>
         </div>
 
-        <div className="space-y-1.5">
-          <span className="text-xs font-semibold text-foreground block">Who can see this</span>
-          <div className="inline-flex rounded-md border border-border bg-muted p-0.5">
-            <button
-              type="button"
-              onClick={() => setVisibility('public')}
-              className={cn(
-                'inline-flex items-center gap-1.5 px-3 py-1.5 rounded text-xs font-medium transition-colors',
-                visibility === 'public'
-                  ? 'bg-background text-foreground shadow-sm'
-                  : 'text-muted-foreground hover:text-foreground'
-              )}
-            >
-              <Globe className="h-3.5 w-3.5" /> Public
-            </button>
-            <button
-              type="button"
-              onClick={() => setVisibility('private')}
-              className={cn(
-                'inline-flex items-center gap-1.5 px-3 py-1.5 rounded text-xs font-medium transition-colors',
-                visibility === 'private'
-                  ? 'bg-background text-foreground shadow-sm'
-                  : 'text-muted-foreground hover:text-foreground'
-              )}
-            >
-              <Lock className="h-3.5 w-3.5" /> Private
-            </button>
-          </div>
+        <div className="flex items-center gap-2">
+          <Button type="button" variant="ghost" size="sm" onClick={onCancel} disabled={isSaving} className="rounded-full px-3.5">
+            Cancel
+          </Button>
+          <Button type="submit" size="sm" disabled={!canSubmit} className="rounded-full px-5 gap-1.5 shadow-sm transition-transform active:scale-95">
+            {isSaving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />}
+            {initial ? 'Save' : 'Post'}
+          </Button>
         </div>
       </div>
-
-      <DialogFooter className="gap-2 pt-2">
-        <Button type="button" variant="outline" onClick={onCancel} disabled={isSaving}>
-          Cancel
-        </Button>
-        <Button type="submit" disabled={!canSubmit} className="gap-2">
-          {isSaving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
-          {initial ? 'Save Changes' : 'Add Highlight'}
-        </Button>
-      </DialogFooter>
     </form>
   );
 }
@@ -504,7 +507,6 @@ function HighlightPoster({ annotation }: { annotation: Annotation }) {
       ctx.fillStyle = bgColor;
       ctx.fillRect(0, 0, size, size);
 
-      // Editorial inner frame
       const pad = 76;
       const innerW = size - pad * 2;
       const innerH = size - pad * 2;
@@ -514,18 +516,15 @@ function HighlightPoster({ annotation }: { annotation: Annotation }) {
       ctx.strokeStyle = themeKey === 'highlighter' ? '#18181b' : theme.border;
       ctx.strokeRect(pad, pad, innerW, innerH);
 
-      // Top color bar representing highlight ink
       ctx.fillStyle = customInk;
       ctx.fillRect(pad, pad, innerW, 18);
 
-      // Oversized opening quote mark
       ctx.fillStyle = themeKey === 'ink' ? 'rgba(248, 250, 252, 0.14)' : 'rgba(15, 23, 42, 0.12)';
       ctx.font = 'bold 180px Georgia, serif';
       ctx.textAlign = 'left';
       ctx.textBaseline = 'top';
       ctx.fillText('“', pad + 56, pad + 42);
 
-      // Quote body
       const rawText = `“${annotation.highlightedText.trim()}”`;
       const charCount = rawText.length;
       const fontSize = charCount > 280 ? 34 : charCount > 180 ? 40 : charCount > 110 ? 46 : 52;
@@ -543,12 +542,10 @@ function HighlightPoster({ annotation }: { annotation: Annotation }) {
         y += lineHeight;
       }
 
-      // Divider rule
       const dividerY = Math.min(size - pad - 196, y + 28);
       ctx.fillStyle = customInk;
       ctx.fillRect(size / 2 - 48, dividerY, 96, 6);
 
-      // Story & chapter attribution
       ctx.textAlign = 'center';
       ctx.textBaseline = 'top';
       ctx.font = '700 22px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
@@ -561,7 +558,6 @@ function HighlightPoster({ annotation }: { annotation: Annotation }) {
         ctx.fillText(annotation.chapterTitle.slice(0, 56), size / 2, dividerY + 64);
       }
 
-      // Footer line
       ctx.font = '600 16px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
       ctx.fillStyle = theme.muted;
       ctx.textAlign = 'left';
@@ -594,13 +590,12 @@ function HighlightPoster({ annotation }: { annotation: Annotation }) {
 
   return (
     <div className="space-y-5">
-      {/* Live editorial preview */}
       <div
-        className="relative aspect-square rounded-lg p-6 flex items-center justify-center border border-border"
+        className="relative aspect-square rounded-2xl p-6 flex items-center justify-center border border-border/50"
         style={{ backgroundColor: themeKey === 'highlighter' ? customInk : theme.bg }}
       >
         <div
-          className="relative w-full h-full border flex flex-col justify-center text-center px-6 py-8 overflow-hidden"
+          className="relative w-full h-full border flex flex-col justify-center text-center px-6 py-8 overflow-hidden rounded-xl"
           style={{
             backgroundColor: themeKey === 'highlighter' ? '#fef9c3' : theme.surface,
             borderColor: themeKey === 'highlighter' ? '#18181b' : theme.border,
@@ -644,7 +639,6 @@ function HighlightPoster({ annotation }: { annotation: Annotation }) {
         </div>
       </div>
 
-      {/* Theme Picker */}
       <div className="space-y-2">
         <div className="flex items-center justify-between text-xs">
           <span className="font-semibold text-foreground inline-flex items-center gap-1.5">
@@ -664,7 +658,7 @@ function HighlightPoster({ annotation }: { annotation: Annotation }) {
                 title={option.label}
                 aria-label={option.label}
                 className={cn(
-                  'h-9 rounded-md border flex items-center justify-center transition-all',
+                  'h-9 rounded-xl border flex items-center justify-center transition-all',
                   active ? 'border-foreground ring-2 ring-ring ring-offset-1 ring-offset-background' : 'border-border hover:border-foreground/40'
                 )}
                 style={{ backgroundColor: key === 'highlighter' ? customInk : option.swatch }}
@@ -680,19 +674,18 @@ function HighlightPoster({ annotation }: { annotation: Annotation }) {
         </div>
       </div>
 
-      {/* Font Picker */}
       <div className="flex items-center justify-between gap-3">
         <span className="text-xs font-semibold text-foreground inline-flex items-center gap-1.5">
           <Type className="h-3.5 w-3.5 text-muted-foreground" /> Typeface
         </span>
-        <div className="inline-flex rounded-md border border-border bg-muted p-0.5">
+        <div className="inline-flex rounded-xl border border-border bg-muted p-0.5">
           {(Object.keys(POSTER_FONTS) as PosterFontKey[]).map((key) => (
             <button
               key={key}
               type="button"
               onClick={() => setFontKey(key)}
               className={cn(
-                'px-3 py-1 rounded text-xs font-medium transition-colors',
+                'px-3 py-1 rounded-lg text-xs font-medium transition-colors',
                 fontKey === key
                   ? 'bg-background text-foreground shadow-sm'
                   : 'text-muted-foreground hover:text-foreground'
@@ -705,11 +698,11 @@ function HighlightPoster({ annotation }: { annotation: Annotation }) {
       </div>
 
       <div className="grid grid-cols-2 gap-3 pt-1">
-        <Button variant="outline" className="h-10 gap-2" onClick={handleCopy}>
+        <Button variant="outline" className="h-10 gap-2 rounded-full" onClick={handleCopy}>
           {copied ? <Check className="h-4 w-4 text-emerald-600" /> : <Copy className="h-4 w-4" />}
           {copied ? 'Copied' : 'Copy Text'}
         </Button>
-        <Button className="h-10 gap-2" onClick={handleDownloadPng} disabled={isDownloading}>
+        <Button className="h-10 gap-2 rounded-full" onClick={handleDownloadPng} disabled={isDownloading}>
           {isDownloading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
           {isDownloading ? 'Saving...' : 'Download PNG'}
         </Button>
@@ -777,19 +770,19 @@ function FocusQuoteContent({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="inline-flex items-center gap-2 text-xs font-medium text-muted-foreground">
           <span
-            className="h-3 w-3 rounded-sm border border-black/15"
+            className="h-2.5 w-2.5 rounded-full"
             style={{ backgroundColor: inkColor }}
           />
           <span>{getColorLabel(inkColor)} Highlight</span>
         </div>
 
         <div className="flex items-center gap-2">
-          <div className="inline-flex items-center rounded-md border border-border bg-muted p-0.5">
+          <div className="inline-flex items-center rounded-xl border border-border bg-muted p-0.5">
             <button
               type="button"
               onClick={() => setFontStyle('serif')}
               className={cn(
-                'px-2.5 py-1 rounded text-xs font-serif transition-colors',
+                'px-2.5 py-1 rounded-lg text-xs font-serif transition-colors',
                 fontStyle === 'serif' ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground'
               )}
             >
@@ -799,7 +792,7 @@ function FocusQuoteContent({
               type="button"
               onClick={() => setFontStyle('sans')}
               className={cn(
-                'px-2.5 py-1 rounded text-xs font-sans transition-colors',
+                'px-2.5 py-1 rounded-lg text-xs font-sans transition-colors',
                 fontStyle === 'sans' ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground'
               )}
             >
@@ -807,7 +800,7 @@ function FocusQuoteContent({
             </button>
           </div>
 
-          <div className="inline-flex items-center rounded-md border border-border bg-muted p-0.5">
+          <div className="inline-flex items-center rounded-xl border border-border bg-muted p-0.5">
             <Button
               type="button"
               variant="ghost"
@@ -838,7 +831,7 @@ function FocusQuoteContent({
               variant={isSpeaking ? 'default' : 'outline'}
               size="sm"
               onClick={handleToggleSpeech}
-              className="h-8 gap-1.5 text-xs"
+              className="h-8 gap-1.5 rounded-full text-xs"
             >
               {isSpeaking ? <VolumeX className="h-3.5 w-3.5" /> : <Volume2 className="h-3.5 w-3.5" />}
               {isSpeaking ? 'Stop' : 'Listen'}
@@ -847,10 +840,7 @@ function FocusQuoteContent({
         </div>
       </div>
 
-      <div
-        className="rounded-lg border border-border bg-muted/40 p-6 sm:p-8 border-l-4"
-        style={{ borderLeftColor: inkColor }}
-      >
+      <div className="rounded-2xl bg-muted/35 p-6 sm:p-8 space-y-4">
         <p
           className={cn(
             'text-foreground select-text whitespace-pre-line',
@@ -862,10 +852,9 @@ function FocusQuoteContent({
         </p>
 
         {annotation.note && (
-          <div className="mt-5 pt-4 border-t border-border flex items-start gap-2.5 text-sm text-muted-foreground">
-            <StickyNote className="h-4 w-4 shrink-0 mt-0.5 text-primary" />
-            <p className="leading-relaxed select-text">{annotation.note}</p>
-          </div>
+          <p className="pt-4 border-t border-border/50 text-sm text-muted-foreground leading-relaxed select-text">
+            {annotation.note}
+          </p>
         )}
       </div>
 
@@ -880,7 +869,7 @@ function FocusQuoteContent({
 
         {hasRealStoryLink(annotation) && (
           <Link href={`/stories/${annotation.storyId}/read/${annotation.chapterId}`}>
-            <Button size="sm" className="gap-2">
+            <Button size="sm" className="gap-2 rounded-full">
               <BookOpen className="h-4 w-4" /> Read Chapter
             </Button>
           </Link>
@@ -933,7 +922,7 @@ function AnnotationCommentItem({
           </Avatar>
         </Link>
         <div className="flex-1 min-w-0">
-          <div className="rounded-lg border border-border bg-muted/40 p-3">
+          <div className="rounded-2xl bg-muted/40 px-3.5 py-2.5">
             <div className="flex items-center justify-between gap-2 mb-1">
               <Link
                 href={`/profile/${comment.user.id}`}
@@ -956,7 +945,7 @@ function AnnotationCommentItem({
                         className="h-6 w-6 text-muted-foreground hover:text-foreground"
                         aria-label="Reply options"
                       >
-                        <EllipsisVertical className="h-3.5 w-3.5" />
+                        <MoreHorizontal className="h-3.5 w-3.5" />
                       </Button>
                     </DropdownMenuTrigger>
                     <DropdownMenuContent align="end">
@@ -1146,7 +1135,7 @@ function AnnotationComments({ annotationId }: { annotationId: string }) {
           ))}
           {comments.length === 0 && (
             <div className="text-center py-14 text-muted-foreground">
-              <MessageSquare className="h-9 w-9 mx-auto mb-2.5 opacity-40" />
+              <MessageCircle className="h-9 w-9 mx-auto mb-2.5 opacity-40" />
               <p className="text-sm font-medium">No replies yet</p>
               <p className="text-xs mt-1">Share what this line means to you.</p>
             </div>
@@ -1165,21 +1154,21 @@ function AnnotationComments({ annotationId }: { annotationId: string }) {
               value={newComment}
               onChange={(e) => setNewComment(e.target.value)}
               placeholder="Write a reply..."
-              className="bg-background border-border h-10 text-sm"
+              className="bg-background border-border h-10 text-sm rounded-full px-4"
               disabled={isPosting}
             />
             <Button
               type="submit"
               size="icon"
               disabled={isPosting || !newComment.trim()}
-              className="h-10 w-10 shrink-0"
+              className="h-10 w-10 rounded-full shrink-0"
               aria-label="Send reply"
             >
               {isPosting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
             </Button>
           </form>
         ) : (
-          <div className="text-center py-3 rounded-lg border border-dashed border-border bg-muted/30">
+          <div className="text-center py-3 rounded-xl border border-dashed border-border bg-muted/30">
             <p className="text-xs font-medium text-muted-foreground">Sign in to join the conversation</p>
           </div>
         )}
@@ -1192,14 +1181,12 @@ function AnnotationCard({
   annotation,
   isOwnArchive,
   isBookmarked,
-  viewMode,
   onToggleBookmark,
   onEditFull,
 }: {
   annotation: Annotation;
   isOwnArchive: boolean;
   isBookmarked: boolean;
-  viewMode: ViewMode;
   onToggleBookmark: (id: string) => void;
   onEditFull: (annotation: Annotation) => void;
 }) {
@@ -1208,16 +1195,18 @@ function AnnotationCard({
   const { showIsland } = useDynamicIsland();
   const [isPosterOpen, setIsPosterOpen] = useState(false);
   const [isFocusOpen, setIsFocusOpen] = useState(false);
+  const [isCommentsOpen, setIsCommentsOpen] = useState(false);
   const [isEditingNote, setIsEditingNote] = useState(false);
   const [noteDraft, setNoteDraft] = useState(annotation.note || '');
   const [isSavingNote, setIsSavingNote] = useState(false);
   const [isSharingToFeed, setIsSharingToFeed] = useState(false);
-  const [copied, setCopied] = useState(false);
   const [isDeleteOpen, setIsDeleteOpen] = useState(false);
 
   const inkColor = getSafeColor(annotation.highlightColor);
   const canLinkStory = hasRealStoryLink(annotation);
-  const isList = viewMode === 'list';
+  const authorId = annotation.authorInfo?.id || annotation.userId;
+  const authorDisplay = annotation.authorInfo?.displayName || annotation.authorInfo?.username || 'Reader';
+  const authorHandle = annotation.authorInfo?.username || 'reader';
 
   useEffect(() => {
     setNoteDraft(annotation.note || '');
@@ -1236,8 +1225,6 @@ function AnnotationCard({
   const handleCopyQuote = async () => {
     try {
       await navigator.clipboard.writeText(formatHighlightAsText(annotation));
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1800);
       showIsland({ title: 'Quote copied', type: 'success' });
     } catch {
       toast({ title: 'Could not copy quote', variant: 'destructive' });
@@ -1355,166 +1342,184 @@ function AnnotationCard({
 
   return (
     <article
-      className={cn(
-        'bg-card border border-border rounded-xl flex flex-col overflow-hidden transition-all duration-200 hover:border-foreground/25 hover:shadow-md',
-        isList && 'sm:flex-row sm:items-stretch'
-      )}
+      className="group relative rounded-2xl border border-border/45 bg-card/75 px-4 py-4 sm:px-5 sm:py-4 transition-all duration-200 hover:border-border/80 hover:bg-card/90 shadow-sm"
+      style={{
+        backdropFilter: 'blur(18px) saturate(145%)',
+        WebkitBackdropFilter: 'blur(18px) saturate(145%)',
+      }}
     >
-      {/* Highlighter color bar on top (grid/grouped) or left (list) */}
-      <div
-        className={cn(isList ? 'h-1 sm:h-auto sm:w-1.5 shrink-0' : 'h-1 w-full')}
-        style={{ backgroundColor: inkColor }}
-      />
+      <div className="flex gap-3 sm:gap-3.5 min-w-0">
+        {/* Author Avatar Column (X / Threads feel) */}
+        <Link href={`/profile/${authorId}`} className="shrink-0 pt-0.5">
+          <Avatar className="h-10 w-10 border border-border/50 transition-transform duration-200 group-hover:scale-[1.03]">
+            <AvatarImage src={annotation.authorInfo?.avatarUrl} alt={authorHandle} />
+            <AvatarFallback className="text-xs font-semibold">
+              {authorDisplay.charAt(0).toUpperCase()}
+            </AvatarFallback>
+          </Avatar>
+        </Link>
 
-      <div className="flex flex-col flex-1 min-w-0">
-        {/* Header */}
-        <div className={cn('flex items-start justify-between gap-3 px-4 pt-4', isList ? 'pb-2' : 'pb-3')}>
-          <div className="flex items-center gap-2.5 min-w-0">
-            {!isOwnArchive && annotation.authorInfo ? (
-              <Link href={`/profile/${annotation.authorInfo.id}`} className="shrink-0">
-                <Avatar className="h-8 w-8 border border-border">
-                  <AvatarImage src={annotation.authorInfo.avatarUrl} />
-                  <AvatarFallback>
-                    {(annotation.authorInfo.username || 'U').charAt(0).toUpperCase()}
-                  </AvatarFallback>
-                </Avatar>
-              </Link>
-            ) : (
-              <div
-                className="h-8 w-8 rounded-md border border-black/10 flex items-center justify-center shrink-0"
-                style={{ backgroundColor: `${inkColor}45` }}
-              >
-                <Highlighter className="h-4 w-4 text-foreground/80" />
-              </div>
-            )}
-
-            <div className="min-w-0">
-              <div className="flex items-center gap-1.5 min-w-0">
-                {isOwnArchive ? (
-                  canLinkStory ? (
-                    <Link
-                      href={`/stories/${annotation.storyId}`}
-                      className="text-xs font-semibold text-foreground hover:text-primary truncate"
-                    >
-                      {annotation.storyTitle}
-                    </Link>
-                  ) : (
-                    <span className="text-xs font-semibold text-foreground truncate">
-                      {annotation.storyTitle}
-                    </span>
-                  )
-                ) : (
-                  <Link
-                    href={`/profile/${annotation.authorInfo?.id || annotation.userId}`}
-                    className="text-xs font-semibold text-foreground hover:text-primary truncate"
-                  >
-                    @{annotation.authorInfo?.username || 'reader'}
-                  </Link>
-                )}
+        {/* Main Social Post Content */}
+        <div className="flex-1 min-w-0 space-y-2">
+          {/* Author + Metadata Header Row */}
+          <div className="flex items-start justify-between gap-2 min-w-0">
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-1.5 flex-wrap text-sm leading-tight">
+                <Link
+                  href={`/profile/${authorId}`}
+                  className="font-semibold text-foreground hover:underline truncate max-w-[160px] sm:max-w-[220px]"
+                >
+                  {authorDisplay}
+                </Link>
+                <span className="text-xs text-muted-foreground truncate">@{authorHandle}</span>
                 {timeAgo && (
-                  <span className="text-[11px] text-muted-foreground shrink-0 hidden sm:inline">
-                    · {timeAgo}
+                  <>
+                    <span className="text-xs text-muted-foreground/60" aria-hidden="true">·</span>
+                    <span className="text-xs text-muted-foreground whitespace-nowrap">{timeAgo}</span>
+                  </>
+                )}
+              </div>
+
+              {/* Unboxed Story Attribution Line */}
+              <div className="mt-0.5 flex items-center gap-1.5 text-xs text-muted-foreground min-w-0">
+                <span
+                  className="h-2 w-2 rounded-full shrink-0"
+                  style={{ backgroundColor: inkColor }}
+                  title={`${getColorLabel(inkColor)} highlight`}
+                />
+                {canLinkStory ? (
+                  <Link
+                    href={`/stories/${annotation.storyId}/read/${annotation.chapterId}`}
+                    className="truncate hover:text-primary transition-colors"
+                  >
+                    {annotation.storyTitle}
+                    {annotation.chapterTitle ? ` · ${annotation.chapterTitle}` : ''}
+                  </Link>
+                ) : (
+                  <span className="truncate">
+                    {annotation.storyTitle}
+                    {annotation.chapterTitle ? ` · ${annotation.chapterTitle}` : ''}
                   </span>
                 )}
               </div>
-              <p className="text-[11px] text-muted-foreground truncate">
-                {isOwnArchive
-                  ? annotation.chapterTitle || 'Personal note'
-                  : [annotation.storyTitle, annotation.chapterTitle].filter(Boolean).join(' · ')}
-              </p>
             </div>
-          </div>
 
-          <div className="flex items-center gap-1 shrink-0">
-            {isOwnArchive && (
-              <button
-                type="button"
-                onClick={handleToggleVisibility}
-                title={annotation.visibility === 'public' ? 'Public — click to make private' : 'Private — click to make public'}
-                className="inline-flex items-center gap-1 h-7 px-2 rounded-md border border-border bg-muted/50 text-[10px] font-semibold text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
-              >
-                {annotation.visibility === 'public' ? (
-                  <>
-                    <Globe className="h-3 w-3 text-primary" /> Public
-                  </>
-                ) : (
-                  <>
-                    <Lock className="h-3 w-3" /> Private
-                  </>
-                )}
-              </button>
-            )}
+            {/* Minimal Top-Right Controls */}
+            <div className="flex items-center gap-0.5 shrink-0 -mr-1.5 -mt-1">
+              {isOwnArchive && annotation.visibility === 'private' && (
+                <button
+                  type="button"
+                  onClick={handleToggleVisibility}
+                  className="h-8 w-8 rounded-full flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted/60 transition-colors"
+                  title="Private highlight — tap to make public"
+                  aria-label="Private highlight"
+                >
+                  <Lock className="h-3.5 w-3.5" />
+                </button>
+              )}
 
-            {isOwnArchive && (
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
                   <Button
                     variant="ghost"
                     size="icon"
-                    className="h-7 w-7 text-muted-foreground hover:text-foreground"
-                    aria-label="Highlight options"
+                    className="h-8 w-8 rounded-full text-muted-foreground hover:text-foreground"
+                    aria-label="More options"
                   >
-                    <EllipsisVertical className="h-4 w-4" />
+                    <MoreHorizontal className="h-4 w-4" />
                   </Button>
                 </DropdownMenuTrigger>
-                <DropdownMenuContent align="end" className="w-44">
-                  <DropdownMenuItem onClick={() => onEditFull(annotation)} className="gap-2 text-xs">
-                    <Edit3 className="h-3.5 w-3.5" /> Edit Highlight
+                <DropdownMenuContent align="end" className="w-48">
+                  <DropdownMenuItem onClick={() => setIsFocusOpen(true)} className="gap-2 text-xs">
+                    <Maximize2 className="h-3.5 w-3.5" /> Focus &amp; Listen
                   </DropdownMenuItem>
-                  <DropdownMenuItem onClick={() => setIsEditingNote(true)} className="gap-2 text-xs">
-                    <StickyNote className="h-3.5 w-3.5" /> {annotation.note ? 'Edit Note' : 'Add Note'}
+                  <DropdownMenuItem onClick={() => setIsPosterOpen(true)} className="gap-2 text-xs">
+                    <ImageIcon className="h-3.5 w-3.5" /> Create Quote Image
                   </DropdownMenuItem>
-                  <DropdownMenuItem onClick={handleToggleVisibility} className="gap-2 text-xs">
-                    {annotation.visibility === 'public' ? (
-                      <>
-                        <Lock className="h-3.5 w-3.5" /> Make Private
-                      </>
-                    ) : (
-                      <>
-                        <Globe className="h-3.5 w-3.5" /> Make Public
-                      </>
-                    )}
+                  <DropdownMenuItem onClick={handleCopyQuote} className="gap-2 text-xs">
+                    <Copy className="h-3.5 w-3.5" /> Copy Quote
                   </DropdownMenuItem>
-                  <DropdownMenuSeparator />
-                  <DropdownMenuItem
-                    onClick={() => setIsDeleteOpen(true)}
-                    className="gap-2 text-xs text-destructive focus:text-destructive focus:bg-destructive/10"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" /> Delete
-                  </DropdownMenuItem>
+                  {canLinkStory && (
+                    <DropdownMenuItem asChild className="gap-2 text-xs">
+                      <Link href={`/stories/${annotation.storyId}/read/${annotation.chapterId}`}>
+                        <BookOpen className="h-3.5 w-3.5" /> Open Chapter
+                      </Link>
+                    </DropdownMenuItem>
+                  )}
+                  {isOwnArchive && (
+                    <>
+                      <DropdownMenuSeparator />
+                      <DropdownMenuItem onClick={() => onEditFull(annotation)} className="gap-2 text-xs">
+                        <Edit3 className="h-3.5 w-3.5" /> Edit Highlight
+                      </DropdownMenuItem>
+                      <DropdownMenuItem onClick={() => setIsEditingNote(true)} className="gap-2 text-xs">
+                        <StickyNote className="h-3.5 w-3.5" /> {annotation.note ? 'Edit Note' : 'Add Note'}
+                      </DropdownMenuItem>
+                      <DropdownMenuItem onClick={handleToggleVisibility} className="gap-2 text-xs">
+                        {annotation.visibility === 'public' ? (
+                          <>
+                            <Lock className="h-3.5 w-3.5" /> Make Private
+                          </>
+                        ) : (
+                          <>
+                            <Globe className="h-3.5 w-3.5" /> Make Public
+                          </>
+                        )}
+                      </DropdownMenuItem>
+                      <DropdownMenuSeparator />
+                      <DropdownMenuItem
+                        onClick={() => setIsDeleteOpen(true)}
+                        className="gap-2 text-xs text-destructive focus:text-destructive focus:bg-destructive/10"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" /> Delete
+                      </DropdownMenuItem>
+                    </>
+                  )}
                 </DropdownMenuContent>
               </DropdownMenu>
-            )}
+            </div>
           </div>
-        </div>
 
-        {/* Body */}
-        <div className="px-4 flex-1 flex flex-col gap-3">
-          <blockquote
-            className={cn(
-              'rounded-r-lg border-l-[3px] bg-muted/35 pl-3.5 pr-3 py-2.5 select-text',
-              isList && 'py-2'
-            )}
-            style={{ borderLeftColor: inkColor }}
+          {/* Minimal Editorial Quote Body (zero boxy containers) */}
+          <div
+            role="button"
+            tabIndex={0}
+            onClick={() => setIsFocusOpen(true)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                setIsFocusOpen(true);
+              }
+            }}
+            className="cursor-pointer rounded-xl py-1 transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
-            <p
-              className={cn(
-                'font-serif italic text-foreground leading-relaxed',
-                isList ? 'text-sm line-clamp-2' : 'text-[15px] line-clamp-6'
-              )}
-            >
-              “{annotation.highlightedText}”
+            <p className="font-serif text-[15.5px] sm:text-base leading-relaxed text-foreground select-text">
+              <span
+                className="font-bold mr-1"
+                style={{ color: inkColor }}
+                aria-hidden="true"
+              >
+                “
+              </span>
+              {annotation.highlightedText}
+              <span
+                className="font-bold ml-0.5"
+                style={{ color: inkColor }}
+                aria-hidden="true"
+              >
+                ”
+              </span>
             </p>
-          </blockquote>
+          </div>
 
-          {/* Inline Note Edit */}
+          {/* Reader Note / Caption */}
           {isEditingNote ? (
-            <div className="rounded-lg border border-border bg-background p-2.5 space-y-2">
+            <div className="rounded-xl bg-muted/40 p-2.5 space-y-2 animate-in fade-in duration-150">
               <Textarea
                 value={noteDraft}
                 onChange={(e) => setNoteDraft(e.target.value)}
                 placeholder="Write a personal note..."
-                className="min-h-[64px] text-xs bg-background border-border resize-none"
+                className="min-h-[60px] text-sm bg-background border-border resize-none rounded-lg"
                 disabled={isSavingNote}
               />
               <div className="flex justify-end gap-1.5">
@@ -1522,7 +1527,7 @@ function AnnotationCard({
                   type="button"
                   size="sm"
                   variant="ghost"
-                  className="h-7 text-xs px-2.5"
+                  className="h-7 text-xs px-3 rounded-full"
                   onClick={() => {
                     setNoteDraft(annotation.note || '');
                     setIsEditingNote(false);
@@ -1533,7 +1538,7 @@ function AnnotationCard({
                 <Button
                   type="button"
                   size="sm"
-                  className="h-7 text-xs px-3 gap-1"
+                  className="h-7 text-xs px-3.5 rounded-full gap-1"
                   onClick={handleSaveNote}
                   disabled={isSavingNote}
                 >
@@ -1543,18 +1548,13 @@ function AnnotationCard({
               </div>
             </div>
           ) : annotation.note ? (
-            <div className="flex items-start gap-2 text-xs text-muted-foreground bg-muted/25 border border-border/60 rounded-lg px-3 py-2">
-              <StickyNote className="h-3.5 w-3.5 shrink-0 mt-0.5 text-primary" />
-              <p className={cn('leading-relaxed select-text flex-1', isList ? 'line-clamp-1' : 'line-clamp-3')}>
-                {annotation.note}
-              </p>
-            </div>
+            <p className="text-[13.5px] text-muted-foreground leading-relaxed select-text">
+              {annotation.note}
+            </p>
           ) : null}
-        </div>
 
-        {/* Footer — tightly grouped primary actions on bottom left, compact tools on right */}
-        <div className="mt-3 px-2.5 py-2 border-t border-border bg-muted/20 flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
-          <div className="flex items-center gap-0.5">
+          {/* Clean Social Footer Row (4 balanced icon actions) */}
+          <div className="pt-1 -ml-2 flex items-center justify-between max-w-sm">
             <ReactionButton
               postId={annotation.id}
               authorId={annotation.userId}
@@ -1564,33 +1564,17 @@ function AnnotationCard({
               compact
             />
 
-            <Dialog>
-              <DialogTrigger asChild>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  className="h-8 px-2 gap-1.5 text-xs font-medium text-muted-foreground hover:text-foreground"
-                  title="Replies"
-                >
-                  <MessageSquare className="h-4 w-4" />
-                  <span>{annotation.commentsCount || 0}</span>
-                </Button>
-              </DialogTrigger>
-              <DialogContent className="sm:max-w-lg bg-background border-border">
-                <DialogHeader>
-                  <DialogTitle className="font-headline text-xl">Community Thoughts</DialogTitle>
-                  <DialogDescription className="text-xs">
-                    Replies on this quote from {annotation.storyTitle}
-                  </DialogDescription>
-                </DialogHeader>
-                <AnnotationComments annotationId={annotation.id} />
-                <DialogFooter>
-                  <DialogClose asChild>
-                    <Button variant="outline" size="sm">Close</Button>
-                  </DialogClose>
-                </DialogFooter>
-              </DialogContent>
-            </Dialog>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={() => setIsCommentsOpen(true)}
+              className="h-9 px-2.5 rounded-full gap-1.5 text-xs font-medium text-muted-foreground hover:text-foreground transition-colors"
+              aria-label="Replies"
+            >
+              <MessageCircle className="h-4 w-4" />
+              <span className="tabular-nums">{annotation.commentsCount || 0}</span>
+            </Button>
 
             <Button
               type="button"
@@ -1598,7 +1582,7 @@ function AnnotationCard({
               size="icon"
               onClick={() => onToggleBookmark(annotation.id)}
               className={cn(
-                'h-8 w-8',
+                'h-9 w-9 rounded-full transition-transform active:scale-90',
                 isBookmarked ? 'text-amber-500 hover:text-amber-600' : 'text-muted-foreground hover:text-foreground'
               )}
               title={isBookmarked ? 'Remove from Saved' : 'Save highlight'}
@@ -1606,109 +1590,80 @@ function AnnotationCard({
             >
               <Bookmark className={cn('h-4 w-4', isBookmarked && 'fill-current')} />
             </Button>
-          </div>
 
-          <div className="flex items-center gap-0.5">
             <Button
               type="button"
               variant="ghost"
               size="icon"
-              className="h-8 w-8 text-muted-foreground hover:text-foreground"
-              onClick={handleCopyQuote}
-              title="Copy quote"
-              aria-label="Copy quote"
-            >
-              {copied ? <Check className="h-4 w-4 text-emerald-600" /> : <Copy className="h-4 w-4" />}
-            </Button>
-
-            <Dialog open={isFocusOpen} onOpenChange={setIsFocusOpen}>
-              <DialogTrigger asChild>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className="h-8 w-8 text-muted-foreground hover:text-foreground"
-                  title="Focus view & read aloud"
-                  aria-label="Open focus view"
-                >
-                  <Maximize2 className="h-4 w-4" />
-                </Button>
-              </DialogTrigger>
-              <DialogContent className="sm:max-w-xl bg-background border-border">
-                <DialogHeader>
-                  <DialogTitle className="font-headline text-xl">Focus Reading</DialogTitle>
-                  <DialogDescription className="text-xs">
-                    Adjust text size, switch fonts, or listen read aloud
-                  </DialogDescription>
-                </DialogHeader>
-                <FocusQuoteContent annotation={annotation} isOpen={isFocusOpen} />
-              </DialogContent>
-            </Dialog>
-
-            <Button
-              variant="ghost"
-              size="icon"
-              className="h-8 w-8 text-muted-foreground hover:text-foreground"
-              title="Share to Feed"
-              aria-label="Share to Feed"
+              className="h-9 w-9 rounded-full text-muted-foreground hover:text-foreground transition-transform active:scale-90"
+              title="Share to Threads"
+              aria-label="Share to Threads"
               onClick={handleShareToFeed}
               disabled={isSharingToFeed}
             >
               {isSharingToFeed ? <Loader2 className="h-4 w-4 animate-spin" /> : <Share2 className="h-4 w-4" />}
             </Button>
-
-            {canLinkStory && (
-              <Link href={`/stories/${annotation.storyId}/read/${annotation.chapterId}`}>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className="h-8 w-8 text-muted-foreground hover:text-primary"
-                  title="Open chapter"
-                  aria-label="Open chapter"
-                >
-                  <BookOpen className="h-4 w-4" />
-                </Button>
-              </Link>
-            )}
-
-            <Dialog open={isPosterOpen} onOpenChange={setIsPosterOpen}>
-              <DialogTrigger asChild>
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className="h-8 w-8 text-muted-foreground hover:text-foreground"
-                  title="Create quote image"
-                  aria-label="Create quote image"
-                >
-                  <ImageIcon className="h-4 w-4" />
-                </Button>
-              </DialogTrigger>
-              <DialogContent className="sm:max-w-md bg-background border-border">
-                <DialogHeader>
-                  <DialogTitle className="font-headline text-xl">Quote Card Studio</DialogTitle>
-                  <DialogDescription className="text-xs">
-                    Choose a theme and typeface, then download a shareable PNG
-                  </DialogDescription>
-                </DialogHeader>
-                <HighlightPoster annotation={annotation} />
-              </DialogContent>
-            </Dialog>
           </div>
         </div>
       </div>
 
-      {/* Delete confirmation dialog */}
+      {/* Replies Dialog */}
+      <Dialog open={isCommentsOpen} onOpenChange={setIsCommentsOpen}>
+        <DialogContent className="sm:max-w-lg bg-background border-border rounded-2xl">
+          <DialogHeader>
+            <DialogTitle className="font-headline text-xl">Replies</DialogTitle>
+            <DialogDescription className="text-xs truncate">
+              {annotation.storyTitle}
+            </DialogDescription>
+          </DialogHeader>
+          <AnnotationComments annotationId={annotation.id} />
+          <DialogFooter>
+            <DialogClose asChild>
+              <Button variant="outline" size="sm" className="rounded-full">Close</Button>
+            </DialogClose>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Focus Reading Dialog */}
+      <Dialog open={isFocusOpen} onOpenChange={setIsFocusOpen}>
+        <DialogContent className="sm:max-w-xl bg-background border-border rounded-2xl">
+          <DialogHeader>
+            <DialogTitle className="font-headline text-xl">Focus Reading</DialogTitle>
+            <DialogDescription className="text-xs">
+              Adjust text size, typeface, or listen aloud
+            </DialogDescription>
+          </DialogHeader>
+          <FocusQuoteContent annotation={annotation} isOpen={isFocusOpen} />
+        </DialogContent>
+      </Dialog>
+
+      {/* Quote Card Studio Dialog */}
+      <Dialog open={isPosterOpen} onOpenChange={setIsPosterOpen}>
+        <DialogContent className="sm:max-w-md bg-background border-border rounded-2xl">
+          <DialogHeader>
+            <DialogTitle className="font-headline text-xl">Quote Card Studio</DialogTitle>
+            <DialogDescription className="text-xs">
+              Choose a theme and typeface, then download a shareable PNG
+            </DialogDescription>
+          </DialogHeader>
+          <HighlightPoster annotation={annotation} />
+        </DialogContent>
+      </Dialog>
+
+      {/* Delete Confirmation Dialog */}
       <AlertDialog open={isDeleteOpen} onOpenChange={setIsDeleteOpen}>
-        <AlertDialogContent>
+        <AlertDialogContent className="rounded-2xl">
           <AlertDialogHeader>
             <AlertDialogTitle>Delete this highlight?</AlertDialogTitle>
             <AlertDialogDescription>
-              This removes the quote and its note from your collection permanently.
+              This permanently removes the quote and its note from your collection.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel>Keep it</AlertDialogCancel>
+            <AlertDialogCancel className="rounded-full">Keep it</AlertDialogCancel>
             <AlertDialogAction
-              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              className="rounded-full bg-destructive text-destructive-foreground hover:bg-destructive/90"
               onClick={handleDelete}
             >
               Delete
@@ -1733,16 +1688,18 @@ export default function AnnotationFeed() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [retryToken, setRetryToken] = useState(0);
 
-  // Discovery controls
+  // Compact icon-driven controls
+  const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedColor, setSelectedColor] = useState<string>('all');
   const [selectedStory, setSelectedStory] = useState<string>('all');
   const [onlyWithNotes, setOnlyWithNotes] = useState(false);
   const [sortMode, setSortMode] = useState<SortMode>('newest');
-  const [viewMode, setViewMode] = useState<ViewMode>('grid');
+  const [viewMode, setViewMode] = useState<ViewMode>('feed');
   const [collapsedStories, setCollapsedStories] = useState<Record<string, boolean>>({});
+  const searchInputRef = useRef<HTMLInputElement | null>(null);
 
-  // Editor modal (create or full edit)
+  // Composer modal (create or edit)
   const [isEditorOpen, setIsEditorOpen] = useState(false);
   const [editingAnnotation, setEditingAnnotation] = useState<Annotation | null>(null);
   const [isSavingEditor, setIsSavingEditor] = useState(false);
@@ -1785,13 +1742,7 @@ export default function AnnotationFeed() {
     [storageKey, showIsland]
   );
 
-  // Spotlight Quote
-  const [spotlightIndex, setSpotlightIndex] = useState(0);
-  const [isSpotlightPosterOpen, setIsSpotlightPosterOpen] = useState(false);
-  const [isSpotlightFocusOpen, setIsSpotlightFocusOpen] = useState(false);
-  const hasSeededSpotlight = useRef(false);
-
-  // Community highlights (single-field query)
+  // Community highlights
   useEffect(() => {
     const activeDb = db;
     if (!activeDb) {
@@ -1823,7 +1774,7 @@ export default function AnnotationFeed() {
     return () => unsubscribe();
   }, [retryToken]);
 
-  // Own highlights (single-field query)
+  // Own highlights
   useEffect(() => {
     const activeDb = db;
     if (!activeDb || !user) {
@@ -1867,25 +1818,6 @@ export default function AnnotationFeed() {
     return savedIds.map((id) => lookup.get(id)).filter(Boolean) as Annotation[];
   }, [allAnnotations, savedIds]);
 
-  useEffect(() => {
-    if (!hasSeededSpotlight.current && communityAnnotations.length > 0) {
-      hasSeededSpotlight.current = true;
-      setSpotlightIndex(Math.floor(Math.random() * communityAnnotations.length));
-    }
-  }, [communityAnnotations]);
-
-  const spotlight = useMemo(() => {
-    const pool = communityAnnotations.length > 0 ? communityAnnotations : myAnnotations;
-    if (pool.length === 0) return null;
-    return pool[spotlightIndex % pool.length];
-  }, [communityAnnotations, myAnnotations, spotlightIndex]);
-
-  const handleShuffleSpotlight = () => {
-    const pool = communityAnnotations.length > 0 ? communityAnnotations : myAnnotations;
-    if (pool.length <= 1) return;
-    setSpotlightIndex((prev) => (prev + 1 + Math.floor(Math.random() * Math.max(1, pool.length - 1))) % pool.length);
-  };
-
   const sourceList = useMemo(() => {
     if (activeTab === 'mine') return myAnnotations;
     if (activeTab === 'saved') return savedAnnotations;
@@ -1922,17 +1854,6 @@ export default function AnnotationFeed() {
     }
     return Array.from(set).sort((a, b) => a.localeCompare(b));
   }, [allAnnotations]);
-
-  const stats = useMemo(() => {
-    const storySet = new Set(sourceList.map((a) => (a.storyTitle || '').trim()).filter(Boolean));
-    const notesCount = sourceList.filter((a) => Boolean(a.note?.trim())).length;
-    return {
-      total: sourceList.length,
-      stories: storySet.size,
-      notes: notesCount,
-      saved: savedAnnotations.length,
-    };
-  }, [sourceList, savedAnnotations.length]);
 
   const filteredAnnotations = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -2000,7 +1921,8 @@ export default function AnnotationFeed() {
     (selectedColor !== 'all' ? 1 : 0) +
     (selectedStory !== 'all' ? 1 : 0) +
     (onlyWithNotes ? 1 : 0) +
-    (sortMode !== 'newest' ? 1 : 0);
+    (sortMode !== 'newest' ? 1 : 0) +
+    (viewMode !== 'feed' ? 1 : 0);
 
   const clearAllFilters = () => {
     setSearchQuery('');
@@ -2008,11 +1930,22 @@ export default function AnnotationFeed() {
     setSelectedStory('all');
     setOnlyWithNotes(false);
     setSortMode('newest');
+    setViewMode('feed');
+  };
+
+  const handleToggleSearch = () => {
+    if (isSearchOpen) {
+      setSearchQuery('');
+      setIsSearchOpen(false);
+    } else {
+      setIsSearchOpen(true);
+      setTimeout(() => searchInputRef.current?.focus(), 60);
+    }
   };
 
   const openCreateModal = () => {
     if (!user) {
-      toast({ title: 'Sign in first', description: 'Sign in to add your own highlights.' });
+      toast({ title: 'Sign in first', description: 'Sign in to post your own highlights.' });
       return;
     }
     setEditingAnnotation(null);
@@ -2068,7 +2001,7 @@ export default function AnnotationFeed() {
           commentsCount: 0,
           timestamp: serverTimestamp(),
         });
-        showIsland({ title: 'Highlight added', type: 'success' });
+        showIsland({ title: 'Highlight posted', type: 'success' });
         if (payload.visibility === 'private') {
           setActiveTab('mine');
         }
@@ -2086,7 +2019,6 @@ export default function AnnotationFeed() {
     }
   };
 
-  // Export current view as Markdown, Plain Text, or clipboard
   const handleExport = async (format: 'md' | 'txt' | 'copy') => {
     if (filteredAnnotations.length === 0) {
       toast({ title: 'Nothing to export', description: 'There are no highlights in this view yet.' });
@@ -2142,38 +2074,37 @@ export default function AnnotationFeed() {
           {groupedByStory.map(([storyTitle, items]) => {
             const isCollapsed = Boolean(collapsedStories[storyTitle]);
             return (
-              <section key={storyTitle} className="bg-card border border-border rounded-xl overflow-hidden">
+              <section key={storyTitle} className="space-y-2.5">
                 <button
                   type="button"
                   onClick={() =>
                     setCollapsedStories((prev) => ({ ...prev, [storyTitle]: !prev[storyTitle] }))
                   }
-                  className="w-full px-4 py-3 flex items-center justify-between gap-3 bg-muted/40 hover:bg-muted/70 transition-colors text-left border-b border-border"
+                  className="w-full px-3 py-2 rounded-xl flex items-center justify-between gap-3 bg-muted/35 hover:bg-muted/60 transition-colors text-left"
                 >
-                  <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="flex items-center gap-2 min-w-0">
                     {isCollapsed ? (
                       <ChevronRight className="h-4 w-4 text-muted-foreground shrink-0" />
                     ) : (
                       <ChevronDown className="h-4 w-4 text-muted-foreground shrink-0" />
                     )}
                     <BookOpen className="h-4 w-4 text-primary shrink-0" />
-                    <h3 className="text-sm font-headline font-bold text-foreground truncate">
+                    <h3 className="text-sm font-headline font-semibold text-foreground truncate">
                       {storyTitle}
                     </h3>
                   </div>
-                  <span className="text-xs font-medium text-muted-foreground shrink-0">
-                    {items.length} {items.length === 1 ? 'quote' : 'quotes'}
+                  <span className="text-xs text-muted-foreground shrink-0 tabular-nums">
+                    {items.length}
                   </span>
                 </button>
                 {!isCollapsed && (
-                  <div className="p-4 grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+                  <div className="space-y-3 animate-in fade-in duration-200">
                     {items.map((anno) => (
                       <AnnotationCard
                         key={anno.id}
                         annotation={anno}
                         isOwnArchive={user?.id === anno.userId}
                         isBookmarked={savedIds.includes(anno.id)}
-                        viewMode="grid"
                         onToggleBookmark={toggleBookmark}
                         onEditFull={openEditModal}
                       />
@@ -2188,20 +2119,13 @@ export default function AnnotationFeed() {
     }
 
     return (
-      <div
-        className={cn(
-          viewMode === 'list'
-            ? 'flex flex-col gap-3'
-            : 'grid gap-4 sm:gap-5 md:grid-cols-2 lg:grid-cols-3'
-        )}
-      >
+      <div className="space-y-3.5">
         {list.map((anno) => (
           <AnnotationCard
             key={anno.id}
             annotation={anno}
             isOwnArchive={user?.id === anno.userId}
             isBookmarked={savedIds.includes(anno.id)}
-            viewMode={viewMode}
             onToggleBookmark={toggleBookmark}
             onEditFull={openEditModal}
           />
@@ -2220,374 +2144,244 @@ export default function AnnotationFeed() {
   }
 
   return (
-    <div className="w-full min-w-0 space-y-6 pb-24">
-      {/* Editorial Header Bar */}
-      <header className="bg-card border border-border rounded-xl p-5 sm:p-6 flex flex-col gap-5">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="space-y-1">
-            <h1 className="text-2xl sm:text-3xl font-headline font-bold tracking-tight text-foreground">
-              Highlights
-            </h1>
-            <p className="text-sm text-muted-foreground">
-              Collect favorite lines, write notes, organize by story, and export your reading notebook.
-            </p>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            <DropdownMenu>
-              <DropdownMenuTrigger asChild>
-                <Button variant="outline" size="sm" className="h-9 gap-2">
-                  <Download className="h-4 w-4" /> Export
-                </Button>
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="w-48">
-                <DropdownMenuItem onClick={() => handleExport('md')} className="gap-2 text-xs">
-                  <FileText className="h-3.5 w-3.5" /> Download Markdown (.md)
-                </DropdownMenuItem>
-                <DropdownMenuItem onClick={() => handleExport('txt')} className="gap-2 text-xs">
-                  <Download className="h-3.5 w-3.5" /> Download Text (.txt)
-                </DropdownMenuItem>
-                <DropdownMenuSeparator />
-                <DropdownMenuItem onClick={() => handleExport('copy')} className="gap-2 text-xs">
-                  <Copy className="h-3.5 w-3.5" /> Copy All Visible
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
-
-            <Button size="sm" className="h-9 gap-2" onClick={openCreateModal}>
-              <PlusCircle className="h-4 w-4" /> New Highlight
-            </Button>
-          </div>
-        </div>
-
-        {/* Compact Summary Stats */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-4 border-t border-border">
-          <div className="rounded-lg bg-muted/40 border border-border/60 px-3.5 py-2.5">
-            <p className="text-[11px] font-medium text-muted-foreground">Quotes in view</p>
-            <p className="text-xl font-headline font-bold text-foreground mt-0.5">{stats.total}</p>
-          </div>
-          <div className="rounded-lg bg-muted/40 border border-border/60 px-3.5 py-2.5">
-            <p className="text-[11px] font-medium text-muted-foreground">Stories</p>
-            <p className="text-xl font-headline font-bold text-foreground mt-0.5">{stats.stories}</p>
-          </div>
-          <div className="rounded-lg bg-muted/40 border border-border/60 px-3.5 py-2.5">
-            <p className="text-[11px] font-medium text-muted-foreground">With notes</p>
-            <p className="text-xl font-headline font-bold text-foreground mt-0.5">{stats.notes}</p>
-          </div>
-          <div className="rounded-lg bg-muted/40 border border-border/60 px-3.5 py-2.5">
-            <p className="text-[11px] font-medium text-muted-foreground">Saved</p>
-            <p className="text-xl font-headline font-bold text-foreground mt-0.5">{stats.saved}</p>
-          </div>
-        </div>
-      </header>
-
-      {/* Featured Quote Spotlight */}
-      {spotlight && (
-        <section className="bg-card border border-border rounded-xl overflow-hidden flex flex-col sm:flex-row">
-          <div
-            className="h-1.5 sm:h-auto sm:w-2 shrink-0"
-            style={{ backgroundColor: getSafeColor(spotlight.highlightColor) }}
-          />
-          <div className="p-5 sm:p-6 flex-1 min-w-0 flex flex-col gap-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground inline-flex items-center gap-1.5">
-                <Quote className="h-3.5 w-3.5 text-primary" /> Featured Quote
-              </span>
-
-              <div className="flex items-center gap-1.5">
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={handleShuffleSpotlight}
-                  className="h-8 gap-1.5 text-xs"
-                >
-                  <Shuffle className="h-3.5 w-3.5" /> Shuffle
-                </Button>
-
-                <Dialog open={isSpotlightFocusOpen} onOpenChange={setIsSpotlightFocusOpen}>
-                  <DialogTrigger asChild>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="icon"
-                      className="h-8 w-8"
-                      title="Read aloud & focus mode"
-                      aria-label="Open featured quote focus mode"
-                    >
-                      <Volume2 className="h-3.5 w-3.5" />
-                    </Button>
-                  </DialogTrigger>
-                  <DialogContent className="sm:max-w-xl bg-background border-border">
-                    <DialogHeader>
-                      <DialogTitle className="font-headline text-xl">Focus Reading</DialogTitle>
-                      <DialogDescription className="text-xs">
-                        Adjust text size, switch fonts, or listen read aloud
-                      </DialogDescription>
-                    </DialogHeader>
-                    <FocusQuoteContent annotation={spotlight} isOpen={isSpotlightFocusOpen} />
-                  </DialogContent>
-                </Dialog>
-
-                <Dialog open={isSpotlightPosterOpen} onOpenChange={setIsSpotlightPosterOpen}>
-                  <DialogTrigger asChild>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="icon"
-                      className="h-8 w-8"
-                      title="Create quote image"
-                      aria-label="Open featured quote card studio"
-                    >
-                      <ImageIcon className="h-3.5 w-3.5" />
-                    </Button>
-                  </DialogTrigger>
-                  <DialogContent className="sm:max-w-md bg-background border-border">
-                    <DialogHeader>
-                      <DialogTitle className="font-headline text-xl">Quote Card Studio</DialogTitle>
-                      <DialogDescription className="text-xs">
-                        Choose a theme and typeface, then download a shareable PNG
-                      </DialogDescription>
-                    </DialogHeader>
-                    <HighlightPoster annotation={spotlight} />
-                  </DialogContent>
-                </Dialog>
-              </div>
-            </div>
-
-            <blockquote className="select-text">
-              <p className="font-serif italic text-lg sm:text-xl text-foreground leading-relaxed line-clamp-3">
-                “{spotlight.highlightedText}”
-              </p>
-            </blockquote>
-
-            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-              <p className="text-xs text-muted-foreground min-w-0 truncate">
-                <span className="font-semibold text-foreground">{spotlight.storyTitle}</span>
-                {spotlight.chapterTitle ? ` · ${spotlight.chapterTitle}` : ''}
-                {spotlight.authorInfo?.username ? ` · @${spotlight.authorInfo.username}` : ''}
-              </p>
-              {hasRealStoryLink(spotlight) && (
-                <Link href={`/stories/${spotlight.storyId}/read/${spotlight.chapterId}`}>
-                  <Button variant="link" size="sm" className="h-auto p-0 text-xs font-semibold gap-1">
-                    Read Chapter <BookOpen className="h-3.5 w-3.5" />
-                  </Button>
-                </Link>
-              )}
-            </div>
-          </div>
-        </section>
-      )}
-
-      {/* Tabs + Organization Toolbar */}
+    <div className="w-full min-w-0 max-w-2xl mx-auto space-y-4 pb-24">
       <Tabs
         value={activeTab}
         onValueChange={(val) => setActiveTab(val as 'community' | 'mine' | 'saved')}
         className="w-full space-y-4"
       >
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
-          <TabsList className="rounded-lg bg-muted border border-border h-10 p-1 w-full md:w-auto">
-            <TabsTrigger value="community" className="rounded-md flex-1 md:flex-initial text-xs font-semibold gap-1.5 px-3.5">
-              <Globe className="h-3.5 w-3.5" /> Community
-              <span className="text-[11px] text-muted-foreground">{communityAnnotations.length}</span>
-            </TabsTrigger>
-            <TabsTrigger value="mine" className="rounded-md flex-1 md:flex-initial text-xs font-semibold gap-1.5 px-3.5">
-              <Lock className="h-3.5 w-3.5" /> My Highlights
-              {user && <span className="text-[11px] text-muted-foreground">{myAnnotations.length}</span>}
-            </TabsTrigger>
-            <TabsTrigger value="saved" className="rounded-md flex-1 md:flex-initial text-xs font-semibold gap-1.5 px-3.5">
-              <Bookmark className="h-3.5 w-3.5" /> Saved
-              <span className="text-[11px] text-muted-foreground">{savedAnnotations.length}</span>
-            </TabsTrigger>
-          </TabsList>
+        {/* Dynamic Compact Icon Header Toolbar */}
+        <div
+          className="rounded-2xl border border-border/50 bg-card/75 px-2 py-1.5 shadow-sm transition-all duration-300"
+          style={{
+            backdropFilter: 'blur(18px) saturate(145%)',
+            WebkitBackdropFilter: 'blur(18px) saturate(145%)',
+          }}
+        >
+          <div className="flex items-center justify-between gap-2">
+            {/* Animated Segment Tabs */}
+            <TabsList className="bg-transparent p-0 h-auto gap-1 shrink min-w-0 overflow-x-auto scrollbar-none">
+              <TabsTrigger
+                value="community"
+                className="rounded-xl px-3 py-2 text-xs font-semibold whitespace-nowrap shrink-0 transition-all duration-200 data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-sm"
+              >
+                Community
+              </TabsTrigger>
+              <TabsTrigger
+                value="mine"
+                className="rounded-xl px-3 py-2 text-xs font-semibold whitespace-nowrap shrink-0 transition-all duration-200 data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-sm"
+              >
+                Mine
+              </TabsTrigger>
+              <TabsTrigger
+                value="saved"
+                className="rounded-xl px-3 py-2 text-xs font-semibold whitespace-nowrap shrink-0 transition-all duration-200 data-[state=active]:bg-background data-[state=active]:text-foreground data-[state=active]:shadow-sm"
+              >
+                Saved
+              </TabsTrigger>
+            </TabsList>
 
-          {/* View Mode Switcher */}
-          <div className="flex items-center justify-end gap-2">
-            <span className="text-xs text-muted-foreground hidden sm:inline">View</span>
-            <div className="inline-flex rounded-md border border-border bg-muted p-0.5">
-              <button
+            {/* Animated Icon Action Buttons */}
+            <div className="flex items-center gap-1 shrink-0">
+              <Button
                 type="button"
-                onClick={() => setViewMode('grid')}
+                variant="ghost"
+                size="icon"
+                onClick={handleToggleSearch}
                 className={cn(
-                  'inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded text-xs font-medium transition-colors',
-                  viewMode === 'grid'
-                    ? 'bg-background text-foreground shadow-sm'
-                    : 'text-muted-foreground hover:text-foreground'
+                  'h-9 w-9 rounded-full transition-all duration-200 active:scale-90',
+                  isSearchOpen || searchQuery ? 'bg-primary/15 text-primary' : 'text-muted-foreground hover:text-foreground'
                 )}
-                title="Card grid"
+                title="Search highlights"
+                aria-label="Search highlights"
               >
-                <LayoutGrid className="h-3.5 w-3.5" /> Grid
-              </button>
-              <button
-                type="button"
-                onClick={() => setViewMode('list')}
-                className={cn(
-                  'inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded text-xs font-medium transition-colors',
-                  viewMode === 'list'
-                    ? 'bg-background text-foreground shadow-sm'
-                    : 'text-muted-foreground hover:text-foreground'
-                )}
-                title="Compact list"
-              >
-                <List className="h-3.5 w-3.5" /> List
-              </button>
-              <button
-                type="button"
-                onClick={() => setViewMode('grouped')}
-                className={cn(
-                  'inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded text-xs font-medium transition-colors',
-                  viewMode === 'grouped'
-                    ? 'bg-background text-foreground shadow-sm'
-                    : 'text-muted-foreground hover:text-foreground'
-                )}
-                title="Group by story"
-              >
-                <FolderOpen className="h-3.5 w-3.5" /> By Story
-              </button>
-            </div>
-          </div>
-        </div>
+                {isSearchOpen ? <X className="h-4 w-4" /> : <Search className="h-4 w-4" />}
+              </Button>
 
-        {/* Search, Story, Color, Notes & Sort Toolbar */}
-        <div className="bg-card border border-border rounded-xl p-3.5 space-y-3">
-          <div className="grid grid-cols-1 md:grid-cols-12 gap-2.5">
-            {/* Search */}
-            <div className="relative md:col-span-6">
-              <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground pointer-events-none" />
-              <Input
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search quotes, stories, notes, or @readers..."
-                className="pl-9 pr-8 h-9 bg-background border-border text-sm"
-              />
-              {searchQuery && (
-                <button
-                  type="button"
-                  onClick={() => setSearchQuery('')}
-                  className="absolute right-2 top-1/2 -translate-y-1/2 h-6 w-6 rounded flex items-center justify-center text-muted-foreground hover:text-foreground"
-                  aria-label="Clear search"
-                >
-                  <X className="h-3.5 w-3.5" />
-                </button>
-              )}
-            </div>
-
-            {/* Story Select */}
-            <div className="md:col-span-3">
-              <select
-                value={selectedStory}
-                onChange={(e) => setSelectedStory(e.target.value)}
-                aria-label="Filter by story"
-                className="w-full h-9 rounded-md border border-border bg-background px-3 text-xs font-medium text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
-              >
-                <option value="all">All stories ({availableStories.length})</option>
-                {availableStories.map((s) => (
-                  <option key={s.title} value={s.title}>
-                    {s.title} ({s.count})
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            {/* Sort Select */}
-            <div className="relative md:col-span-3">
-              <ArrowUpDown className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground pointer-events-none" />
-              <select
-                value={sortMode}
-                onChange={(e) => setSortMode(e.target.value as SortMode)}
-                aria-label="Sort highlights"
-                className="w-full h-9 rounded-md border border-border bg-background pl-8 pr-3 text-xs font-medium text-foreground focus:outline-none focus:ring-2 focus:ring-ring"
-              >
-                <option value="newest">Sort: Newest</option>
-                <option value="oldest">Sort: Oldest</option>
-                <option value="loved">Sort: Most Loved</option>
-                <option value="discussed">Sort: Most Discussed</option>
-                <option value="shortest">Sort: Shortest</option>
-                <option value="longest">Sort: Longest</option>
-              </select>
-            </div>
-          </div>
-
-          {/* Second Row: Color Swatches + Has Note + Reset */}
-          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-border/70">
-            <div className="flex flex-wrap items-center gap-1.5">
-              <button
-                type="button"
-                onClick={() => setSelectedColor('all')}
-                className={cn(
-                  'h-7 px-2.5 rounded-md border text-xs font-medium transition-colors',
-                  selectedColor === 'all'
-                    ? 'bg-foreground text-background border-foreground'
-                    : 'bg-background text-muted-foreground border-border hover:text-foreground'
-                )}
-              >
-                All colors
-              </button>
-              {availableColors.map(({ color, count, label }) => {
-                const active = selectedColor === color;
-                return (
-                  <button
-                    key={color}
+              {/* Compact Filter / View / Export Icon Menu */}
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button
                     type="button"
-                    onClick={() => setSelectedColor(active ? 'all' : color)}
+                    variant="ghost"
+                    size="icon"
                     className={cn(
-                      'inline-flex items-center gap-1.5 h-7 px-2.5 rounded-md border text-xs font-medium transition-colors',
-                      active
-                        ? 'bg-foreground text-background border-foreground'
-                        : 'bg-background text-foreground border-border hover:bg-muted'
+                      'relative h-9 w-9 rounded-full transition-all duration-200 active:scale-90',
+                      activeFiltersCount > 0 ? 'bg-primary/15 text-primary' : 'text-muted-foreground hover:text-foreground'
                     )}
+                    title="Filter & sort"
+                    aria-label="Filter and sort highlights"
                   >
-                    <span
-                      className="h-3 w-3 rounded-sm border border-black/15"
-                      style={{ backgroundColor: color }}
-                    />
-                    <span>{label}</span>
-                    <span className="opacity-65 text-[11px]">{count}</span>
-                  </button>
-                );
-              })}
+                    <SlidersHorizontal className="h-4 w-4" />
+                    {activeFiltersCount > 0 && (
+                      <span className="absolute top-1.5 right-1.5 h-1.5 w-1.5 rounded-full bg-primary" />
+                    )}
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="w-60 rounded-2xl p-1.5">
+                  <DropdownMenuLabel className="text-[11px] font-semibold text-muted-foreground px-2 py-1">
+                    Sort by
+                  </DropdownMenuLabel>
+                  {(
+                    [
+                      { id: 'newest', label: 'Newest' },
+                      { id: 'loved', label: 'Most loved' },
+                      { id: 'discussed', label: 'Most discussed' },
+                      { id: 'oldest', label: 'Oldest' },
+                    ] as const
+                  ).map((item) => (
+                    <DropdownMenuItem
+                      key={item.id}
+                      onClick={() => setSortMode(item.id)}
+                      className="flex items-center justify-between text-xs rounded-xl"
+                    >
+                      <span>{item.label}</span>
+                      {sortMode === item.id && <Check className="h-3.5 w-3.5 text-primary" />}
+                    </DropdownMenuItem>
+                  ))}
 
-              <button
+                  <DropdownMenuSeparator />
+                  <DropdownMenuLabel className="text-[11px] font-semibold text-muted-foreground px-2 py-1">
+                    View &amp; Filters
+                  </DropdownMenuLabel>
+                  <DropdownMenuItem
+                    onClick={() => setViewMode((prev) => (prev === 'feed' ? 'grouped' : 'feed'))}
+                    className="flex items-center justify-between text-xs rounded-xl"
+                  >
+                    <span className="inline-flex items-center gap-2">
+                      <FolderOpen className="h-3.5 w-3.5" /> Group by story
+                    </span>
+                    {viewMode === 'grouped' && <Check className="h-3.5 w-3.5 text-primary" />}
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    onClick={() => setOnlyWithNotes((prev) => !prev)}
+                    className="flex items-center justify-between text-xs rounded-xl"
+                  >
+                    <span className="inline-flex items-center gap-2">
+                      <StickyNote className="h-3.5 w-3.5" /> With notes only
+                    </span>
+                    {onlyWithNotes && <Check className="h-3.5 w-3.5 text-primary" />}
+                  </DropdownMenuItem>
+
+                  {availableColors.length > 0 && (
+                    <div className="px-2 py-2 flex items-center gap-1.5 flex-wrap">
+                      <button
+                        type="button"
+                        onClick={() => setSelectedColor('all')}
+                        className={cn(
+                          'h-5 px-2 rounded-full text-[10px] font-medium border transition-colors',
+                          selectedColor === 'all'
+                            ? 'bg-foreground text-background border-foreground'
+                            : 'border-border text-muted-foreground'
+                        )}
+                      >
+                        All
+                      </button>
+                      {availableColors.map(({ color, label }) => {
+                        const active = selectedColor === color;
+                        return (
+                          <button
+                            key={color}
+                            type="button"
+                            onClick={() => setSelectedColor(active ? 'all' : color)}
+                            title={label}
+                            className={cn(
+                              'h-5 w-5 rounded-full transition-transform',
+                              active ? 'scale-110 ring-2 ring-foreground/80' : 'opacity-80 hover:opacity-100'
+                            )}
+                            style={{ backgroundColor: color }}
+                          />
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  {availableStories.length > 1 && (
+                    <div className="px-2 pb-1.5">
+                      <select
+                        value={selectedStory}
+                        onChange={(e) => setSelectedStory(e.target.value)}
+                        aria-label="Filter by story"
+                        className="w-full h-8 rounded-lg border border-border bg-background px-2 text-xs text-foreground"
+                      >
+                        <option value="all">All stories</option>
+                        {availableStories.map((s) => (
+                          <option key={s.title} value={s.title}>
+                            {s.title} ({s.count})
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
+
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem onClick={() => handleExport('md')} className="gap-2 text-xs rounded-xl">
+                    <FileText className="h-3.5 w-3.5" /> Export Markdown
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onClick={() => handleExport('copy')} className="gap-2 text-xs rounded-xl">
+                    <Download className="h-3.5 w-3.5" /> Copy Visible Quotes
+                  </DropdownMenuItem>
+
+                  {activeFiltersCount > 0 && (
+                    <>
+                      <DropdownMenuSeparator />
+                      <DropdownMenuItem onClick={clearAllFilters} className="gap-2 text-xs text-primary rounded-xl">
+                        <RotateCcw className="h-3.5 w-3.5" /> Reset Filters
+                      </DropdownMenuItem>
+                    </>
+                  )}
+                </DropdownMenuContent>
+              </DropdownMenu>
+
+              <Button
                 type="button"
-                onClick={() => setOnlyWithNotes((prev) => !prev)}
-                className={cn(
-                  'inline-flex items-center gap-1.5 h-7 px-2.5 rounded-md border text-xs font-medium transition-colors',
-                  onlyWithNotes
-                    ? 'bg-primary text-primary-foreground border-primary'
-                    : 'bg-background text-muted-foreground border-border hover:text-foreground'
-                )}
+                size="icon"
+                onClick={openCreateModal}
+                className="h-9 w-9 rounded-full shadow-sm transition-all duration-200 hover:scale-105 active:scale-95"
+                title="New highlight"
+                aria-label="New highlight"
               >
-                <StickyNote className="h-3.5 w-3.5" /> With notes
-              </button>
-            </div>
-
-            <div className="flex items-center gap-3 text-xs text-muted-foreground">
-              <span>
-                Showing <strong className="text-foreground">{filteredAnnotations.length}</strong> of{' '}
-                {sourceList.length}
-              </span>
-              {activeFiltersCount > 0 && (
-                <button
-                  type="button"
-                  onClick={clearAllFilters}
-                  className="inline-flex items-center gap-1 text-primary font-semibold hover:underline"
-                >
-                  <RotateCcw className="h-3 w-3" /> Reset
-                </button>
-              )}
+                <Plus className="h-4 w-4" />
+              </Button>
             </div>
           </div>
+
+          {/* Smooth Collapsible Inline Search Input */}
+          {(isSearchOpen || searchQuery.trim().length > 0) && (
+            <div className="mt-2 pt-2 border-t border-border/40 animate-in fade-in slide-in-from-top-1 duration-200">
+              <div className="relative">
+                <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground pointer-events-none" />
+                <Input
+                  ref={searchInputRef}
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Search quotes, stories, or @readers..."
+                  className="h-9 pl-9 pr-8 rounded-xl bg-background/80 border-border/40 text-sm"
+                />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setSearchQuery('')}
+                    className="absolute right-2 top-1/2 -translate-y-1/2 h-6 w-6 rounded-full flex items-center justify-center text-muted-foreground hover:text-foreground"
+                    aria-label="Clear search"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
         </div>
 
         {/* Error banner */}
         {loadError && (
-          <div className="rounded-xl border border-destructive/40 bg-destructive/5 px-4 py-3 flex items-center justify-between gap-3 text-sm">
+          <div className="rounded-2xl border border-destructive/40 bg-destructive/5 px-4 py-3 flex items-center justify-between gap-3 text-sm">
             <span className="text-destructive font-medium">{loadError}</span>
             <Button
               variant="outline"
               size="sm"
               onClick={() => setRetryToken((prev) => prev + 1)}
-              className="gap-1.5"
+              className="gap-1.5 rounded-full"
             >
               <RotateCcw className="h-3.5 w-3.5" /> Try Again
             </Button>
@@ -2597,42 +2391,41 @@ export default function AnnotationFeed() {
         {/* Community Tab */}
         <TabsContent value="community" className="mt-0 focus-visible:outline-none">
           {isLoadingCommunity ? (
-            <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+            <div className="space-y-3.5">
               {[0, 1, 2].map((i) => (
-                <div key={i} className="bg-card border border-border rounded-xl p-5 space-y-3 animate-pulse">
-                  <div className="flex items-center gap-2.5">
-                    <div className="h-8 w-8 rounded-full bg-muted" />
+                <div key={i} className="rounded-2xl border border-border/40 bg-card/60 p-4 space-y-3 animate-pulse">
+                  <div className="flex items-center gap-3">
+                    <div className="h-10 w-10 rounded-full bg-muted" />
                     <div className="space-y-1.5 flex-1">
-                      <div className="h-3 w-24 rounded bg-muted" />
-                      <div className="h-2.5 w-36 rounded bg-muted" />
+                      <div className="h-3 w-28 rounded bg-muted" />
+                      <div className="h-2.5 w-40 rounded bg-muted" />
                     </div>
                   </div>
-                  <div className="h-16 rounded bg-muted" />
-                  <div className="h-6 rounded bg-muted" />
+                  <div className="h-14 rounded-xl bg-muted/60" />
                 </div>
               ))}
             </div>
           ) : (
             renderCollection(
               filteredAnnotations,
-              <div className="bg-card border border-dashed border-border rounded-xl py-16 px-6 text-center max-w-lg mx-auto space-y-3">
-                <Globe className="h-10 w-10 mx-auto text-muted-foreground/50" />
-                <h3 className="text-lg font-headline font-bold">
-                  {activeFiltersCount > 0 ? 'No matching highlights' : 'No community highlights yet'}
+              <div className="rounded-2xl border border-dashed border-border/60 bg-card/40 py-14 px-6 text-center space-y-3">
+                <Quote className="h-9 w-9 mx-auto text-muted-foreground/45" />
+                <h3 className="text-base font-headline font-semibold">
+                  {activeFiltersCount > 0 ? 'No matching highlights' : 'No highlights yet'}
                 </h3>
-                <p className="text-sm text-muted-foreground">
+                <p className="text-xs text-muted-foreground max-w-xs mx-auto">
                   {activeFiltersCount > 0
-                    ? 'Try adjusting or clearing your filters to see more quotes.'
-                    : 'Share a favorite line from any story, or add one directly here.'}
+                    ? 'Reset your filters to see all highlights.'
+                    : 'Post a favorite line from any story to get started.'}
                 </p>
-                <div className="pt-2 flex justify-center gap-2">
+                <div className="pt-1 flex justify-center gap-2">
                   {activeFiltersCount > 0 ? (
-                    <Button variant="outline" size="sm" onClick={clearAllFilters}>
-                      Clear Filters
+                    <Button variant="outline" size="sm" onClick={clearAllFilters} className="rounded-full">
+                      Reset
                     </Button>
                   ) : (
-                    <Button size="sm" onClick={openCreateModal} className="gap-1.5">
-                      <PlusCircle className="h-4 w-4" /> Add Highlight
+                    <Button size="sm" onClick={openCreateModal} className="rounded-full gap-1.5">
+                      <Plus className="h-4 w-4" /> New Highlight
                     </Button>
                   )}
                 </div>
@@ -2644,49 +2437,44 @@ export default function AnnotationFeed() {
         {/* My Highlights Tab */}
         <TabsContent value="mine" className="mt-0 focus-visible:outline-none">
           {!user ? (
-            <div className="bg-card border border-border rounded-xl py-16 px-6 text-center max-w-lg mx-auto space-y-4">
-              <Lock className="h-10 w-10 mx-auto text-muted-foreground/60" />
+            <div className="rounded-2xl border border-border/50 bg-card/50 py-14 px-6 text-center space-y-4">
+              <Lock className="h-9 w-9 mx-auto text-muted-foreground/50" />
               <div className="space-y-1">
-                <h3 className="text-lg font-headline font-bold">Your Reading Notebook</h3>
-                <p className="text-sm text-muted-foreground">
-                  Sign in to keep, edit, and organize your favorite lines from every story.
+                <h3 className="text-base font-headline font-semibold">Your Highlights</h3>
+                <p className="text-xs text-muted-foreground max-w-xs mx-auto">
+                  Sign in to collect and manage your favorite lines.
                 </p>
               </div>
               <Link href="/auth/signin">
-                <Button size="sm" className="px-6">Sign In</Button>
+                <Button size="sm" className="rounded-full px-6">Sign In</Button>
               </Link>
             </div>
           ) : isLoadingMine ? (
-            <div className="flex justify-center py-16">
+            <div className="flex justify-center py-14">
               <Loader2 className="h-7 w-7 animate-spin text-primary" />
             </div>
           ) : (
             renderCollection(
               filteredAnnotations,
-              <div className="bg-card border border-dashed border-border rounded-xl py-16 px-6 text-center max-w-lg mx-auto space-y-3">
-                <Quote className="h-10 w-10 mx-auto text-muted-foreground/50" />
-                <h3 className="text-lg font-headline font-bold">
-                  {activeFiltersCount > 0 ? 'No matching highlights' : 'Your collection is empty'}
+              <div className="rounded-2xl border border-dashed border-border/60 bg-card/40 py-14 px-6 text-center space-y-3">
+                <Quote className="h-9 w-9 mx-auto text-muted-foreground/45" />
+                <h3 className="text-base font-headline font-semibold">
+                  {activeFiltersCount > 0 ? 'No matching highlights' : 'Nothing saved here yet'}
                 </h3>
-                <p className="text-sm text-muted-foreground">
+                <p className="text-xs text-muted-foreground max-w-xs mx-auto">
                   {activeFiltersCount > 0
-                    ? 'Clear your filters to view all of your highlights.'
-                    : 'Highlight lines while reading a story, or add your first quote right now.'}
+                    ? 'Reset your filters to view your highlights.'
+                    : 'Tap + to add your first favorite line.'}
                 </p>
-                <div className="pt-2 flex flex-wrap justify-center gap-2">
+                <div className="pt-1 flex justify-center gap-2">
                   {activeFiltersCount > 0 ? (
-                    <Button variant="outline" size="sm" onClick={clearAllFilters}>
-                      Clear Filters
+                    <Button variant="outline" size="sm" onClick={clearAllFilters} className="rounded-full">
+                      Reset
                     </Button>
                   ) : (
-                    <>
-                      <Button size="sm" onClick={openCreateModal} className="gap-1.5">
-                        <PlusCircle className="h-4 w-4" /> Add Highlight
-                      </Button>
-                      <Link href="/stories">
-                        <Button variant="outline" size="sm">Browse Stories</Button>
-                      </Link>
-                    </>
+                    <Button size="sm" onClick={openCreateModal} className="rounded-full gap-1.5">
+                      <Plus className="h-4 w-4" /> New Highlight
+                    </Button>
                   )}
                 </div>
               </div>
@@ -2698,18 +2486,18 @@ export default function AnnotationFeed() {
         <TabsContent value="saved" className="mt-0 focus-visible:outline-none">
           {renderCollection(
             filteredAnnotations,
-            <div className="bg-card border border-dashed border-border rounded-xl py-16 px-6 text-center max-w-lg mx-auto space-y-3">
-              <Bookmark className="h-10 w-10 mx-auto text-muted-foreground/50" />
-              <h3 className="text-lg font-headline font-bold">
+            <div className="rounded-2xl border border-dashed border-border/60 bg-card/40 py-14 px-6 text-center space-y-3">
+              <Bookmark className="h-9 w-9 mx-auto text-muted-foreground/45" />
+              <h3 className="text-base font-headline font-semibold">
                 {activeFiltersCount > 0 ? 'No matching saved highlights' : 'No saved highlights yet'}
               </h3>
-              <p className="text-sm text-muted-foreground">
-                Tap the bookmark icon on any quote to save it here for quick reading later.
+              <p className="text-xs text-muted-foreground max-w-xs mx-auto">
+                Tap the bookmark icon on any highlight to save it here.
               </p>
               {activeFiltersCount > 0 && (
-                <div className="pt-2">
-                  <Button variant="outline" size="sm" onClick={clearAllFilters}>
-                    Clear Filters
+                <div className="pt-1">
+                  <Button variant="outline" size="sm" onClick={clearAllFilters} className="rounded-full">
+                    Reset
                   </Button>
                 </div>
               )}
@@ -2718,7 +2506,7 @@ export default function AnnotationFeed() {
         </TabsContent>
       </Tabs>
 
-      {/* Create / Full Edit Highlight Dialog */}
+      {/* Social Highlight Composer Modal */}
       <Dialog
         open={isEditorOpen}
         onOpenChange={(open) => {
@@ -2726,21 +2514,20 @@ export default function AnnotationFeed() {
           if (!open) setEditingAnnotation(null);
         }}
       >
-        <DialogContent className="sm:max-w-lg bg-background border-border">
+        <DialogContent className="sm:max-w-lg bg-background border-border/60 rounded-2xl">
           <DialogHeader>
-            <DialogTitle className="font-headline text-xl">
+            <DialogTitle className="font-headline text-lg">
               {editingAnnotation ? 'Edit Highlight' : 'New Highlight'}
             </DialogTitle>
-            <DialogDescription className="text-xs">
-              {editingAnnotation
-                ? 'Update the quote, story details, note, color, or who can see it.'
-                : 'Save a favorite line from any story along with your own note.'}
+            <DialogDescription className="sr-only">
+              Compose or edit a reading highlight
             </DialogDescription>
           </DialogHeader>
           <HighlightEditorForm
             key={editingAnnotation?.id || 'new'}
             initial={editingAnnotation}
             storySuggestions={storySuggestions}
+            currentUser={user}
             onSave={handleSaveEditor}
             onCancel={() => {
               setIsEditorOpen(false);

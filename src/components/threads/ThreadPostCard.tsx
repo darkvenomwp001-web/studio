@@ -36,7 +36,6 @@ import {
   DialogTrigger,
 } from '@/components/ui/dialog';
 import { Textarea } from '@/components/ui/textarea';
-import NextImage from 'next/image';
 import Link from 'next/link';
 import { formatDistanceToNow } from 'date-fns';
 import { cn } from '@/lib/utils';
@@ -493,14 +492,15 @@ export default function ThreadPostCard({
 
             {imageUrlForPreview && (
               <div
-                className="relative aspect-video rounded-2xl overflow-hidden cursor-pointer border border-border/40 group/image"
+                className="relative w-full rounded-2xl overflow-hidden cursor-pointer border border-border/40 bg-black/5 dark:bg-black/25 group/image"
                 onClick={() => setIsPreviewOpen(true)}
               >
-                <NextImage
+                <img
                   src={imageUrlForPreview}
                   alt="Thread media"
-                  fill
-                  className="object-cover group-hover/image:scale-[1.02] transition-transform duration-500"
+                  loading="lazy"
+                  referrerPolicy="no-referrer"
+                  className="w-full h-auto max-h-[75vh] object-contain mx-auto block group-hover/image:scale-[1.01] transition-transform duration-500"
                 />
               </div>
             )}
@@ -606,13 +606,12 @@ export default function ThreadPostCard({
             <DialogDescription>Full-screen image view.</DialogDescription>
           </DialogHeader>
           {imageUrlForPreview && (
-            <div className="relative w-full h-[80vh] flex items-center justify-center p-4">
-              <NextImage
+            <div className="relative w-full h-[85vh] flex items-center justify-center p-4">
+              <img
                 src={imageUrlForPreview}
                 alt="Thread preview"
-                width={1600}
-                height={1600}
-                className="rounded-2xl object-contain w-full h-full"
+                referrerPolicy="no-referrer"
+                className="rounded-2xl object-contain max-w-full max-h-full w-auto h-auto"
               />
               <Button
                 variant="secondary"

@@ -43,7 +43,8 @@ import {
   Save,
   BookMarked,
   ShieldAlert,
-  Highlighter
+  Highlighter,
+  Layers
 } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth';
 import { useToast } from '@/hooks/use-toast';
@@ -287,6 +288,9 @@ function StoryDetailsInner() {
   const [visibility, setVisibility] = useState<'Public' | 'Private' | 'Unlisted'>('Private');
   const [tags, setTags] = useState<string[]>([]);
   const [tagInput, setTagInput] = useState('');
+  const [seriesName, setSeriesName] = useState('');
+  const [seriesOrder, setSeriesOrder] = useState('');
+  const [authorStoriesList, setAuthorStoriesList] = useState<Story[]>([]);
   const [disclaimer, setDisclaimer] = useState('');
   const [protectCopying, setProtectCopying] = useState(false);
   const [allowComments, setAllowComments] = useState(true);
@@ -397,6 +401,10 @@ function StoryDetailsInner() {
           setStory(data);
           if (focusedFieldRef.current !== 'title') setTitle(data.title || '');
           if (focusedFieldRef.current !== 'summary') setSummary(data.summary || '');
+          if (focusedFieldRef.current !== 'seriesName') setSeriesName(data.seriesName || '');
+          if (focusedFieldRef.current !== 'seriesOrder') {
+            setSeriesOrder(typeof data.seriesOrder === 'number' && data.seriesOrder > 0 ? String(data.seriesOrder) : '');
+          }
           setGenre(data.genre || 'Fantasy');
           setLanguage(data.language || 'English');
           setIsMature(data.isMature || false);
@@ -450,6 +458,21 @@ function StoryDetailsInner() {
     }
 
   }, [queryStoryId, userId, userCanWrite, authLoading, router]);
+
+  useEffect(() => {
+    if (!userId || !userCanWrite || !db) return;
+    let active = true;
+    getDocs(query(collection(db, 'stories'), where('author.id', '==', userId)))
+      .then((snap) => {
+        if (!active) return;
+        const docs = snap.docs.map((d) => ({ id: d.id, ...d.data() } as Story));
+        setAuthorStoriesList(docs);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [userId, userCanWrite, story?.seriesName, story?.seriesOrder]);
 
   const handleUpdateField = useCallback(async (fieldName: string, value: any) => {
     const activeDb = db;
@@ -1015,6 +1038,113 @@ function StoryDetailsInner() {
                           </div>
 
                           <div className="space-y-3 pt-2 border-t border-border/50">
+                              <div className="flex items-center justify-between gap-2">
+                                  <Label htmlFor="seriesName" className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
+                                      <Layers className="h-3.5 w-3.5 text-primary" />
+                                      Book Series (Optional)
+                                  </Label>
+                                  {seriesName.trim() && (
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setSeriesName('');
+                                          setSeriesOrder('');
+                                          handleUpdateField('seriesName', '');
+                                          handleUpdateField('seriesOrder', null);
+                                        }}
+                                        className="text-[11px] font-semibold text-muted-foreground hover:text-destructive transition-colors"
+                                      >
+                                          Clear Series
+                                      </button>
+                                  )}
+                              </div>
+                              <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
+                                  <div className="sm:col-span-8 space-y-1.5">
+                                      <Input
+                                        id="seriesName"
+                                        list="author-series-suggestions"
+                                        value={seriesName}
+                                        onFocus={() => { focusedFieldRef.current = 'seriesName'; }}
+                                        onChange={e => setSeriesName(e.target.value)}
+                                        onBlur={() => {
+                                          focusedFieldRef.current = null;
+                                          const cleanName = seriesName.trim();
+                                          handleUpdateField('seriesName', cleanName);
+                                          if (!cleanName) {
+                                            setSeriesOrder('');
+                                            handleUpdateField('seriesOrder', null);
+                                          }
+                                        }}
+                                        placeholder="Enter series title (e.g., Highschool Detectives)..."
+                                        className="h-11 rounded-xl bg-muted/30 border border-border/70 text-sm"
+                                      />
+                                      <datalist id="author-series-suggestions">
+                                          {Array.from(
+                                            new Set(
+                                              authorStoriesList
+                                                .map((s) => s.seriesName?.trim())
+                                                .filter((v): v is string => Boolean(v))
+                                            )
+                                          ).map((name) => (
+                                            <option key={name} value={name} />
+                                          ))}
+                                      </datalist>
+                                  </div>
+                                  <div className="sm:col-span-4 space-y-1.5">
+                                      <Input
+                                        id="seriesOrder"
+                                        type="number"
+                                        min={1}
+                                        max={999}
+                                        disabled={!seriesName.trim()}
+                                        value={seriesOrder}
+                                        onFocus={() => { focusedFieldRef.current = 'seriesOrder'; }}
+                                        onChange={e => setSeriesOrder(e.target.value)}
+                                        onBlur={() => {
+                                          focusedFieldRef.current = null;
+                                          const parsed = parseInt(seriesOrder, 10);
+                                          const cleanOrder = Number.isFinite(parsed) && parsed > 0 ? parsed : null;
+                                          setSeriesOrder(cleanOrder ? String(cleanOrder) : '');
+                                          handleUpdateField('seriesOrder', cleanOrder);
+                                        }}
+                                        placeholder="Book # (e.g., 1)"
+                                        className="h-11 rounded-xl bg-muted/30 border border-border/70 text-sm tabular-nums"
+                                      />
+                                  </div>
+                              </div>
+                              {seriesName.trim() && (
+                                  <div className="text-xs text-muted-foreground space-y-1">
+                                      <p>
+                                          Readers will see <span className="font-semibold text-foreground">{seriesName.trim()}</span> under Series below your description once published.
+                                      </p>
+                                      {(() => {
+                                        const key = seriesName.trim().toLowerCase();
+                                        const linked = authorStoriesList
+                                          .filter((s) => s.id !== story.id && s.seriesName?.trim().toLowerCase() === key)
+                                          .sort((a, b) => (a.seriesOrder || 999) - (b.seriesOrder || 999));
+                                        if (linked.length === 0) return null;
+                                        return (
+                                          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pt-0.5 text-[11px]">
+                                            <span className="font-medium text-foreground/80">In this series:</span>
+                                            {linked.map((b) => (
+                                              <Link
+                                                key={b.id}
+                                                href={`/write/edit-details?storyId=${b.id}`}
+                                                className="text-primary hover:underline tabular-nums"
+                                              >
+                                                {b.seriesOrder ? `Book ${b.seriesOrder}: ` : ''}
+                                                {b.title}
+                                                {b.visibility !== 'Public' || b.status === 'Draft' ? ' (Draft)' : ''}
+                                              </Link>
+                                            ))}
+                                          </div>
+                                        );
+                                      })()}
+                                  </div>
+                              )}
+                          </div>
+
+                          <div className="space-y-3 pt-2 border-t border-border/50">
                               <div className="flex justify-between items-center">
                                   <Label className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">Thematic Tags ({tags.length}/10)</Label>
                                   {tags.length >= 10 && <span className="text-[10px] text-amber-600 font-bold uppercase">Limit Reached</span>}
@@ -1291,7 +1421,7 @@ function StoryDetailsInner() {
                                         });
                                         toast({
                                             title: 'Book Published Live',
-                                            description: count > 0 ? `Notified ${count} follower${count === 1 ? '' : 's'} in real time.` : 'Your book is now discoverable publicly.',
+                                            description: count > 0 ? `Notified ${count} reader${count === 1 ? '' : 's'} in your Circle in real time.` : 'Your book is now discoverable publicly.',
                                         });
                                     }
                                 }}
@@ -1312,7 +1442,7 @@ function StoryDetailsInner() {
                                     </div>
                                     <div className="flex-1 min-w-0">
                                         <span className="font-bold text-sm block">Public</span>
-                                        <span className="text-xs text-muted-foreground block">Everyone can read &amp; followers get notified</span>
+                                        <span className="text-xs text-muted-foreground block">Everyone can read &amp; your Circle gets notified</span>
                                     </div>
                                 </label>
 
@@ -1633,7 +1763,7 @@ function StoryDetailsInner() {
                                             <SelectContent>
                                                 <SelectItem value="comment">Answer in Comments</SelectItem>
                                                 <SelectItem value="vote">Support with a Vote</SelectItem>
-                                                <SelectItem value="follow">Follow Author</SelectItem>
+                                                <SelectItem value="follow">Join Author&apos;s Circle</SelectItem>
                                                 <SelectItem value="none">Message Only</SelectItem>
                                             </SelectContent>
                                         </Select>

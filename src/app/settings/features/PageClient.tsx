@@ -185,7 +185,7 @@ const GUIDE_CATEGORIES: GuideCategory[] = [
       {
         id: 'music-notes',
         title: 'Post Status Updates & Music Notes',
-        summary: 'Share a quick thought, mood, or song clip with your friends and followers.',
+        summary: 'Share a quick thought, mood, or song clip with your Circles and Moots.',
         details: [
           'Tap your Note bubble at the top of the Home page to post a short update.',
           'Attach a song snippet so visitors can listen smoothly while viewing your Note.',
@@ -200,7 +200,7 @@ const GUIDE_CATEGORIES: GuideCategory[] = [
         title: 'Customize your Chat & Inbox privacy',
         summary: 'Use smooth toggle switches to decide who can reach you and what they see.',
         details: [
-          'Choose whether everyone, only people you follow, or nobody can send you messages.',
+          'Choose whether everyone, only people in your Circles, or nobody can send you messages.',
           'Turn Read Receipts, Active Status, Last Seen, and Typing Indicators on or off anytime.',
           'Filter unfamiliar message requests and mute chat notification sounds if you need quiet time.',
         ],

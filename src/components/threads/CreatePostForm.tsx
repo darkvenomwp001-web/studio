@@ -46,7 +46,6 @@ import {
 } from 'firebase/firestore';
 import { useToast } from '@/hooks/use-toast';
 import type { Story, Song } from '@/types';
-import Image from 'next/image';
 import { errorEmitter } from '@/firebase/error-emitter';
 import { FirestorePermissionError, type SecurityRuleContext } from '@/firebase/errors';
 import SongSearch from '@/components/status/SongSearch';
@@ -582,16 +581,21 @@ export default function CreatePostForm() {
           {hasAttachment && (
             <div className="pl-0 sm:pl-[54px] space-y-2.5">
               {attachedImagePreview && (
-                <div className="relative w-36 h-36 rounded-2xl overflow-hidden border border-border/50 shadow-sm">
-                  <Image src={attachedImagePreview} alt="Preview" fill className="object-cover" />
+                <div className="relative w-full rounded-2xl overflow-hidden border border-border/50 bg-black/5 dark:bg-black/25 shadow-sm">
+                  <img
+                    src={attachedImagePreview}
+                    alt="Attachment preview"
+                    className="w-full h-auto max-h-[55vh] object-contain mx-auto block"
+                  />
                   <Button
                     type="button"
                     variant="destructive"
                     size="icon"
-                    className="absolute top-1.5 right-1.5 h-7 w-7 rounded-full"
+                    aria-label="Remove attached image"
+                    className="absolute top-2.5 right-2.5 h-8 w-8 rounded-full shadow-md"
                     onClick={() => setAttachedImage(null)}
                   >
-                    <X className="h-3.5 w-3.5" />
+                    <X className="h-4 w-4" />
                   </Button>
                 </div>
               )}

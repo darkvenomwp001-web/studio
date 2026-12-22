@@ -14,7 +14,7 @@ import {
 
 interface CompactStoryCardProps {
   story: Pick<Story, 'id' | 'title' | 'coverImageUrl'> &
-    Partial<Pick<Story, 'author' | 'status' | 'genre' | 'chapters' | 'lastUpdated'>> & {
+    Partial<Pick<Story, 'author' | 'status' | 'genre' | 'chapters' | 'lastUpdated' | 'seriesName' | 'seriesOrder'>> & {
       dataAiHint?: string;
     };
   onLongPress?: (story: SpotlightStory) => void;
@@ -149,6 +149,11 @@ export default function CompactStoryCard({ story, onLongPress, displayConfig }: 
         <p className="mt-1.5 text-[11px] md:text-xs font-semibold text-foreground line-clamp-1 group-hover:text-primary transition-colors px-0.5 leading-snug">
           {story.title}
         </p>
+        {story.seriesName && typeof story.seriesOrder === 'number' && story.seriesOrder > 0 && (
+          <p className="text-[10px] font-semibold text-primary line-clamp-1 px-0.5 tabular-nums leading-tight">
+            Book {story.seriesOrder} · {story.seriesName}
+          </p>
+        )}
       </div>
 
       {!onLongPress && isFallbackSpotlightOpen && (

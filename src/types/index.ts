@@ -54,6 +54,7 @@ export interface User {
   starredStoryIds?: string[];
   customReadingLists?: CustomReadingList[];
   shelfNotes?: ShelfNote[];
+  customNoteStickers?: CustomNoteSticker[];
   level?: number;
   xp?: number;
   achievements?: Achievement[];
@@ -171,6 +172,8 @@ export interface Story {
   copyrightType?: 'all-rights-reserved' | 'creative-commons' | 'public-archive';
   authorSpotlight?: AuthorSpotlightConfig;
   chapterSpotlights?: Record<string, AuthorSpotlightConfig>;
+  seriesName?: string;
+  seriesOrder?: number;
   dataAiHint?: string;
   rating?: number;
 }
@@ -470,13 +473,22 @@ export interface StatusUpdate {
     spotifyUrl?: string;
     songMeta?: SongMeta | null;
     isProfileNote?: boolean;
-    noteKind?: 'text' | 'music' | 'sticker';
+    noteKind?: 'text' | 'music' | 'sticker' | 'gif';
+    noteGifUrl?: string | null;
     noteSticker?: {
         id: string;
-        emoji: string;
-        label: string;
+        emoji?: string;
+        imageUrl?: string;
+        label?: string;
         bgClass?: string;
     } | null;
+}
+
+export interface CustomNoteSticker {
+    id: string;
+    imageUrl: string;
+    label?: string;
+    createdAt?: string;
 }
 
 export interface CarouselSlide {

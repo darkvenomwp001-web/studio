@@ -153,7 +153,7 @@ function ShareToMootsDialog({ post, currentUser }: { post: ThreadPost, currentUs
                         </div>
                     ) : (
                         <div className="text-center py-20 text-muted-foreground italic text-xs">
-                            Follow friends who follow you back to share.
+                            Become Moots with other readers to share here.
                         </div>
                     )}
                 </ScrollArea>
@@ -809,7 +809,7 @@ function UpdatesTab({ profileUser, isOwnProfile }: { profileUser: AppUser, isOwn
         <AlertDialogContent className="rounded-[2.5rem] border-none shadow-3xl p-8">
           <AlertDialogHeader>
             <AlertDialogTitle className="text-2xl font-headline font-bold">Delete this update?</AlertDialogTitle>
-            <AlertDialogDescription className="text-sm leading-relaxed">This action is permanent and will remove the update from your followers' feeds.</AlertDialogDescription>
+            <AlertDialogDescription className="text-sm leading-relaxed">This action is permanent and will remove the update from your Circles&apos; feeds.</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel className="rounded-full font-bold uppercase text-[10px] tracking-widest" disabled={isDeleting}>Cancel</AlertDialogCancel>
@@ -877,7 +877,7 @@ function PhotoGalleryTab({ profileUser, isOwnProfile }: { profileUser: AppUser, 
             <div className="text-center py-32 text-muted-foreground italic bg-muted/5 rounded-[3rem] border border-dashed border-border/40 max-w-2xl mx-auto">
                 <Lock className="h-16 w-16 text-muted-foreground/20 mx-auto mb-6" />
                 <h3 className="text-2xl font-headline font-bold mb-2 text-foreground">Private Photos</h3>
-                <p className="text-sm px-10">This section is only visible to mutual friends. Follow each other to see these photos.</p>
+                <p className="text-sm px-10">This section is only visible to Moots. Join each other&apos;s Circles to see these photos.</p>
             </div>
         );
     }
@@ -894,6 +894,7 @@ export default function ProfilePageClient({ userId }: { userId: string }) {
   const [profileUser, setProfileUser] = useState<AppUser | null>(null);
   const [isLoadingData, setIsLoadingData] = useState(true);
   const [liveFollowersCount, setLiveFollowersCount] = useState<number | null>(null);
+  const [liveFollowerIds, setLiveFollowerIds] = useState<string[]>([]);
   const [announcementCount, setAnnouncementCount] = useState(0);
 
   const [publishedWorks, setPublishedWorks] = useState<Story[]>([]);
@@ -936,6 +937,7 @@ export default function ProfilePageClient({ userId }: { userId: string }) {
       followersQuery,
       (snapshot) => {
         setLiveFollowersCount(snapshot.size);
+        setLiveFollowerIds(snapshot.docs.map((d) => d.id));
       },
       () => {}
     );
@@ -1029,7 +1031,14 @@ export default function ProfilePageClient({ userId }: { userId: string }) {
   const isFollowing = currentUser?.followingIds?.includes(profileUser.id) || false;
   const isFollower = profileUser?.followingIds?.includes(currentUser?.id || '') || false;
   const isMoot = isFollowing && isFollower;
-  
+
+  const profileFollowingIds = profileUser.followingIds || [];
+  const liveMootsCount = liveFollowerIds.filter((id) => profileFollowingIds.includes(id)).length;
+  const liveCirclesCount =
+    liveFollowersCount === null
+      ? null
+      : new Set([...liveFollowerIds, ...profileFollowingIds]).size;
+
   const displayName = profileUser.displayName || profileUser.username;
   const showAnnouncementsTab = isOwnProfile || announcementCount > 0;
 
@@ -1053,13 +1062,13 @@ export default function ProfilePageClient({ userId }: { userId: string }) {
         )}
       </div>
 
-      <div className="w-full min-w-0 max-w-7xl mx-auto px-3 sm:px-6 -mt-10 sm:-mt-20 md:-mt-24 relative z-10">
+      <div className="w-full min-w-0 max-w-7xl mx-auto px-3 sm:px-6 -mt-10 sm:-mt-20 md:-mt-24 relative z-20">
           <div className="flex flex-row items-end gap-3 sm:gap-6 md:gap-8 min-w-0">
               <div className="relative group flex-shrink-0 flex flex-col items-center">
                   {canSeeFullProfile && (
                     <ProfileNoteBubble profileUserId={profileUser.id} isOwnProfile={isOwnProfile} />
                   )}
-                  <Avatar className="h-20 w-20 sm:h-36 sm:w-36 md:h-48 md:w-48 border-[3px] sm:border-[4px] md:border-[6px] border-background shadow-2xl">
+                  <Avatar className="relative z-10 h-20 w-20 sm:h-36 sm:w-36 md:h-48 md:w-48 border-[3px] sm:border-[4px] md:border-[6px] border-background shadow-2xl">
                       <AvatarImage src={profileUser.avatarUrl} />
                       <AvatarFallback className="text-xl sm:text-3xl md:text-4xl bg-muted text-primary">{displayName.substring(0, 1).toUpperCase()}</AvatarFallback>
                   </Avatar>
@@ -1101,13 +1110,13 @@ export default function ProfilePageClient({ userId }: { userId: string }) {
                   </div>
 
                   <div className="flex flex-wrap items-center gap-4 sm:gap-6 text-xs sm:text-sm font-semibold mb-2 sm:mb-3">
-                      <Link href={`/profile/${userId}/connections?tab=followers`} className="hover:text-primary transition-colors flex items-center gap-1.5">
-                        <span className="font-bold">{liveFollowersCount ?? '...'}</span> 
-                        <span className="text-muted-foreground font-medium uppercase text-[9px] sm:text-[10px] tracking-widest">Followers</span>
+                      <Link href={`/profile/${userId}/connections?tab=circles`} className="hover:text-primary transition-colors flex items-center gap-1.5">
+                        <span className="font-bold tabular-nums">{liveCirclesCount ?? '...'}</span> 
+                        <span className="text-muted-foreground font-medium uppercase text-[9px] sm:text-[10px] tracking-widest">Circles</span>
                       </Link>
-                      <Link href={`/profile/${userId}/connections?tab=following`} className="hover:text-primary transition-colors flex items-center gap-1.5">
-                        <span className="font-bold">{profileUser.followingCount || 0}</span>
-                        <span className="text-muted-foreground font-medium uppercase text-[9px] sm:text-[10px] tracking-widest">Following</span>
+                      <Link href={`/profile/${userId}/connections?tab=moots`} className="hover:text-primary transition-colors flex items-center gap-1.5">
+                        <span className="font-bold tabular-nums">{liveFollowersCount === null ? '...' : liveMootsCount}</span>
+                        <span className="text-muted-foreground font-medium uppercase text-[9px] sm:text-[10px] tracking-widest">Moots</span>
                       </Link>
                   </div>
 
@@ -1117,7 +1126,7 @@ export default function ProfilePageClient({ userId }: { userId: string }) {
                     <div className="flex flex-wrap gap-2 sm:gap-3 pt-3 sm:pt-4">
                         <Button onClick={() => isFollowing ? unfollowUser(profileUser.id) : followUser(profileUser.id)} disabled={followActionLoading} variant={isFollowing ? "outline" : "default"} className="rounded-full px-4 sm:px-8 font-bold h-10 sm:h-11 text-xs sm:text-sm shadow-sm">
                             {followActionLoading ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : isFollowing ? <UserX className="mr-1.5 h-4 w-4" /> : <UserPlus className="mr-1.5 h-4 w-4" />}
-                            {isFollowing ? 'Unfollow' : 'Follow'}
+                            {isFollowing ? 'In Circle' : 'Join Circle'}
                         </Button>
                         <Link href={`/notifications?tab=messages&startConversationWith=${profileUser.id}`}>
                             <Button variant="outline" className="rounded-full px-4 sm:px-8 gap-2 border-border/60 h-10 sm:h-11 text-xs sm:text-sm shadow-sm">
@@ -1140,7 +1149,7 @@ export default function ProfilePageClient({ userId }: { userId: string }) {
                     {profileUser.profilePrivacy === 'locked' ? 'Profile is Locked' : 'Private Space'}
                 </h2>
                 <p className="text-muted-foreground max-w-xs px-8 leading-relaxed italic font-medium">
-                    Only mutual friends can see this creator's full creative archive. Follow each other to unlock their stories.
+                    Only Moots can see this creator&apos;s full creative archive. Join each other&apos;s Circles to unlock their stories.
                 </p>
             </div>
         ) : (

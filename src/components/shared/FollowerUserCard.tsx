@@ -24,7 +24,7 @@ export default function FollowerUserCard({ user }: FollowerUserCardProps) {
           {displayName || 'Unknown User'}
         </p>
       </Link>
-      <p className="text-xs text-muted-foreground">{user.followersCount || 0} Followers</p>
+      <p className="text-xs text-muted-foreground tabular-nums">{user.followersCount || 0} in Circle</p>
     </div>
   );
 }

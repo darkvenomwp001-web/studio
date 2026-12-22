@@ -1424,7 +1424,7 @@ export default function ChapterReaderClient({ storyId, chapterId }: { storyId: s
                                     {activeEndCard.ctaType === 'follow' && story.author?.id && (
                                         <Link href={`/profile/${story.author.id}`}>
                                             <Button size="sm" className="rounded-full px-5 gap-2">
-                                                <Users className="h-4 w-4" /> Follow @{story.author.username}
+                                                <Users className="h-4 w-4" /> Join @{story.author.username}&apos;s Circle
                                             </Button>
                                         </Link>
                                     )}

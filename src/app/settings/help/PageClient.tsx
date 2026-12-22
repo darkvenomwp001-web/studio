@@ -43,7 +43,7 @@ export default function HelpAndSupportPage() {
                     <AccordionItem value="item-3" className="border-none px-4">
                         <AccordionTrigger className="hover:no-underline font-bold text-sm text-foreground/90">Who can see my photos?</AccordionTrigger>
                         <AccordionContent className="text-muted-foreground leading-relaxed">
-                            Only mutual followers (people you follow who follow you back) can see your photo posts. This keeps your personal moments shared only with friends.
+                            Only Moots (people who are both in each other&apos;s Circles) can see your photo posts. This keeps your personal moments shared only with mutual friends.
                         </AccordionContent>
                     </AccordionItem>
                     <AccordionItem value="item-4" className="border-none px-4">

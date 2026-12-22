@@ -1253,7 +1253,7 @@ function SearchResults() {
                             )}
                             <div className="flex items-center gap-1.5 pt-1 text-xs font-medium text-primary tabular-nums">
                               <Users className="h-3.5 w-3.5" />
-                              <span>{formatCompactNumber(author.followersCount || 0)} Followers</span>
+                              <span>{formatCompactNumber(author.followersCount || 0)} in Circle</span>
                             </div>
                           </div>
                         </Link>

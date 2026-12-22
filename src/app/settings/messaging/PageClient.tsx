@@ -158,7 +158,7 @@ export default function MessagingSettingsPage() {
     icon: React.ElementType;
   }[] = [
     { value: 'everyone', label: 'Everyone', desc: 'Any member can start a conversation with you.', icon: Users },
-    { value: 'following', label: 'People I Follow', desc: 'Only accounts you follow can message you directly.', icon: UserCheck },
+    { value: 'following', label: 'My Circles', desc: 'Only accounts in your Circle can message you directly.', icon: UserCheck },
     { value: 'none', label: 'Nobody', desc: 'Pause all new direct messages.', icon: Lock },
   ];
 

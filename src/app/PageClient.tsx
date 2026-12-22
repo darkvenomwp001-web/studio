@@ -22,7 +22,7 @@ import Image from 'next/image';
 import type { Story, CarouselSlide } from '@/types';
 import { getBannerAspectClass } from '@/lib/homepage-display';
 import { useHomepageDisplay } from '@/context/HomepageDisplayProvider';
-import { useEffect, useState, Suspense } from 'react';
+import { useEffect, useRef, useState, Suspense } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { db } from '@/lib/firebase';
 import { collection, onSnapshot, query, where, orderBy, limit as firestoreLimit, doc, getDoc } from 'firebase/firestore';
@@ -48,6 +48,9 @@ function ForYouTabContent() {
   const [isDataLoading, setIsDataLoading] = useState(true);
   const [activeReadingList, setActiveReadingList] = useState<any[]>([]);
   const [spotlightState, setSpotlightState] = useState<{ stories: SpotlightStory[]; index: number } | null>(null);
+  const autoplayPlugin = useRef(
+    Autoplay({ delay: 3000, stopOnInteraction: false, stopOnMouseEnter: true })
+  );
 
   useEffect(() => {
     if (!db) {
@@ -152,7 +155,7 @@ function ForYouTabContent() {
   return (
     <div className="space-y-4 animate-in fade-in duration-700">
       {validSlides.length > 0 && (
-        <Carousel plugins={[Autoplay({ delay: 6000 })]} opts={{ loop: true }} className="w-full">
+        <Carousel plugins={[autoplayPlugin.current]} opts={{ loop: true }} className="w-full">
             <CarouselContent className="-ml-0">
                 {validSlides.map(slide => (
                     <CarouselItem key={slide.id} className="pl-0 basis-full">

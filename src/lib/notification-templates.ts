@@ -82,7 +82,7 @@ export const DEFAULT_NOTIFICATION_TEMPLATES: Record<
   new_chapter: {
     key: 'new_chapter',
     label: 'New Chapter Published',
-    description: 'Sent to followers when an author publishes a new chapter.',
+    description: 'Sent to your Circle when an author publishes a new chapter.',
     enabled: true,
     titleTemplate: '{{actor}}',
     bodyTemplate: '{{message}}',
@@ -91,7 +91,7 @@ export const DEFAULT_NOTIFICATION_TEMPLATES: Record<
   story_update: {
     key: 'story_update',
     label: 'New Book Published',
-    description: 'Sent to followers when an author publishes a new book.',
+    description: 'Sent to your Circle when an author publishes a new book.',
     enabled: true,
     titleTemplate: '{{actor}}',
     bodyTemplate: '{{message}}',
@@ -99,12 +99,12 @@ export const DEFAULT_NOTIFICATION_TEMPLATES: Record<
   },
   new_follower: {
     key: 'new_follower',
-    label: 'New Follower',
-    description: 'Sent when another reader starts following a profile.',
+    label: 'New Circle Member',
+    description: 'Sent when another reader adds your profile to their Circle.',
     enabled: true,
     titleTemplate: '{{actor}}',
     bodyTemplate: '{{message}}',
-    exampleMessage: 'began tracking your archive.',
+    exampleMessage: 'added you to their Circle.',
   },
   reaction: {
     key: 'reaction',

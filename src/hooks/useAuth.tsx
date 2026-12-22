@@ -1433,11 +1433,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           await addNotification({
               userId: targetUserId,
               type: 'new_follower',
-              message: `started following you.`,
+              message: `added you to their Circle.`,
               link: `/profile/${user.id}`,
               actor: { id: user.id, username: user.username, displayName: user.displayName || user.username, avatarUrl: user.avatarUrl }
           });
-          showIsland({ title: "Now following", type: 'success' });
+          showIsland({ title: "Added to Circle", type: 'success' });
       })
       .catch(async () => {
           errorEmitter.emit('permission-error', new FirestorePermissionError({ path: `users/${targetUserId}`, operation: 'update' }));
@@ -1459,7 +1459,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     });
 
     batch.commit()
-      .then(() => showIsland({ title: "Unfollowed", type: 'info' }))
+      .then(() => showIsland({ title: "Removed from Circle", type: 'info' }))
       .catch(async () => {
           errorEmitter.emit('permission-error', new FirestorePermissionError({ path: `users/${targetUserId}`, operation: 'update' }));
       });

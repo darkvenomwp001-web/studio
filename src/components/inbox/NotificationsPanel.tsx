@@ -492,7 +492,7 @@ export default function NotificationsPanel() {
           <p className="text-xs text-muted-foreground max-w-xs mx-auto">
             {searchTerm || category !== 'all'
               ? 'Try clearing your search or switching notification filters.'
-              : 'Updates about new chapters, replies, reactions, and followers appear here in real time.'}
+              : 'Updates about new chapters, replies, reactions, and Circles appear here in real time.'}
           </p>
         </div>
       )}

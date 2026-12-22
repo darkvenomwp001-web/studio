@@ -122,7 +122,7 @@ export default function ThreadsFeed() {
 
   const filterTabs: { id: FeedFilter; label: string }[] = [
     { id: 'all', label: 'All Threads' },
-    { id: 'following', label: 'Following' },
+    { id: 'following', label: 'Circles' },
     { id: 'stories', label: 'With Books' },
     { id: 'pinned', label: 'Pinned' },
   ];
@@ -191,7 +191,7 @@ export default function ThreadsFeed() {
           <MessageSquare className="h-10 w-10 mx-auto opacity-30" />
           <p className="text-base font-medium text-foreground">
             {filter === 'following'
-              ? 'No threads from people you follow yet'
+              ? 'No threads from your Circles yet'
               : 'The feed is quiet'}
           </p>
           <p className="text-xs">

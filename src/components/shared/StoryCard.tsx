@@ -15,7 +15,7 @@ import {
 
 interface StoryCardProps {
   story: Pick<Story, 'id' | 'title' | 'author' | 'coverImageUrl' | 'status' | 'summary' | 'tags' | 'views' | 'genre'> &
-    Partial<Pick<Story, 'chapters' | 'lastUpdated'>> & {
+    Partial<Pick<Story, 'chapters' | 'lastUpdated' | 'seriesName' | 'seriesOrder'>> & {
       rating?: number;
       dataAiHint?: string;
     };
@@ -164,6 +164,11 @@ export default function StoryCard({ story, onLongPress, displayConfig, fullWidth
                 <span className="inline-flex items-center rounded-[4px] bg-muted px-1.5 py-0.5 text-[9px] font-medium text-muted-foreground lowercase truncate max-w-full leading-none">
                   {(story.genre || 'story').replace(/\s+/g, '')}
                 </span>
+                {story.seriesName && typeof story.seriesOrder === 'number' && story.seriesOrder > 0 && (
+                  <span className="inline-flex items-center rounded-[4px] bg-primary/10 px-1.5 py-0.5 text-[9px] font-bold text-primary shrink-0 leading-none tabular-nums">
+                    Book {story.seriesOrder}
+                  </span>
+                )}
               </div>
               <div className="flex items-center justify-between gap-1 text-[10px] text-muted-foreground tabular-nums leading-none">
                 <span className="flex items-center gap-1 shrink-0">

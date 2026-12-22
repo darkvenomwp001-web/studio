@@ -1100,7 +1100,7 @@ export default function SpotifyPlayer({
     <div
       ref={cardRootRef}
       className={cn(
-        'relative w-full min-w-0 overflow-hidden rounded-[1.75rem] border border-white/10 bg-[#120e0c] p-3.5 sm:p-5 shadow-2xl select-none',
+        'relative w-full min-w-0 overflow-hidden rounded-2xl border border-white/15 bg-[#120e0c] shadow-lg select-none',
         className
       )}
     >
@@ -1187,7 +1187,7 @@ export default function SpotifyPlayer({
         />
       )}
 
-      <div className="relative z-10 mx-auto w-full max-w-md rounded-2xl overflow-hidden border border-white/15 bg-black/25 backdrop-blur-2xl shadow-[0_24px_60px_rgba(0,0,0,0.45)]">
+      <div className="relative z-10 w-full bg-black/25 backdrop-blur-2xl">
         {/* Lyric Stage — strictly non-interactive when readOnly */}
         <div
           onClick={activeStageInteractive ? togglePlay : undefined}

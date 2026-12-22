@@ -910,7 +910,7 @@ export default function NotificationsSettingsPage() {
           )}
           <div className="flex items-center justify-between gap-4 p-2 rounded-lg">
             <Label htmlFor="email-followers" className="font-normal">
-              New Followers
+              New Circle Members
             </Label>
             <Switch
               id="email-followers"

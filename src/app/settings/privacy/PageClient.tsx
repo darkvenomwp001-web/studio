@@ -92,7 +92,7 @@ const PRIVACY_SECTIONS: PolicySection[] = [
         number: '3.1',
         heading: 'In-App, Push, and Email Notifications',
         paragraphs: [
-          'When you turn on notifications, DVHIDEOUT sends timely updates about new chapters from authors you follow, replies to your comments, story votes, and direct messages. You can turn individual categories on or off whenever you like inside Notifications & Email settings.',
+          'When you turn on notifications, DVHIDEOUT sends timely updates about new chapters from authors in your Circles, replies to your comments, story votes, and direct messages. You can turn individual categories on or off whenever you like inside Notifications & Email settings.',
           'Email notifications are delivered through our secure email delivery service only when your email alerts switch is enabled and your server email connection is active. Every alert email contains a concise summary and a direct button to open the relevant page inside DVHIDEOUT.',
           'If you ever stop receiving alerts you expect, you can use the built-in test email button in Notifications & Email settings to confirm delivery immediately or switch back to in-app alerts only.',
         ],
@@ -101,7 +101,7 @@ const PRIVACY_SECTIONS: PolicySection[] = [
         number: '3.2',
         heading: 'Direct Messages and Inbox Privacy',
         paragraphs: [
-          'Messages you send in Chat & Inbox are shared strictly between the participants of that conversation. Using your Chat & Inbox settings, you can choose whether everyone, only people you follow, or nobody can start a new chat with you.',
+          'Messages you send in Chat & Inbox are shared strictly between the participants of that conversation. Using your Chat & Inbox settings, you can choose whether everyone, only people in your Circles, or nobody can start a new chat with you.',
           'Additional privacy toggles allow you to turn off read receipts, hide your active online dot, hide your last seen time, disable typing indicators, filter unfamiliar message requests, and hide message preview text on alerts.',
           'We review reported messages only when a member explicitly submits a safety report so we can protect the community from harassment, spam, or unwanted links.',
         ],

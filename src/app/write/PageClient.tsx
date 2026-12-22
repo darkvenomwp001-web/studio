@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
-import { Loader2, BookOpen, Feather, Lock } from 'lucide-react';
+import { Loader2, BookOpen, Feather, Lock, ArrowLeft, Plus } from 'lucide-react';
 import { canWriteStories, getAccountRoleLabel } from '@/lib/ownership';
 import { useState, useEffect, useMemo, Suspense } from 'react';
 import type { Story } from '@/types';
@@ -182,8 +182,25 @@ function DashboardContent() {
   return (
     <div className="w-full min-w-0 pb-32 animate-in fade-in duration-300 px-3 sm:px-6 mt-4 sm:mt-6 max-w-6xl mx-auto">
       <Tabs value={activeTab} onValueChange={handleTabChange} className="w-full">
-        <div className="flex justify-center sm:justify-start mb-6 border-b border-border/40 pb-4">
-          <TabsList className="bg-muted/50 p-1 rounded-full border border-border/50 w-full max-w-[320px] h-11">
+        <div className="flex items-center justify-between gap-2.5 sm:gap-4 mb-6 border-b border-border/40 pb-4">
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            aria-label="Go back"
+            onClick={() => {
+              if (typeof window !== 'undefined' && window.history.length > 1) {
+                router.back();
+              } else {
+                router.push('/');
+              }
+            }}
+            className="h-11 w-11 rounded-full border border-border/50 bg-card/70 backdrop-blur-md text-foreground hover:bg-muted/80 shrink-0"
+          >
+            <ArrowLeft className="h-5 w-5" />
+          </Button>
+
+          <TabsList className="bg-muted/50 p-1 rounded-full border border-border/50 flex-1 max-w-[310px] h-11">
             <TabsTrigger
               value="published"
               className="rounded-full font-bold text-xs flex-1 gap-2 data-[state=active]:bg-background data-[state=active]:shadow-sm transition-all"
@@ -205,6 +222,15 @@ function DashboardContent() {
               </Badge>
             </TabsTrigger>
           </TabsList>
+
+          <Link
+            href="/write/edit-details"
+            aria-label="Create new story"
+            title="Create new story"
+            className="inline-flex items-center justify-center h-11 w-11 rounded-full bg-primary text-primary-foreground shadow-md shadow-primary/20 hover:bg-primary/90 active:scale-95 transition-all shrink-0"
+          >
+            <Plus className="h-5 w-5" />
+          </Link>
         </div>
 
         <TabsContent value="published" className="mt-0 focus-visible:outline-none">
