@@ -45,10 +45,10 @@ const createFirestoreInstance = (firebaseApp: FirebaseApp): Firestore => {
 
 const app = getFirebaseApp();
 
-export const auth = app ? getAuth(app) : null;
-export const db = app ? createFirestoreInstance(app) : null;
-export const storage = app ? getStorage(app) : null;
-export const rtdb = app ? getDatabase(app) : null;
+export const auth = getAuth(app);
+export const db = createFirestoreInstance(app);
+export const storage = getStorage(app);
+export const rtdb = getDatabase(app);
 
 export const clearFirestoreCache = async () => {
   if (db && typeof window !== 'undefined') {

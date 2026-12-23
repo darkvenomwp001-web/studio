@@ -127,6 +127,8 @@ import {
   prefetchNextChapterForLibraryStory,
   parseSafeTimestamp,
 } from '@/lib/offline-db';
+import { normalizeStoryCompendium } from '@/lib/compendium';
+import CharacterProfileView from '@/components/compendium/CharacterProfileView';
 
 type FontSize = 'sm' | 'base' | 'lg' | 'xl';
 type FontFamily = 'sans' | 'serif';
@@ -200,9 +202,23 @@ export default function ChapterReaderClient({ storyId, chapterId }: { storyId: s
   const pointerDownPosRef = useRef<{ x: number; y: number } | null>(null);
   const menuOpenAtPointerDownRef = useRef(false);
   const [isTocOpen, setIsTocOpen] = useState(false);
+  const [readerDrawerTab, setReaderDrawerTab] = useState<'chapters' | 'characters' | 'about'>('chapters');
+  const [selectedDrawerCharId, setSelectedDrawerCharId] = useState<string | null>(null);
   const [isModesOpen, setIsModesOpen] = useState(false);
   const [isStyleOpen, setIsStyleOpen] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
+
+  const publishedCharacters = useMemo(() => {
+    if (!story?.compendium) return [];
+    return normalizeStoryCompendium(story.compendium, story.notes).characters.filter(
+      (c) => c.isPublishedToReaders !== false
+    );
+  }, [story]);
+
+  const activeDrawerCharacter = useMemo(() => {
+    if (publishedCharacters.length === 0) return null;
+    return publishedCharacters.find((c) => c.id === selectedDrawerCharId) || publishedCharacters[0];
+  }, [publishedCharacters, selectedDrawerCharId]);
   const [readingProgress, setReadingProgress] = useState(0);
   const [isAccessGranted, setIsAccessGranted] = useState(false);
   const [accessReason, setAccessReason] = useState<'locked' | 'scheduled' | 'exclusive' | 'none'>('none');
@@ -1048,7 +1064,30 @@ export default function ChapterReaderClient({ storyId, chapterId }: { storyId: s
         </div>
 
         <div className="flex items-center gap-1 mr-1">
-            <Button variant="ghost" size="icon" className="rounded-full h-10 w-10 hover:bg-primary/10" onClick={() => setIsTocOpen(true)}><ListOrdered className="h-5 w-5" /></Button>
+            <Button
+              variant="ghost"
+              size="icon"
+              className="rounded-full h-10 w-10 hover:bg-primary/10"
+              title="Chapter List, Characters & About"
+              onClick={() => {
+                setReaderDrawerTab('chapters');
+                setIsTocOpen(true);
+              }}
+            >
+              <ListOrdered className="h-5 w-5" />
+            </Button>
+            <Button
+              variant="ghost"
+              size="icon"
+              className="rounded-full h-10 w-10 hover:bg-primary/10"
+              title="Characters"
+              onClick={() => {
+                setReaderDrawerTab('characters');
+                setIsTocOpen(true);
+              }}
+            >
+              <Users className="h-5 w-5" />
+            </Button>
             
             <Popover open={isModesOpen} onOpenChange={setIsModesOpen}>
                 <PopoverTrigger asChild>
@@ -1245,33 +1284,128 @@ export default function ChapterReaderClient({ storyId, chapterId }: { storyId: s
       </header>
 
       <Sheet open={isTocOpen} onOpenChange={setIsTocOpen}>
-          <SheetContent side="right" className="w-[85vw] sm:w-96 p-0 border-none shadow-3xl bg-background/95 backdrop-blur-3xl flex flex-col">
-              <div className="p-6 bg-muted/30 border-b flex-shrink-0">
-                  <div className="relative group mb-4">
-                      <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground/40 group-focus-within:text-primary transition-colors" />
-                      <Input placeholder="Search chapters..." value={searchTerm} onChange={e => setSearchTerm(e.target.value)} className="pl-10 h-12 rounded-2xl bg-background border-none shadow-inner text-sm focus-visible:ring-primary/20"/>
+          <SheetContent side="right" className="w-[90vw] sm:w-[440px] p-0 border-none shadow-3xl bg-background/95 backdrop-blur-3xl flex flex-col">
+              <SheetHeader className="sr-only">
+                <SheetTitle>{story.title} Navigation</SheetTitle>
+                <SheetDescription>Browse Chapter List, Character Profiles, and Story Info</SheetDescription>
+              </SheetHeader>
+              <Tabs
+                value={readerDrawerTab}
+                onValueChange={(val) => setReaderDrawerTab(val as 'chapters' | 'characters' | 'about')}
+                className="flex-1 flex flex-col min-h-0"
+              >
+                <div className="px-4 pt-5 pb-3 border-b bg-muted/30 shrink-0">
+                  <TabsList className="grid w-full grid-cols-3 rounded-2xl bg-muted/60 p-1 h-10">
+                    <TabsTrigger value="chapters" className="rounded-xl text-xs font-bold">Chapter List</TabsTrigger>
+                    <TabsTrigger value="characters" className="rounded-xl text-xs font-bold">Characters</TabsTrigger>
+                    <TabsTrigger value="about" className="rounded-xl text-xs font-bold">About</TabsTrigger>
+                  </TabsList>
+                </div>
+
+                <TabsContent value="chapters" className="flex-1 flex flex-col min-h-0 m-0">
+                  <div className="p-4 bg-muted/15 border-b flex-shrink-0">
+                      <div className="relative group">
+                          <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground/40 group-focus-within:text-primary transition-colors" />
+                          <Input placeholder="Search chapters..." value={searchTerm} onChange={e => setSearchTerm(e.target.value)} className="pl-10 h-11 rounded-2xl bg-background border-none shadow-inner text-sm focus-visible:ring-primary/20"/>
+                      </div>
                   </div>
-                  <h3 className="text-xs font-bold text-primary px-1">Chapters</h3>
-              </div>
-              <ScrollArea className="flex-1">
-                  <div className="p-4 space-y-1">
-                      {filteredChapters.sort((a,b) => a.order - b.order).map(ch => (
-                          <button
-                            key={ch.id}
-                            type="button"
-                            onClick={() => {
-                              setIsTocOpen(false);
-                              navigateToChapter(ch.id);
-                            }}
-                            className={cn("w-full text-left flex items-center gap-3 p-4 rounded-2xl transition-all border border-transparent", ch.id === activeChapterId ? "bg-primary/10 text-primary border-primary/20 shadow-inner" : "hover:bg-primary/5")}
-                          >
-                              <span className={cn("text-[10px] font-black w-8 h-8 rounded-xl flex items-center justify-center shrink-0 shadow-sm", ch.id === activeChapterId ? "bg-primary text-white" : "bg-muted")}>{ch.order}</span>
-                              <div className="flex-1 min-w-0"><span className={cn("text-sm font-bold truncate block", ch.id === activeChapterId ? "text-primary" : "text-foreground")}>{ch.title}</span></div>
-                          </button>
-                      ))}
-                      {filteredChapters.length === 0 && <p className="text-center py-10 text-xs text-muted-foreground">No chapters found</p>}
-                  </div>
-              </ScrollArea>
+                  <ScrollArea className="flex-1">
+                      <div className="p-4 space-y-1">
+                          {filteredChapters.sort((a,b) => a.order - b.order).map(ch => (
+                              <button
+                                key={ch.id}
+                                type="button"
+                                onClick={() => {
+                                  setIsTocOpen(false);
+                                  navigateToChapter(ch.id);
+                                }}
+                                className={cn("w-full text-left flex items-center gap-3 p-3.5 rounded-2xl transition-all border border-transparent", ch.id === activeChapterId ? "bg-primary/10 text-primary border-primary/20 shadow-inner" : "hover:bg-primary/5")}
+                              >
+                                  <span className={cn("text-[10px] font-black w-8 h-8 rounded-xl flex items-center justify-center shrink-0 shadow-sm", ch.id === activeChapterId ? "bg-primary text-white" : "bg-muted")}>{ch.order}</span>
+                                  <div className="flex-1 min-w-0"><span className={cn("text-sm font-bold truncate block", ch.id === activeChapterId ? "text-primary" : "text-foreground")}>{ch.title}</span></div>
+                              </button>
+                          ))}
+                          {filteredChapters.length === 0 && <p className="text-center py-10 text-xs text-muted-foreground">No chapters found</p>}
+                      </div>
+                  </ScrollArea>
+                </TabsContent>
+
+                <TabsContent value="characters" className="flex-1 flex flex-col min-h-0 m-0">
+                  <ScrollArea className="flex-1">
+                    <div className="p-4 space-y-4">
+                      {publishedCharacters.length === 0 ? (
+                        <div className="py-12 text-center space-y-3">
+                          <Users className="h-9 w-9 mx-auto text-muted-foreground/40" />
+                          <p className="text-xs font-semibold text-muted-foreground">No published character profiles yet.</p>
+                        </div>
+                      ) : (
+                        <>
+                          <div className="flex gap-2 overflow-x-auto pb-1 no-scrollbar">
+                            {publishedCharacters.map((ch) => (
+                              <button
+                                key={ch.id}
+                                type="button"
+                                onClick={() => setSelectedDrawerCharId(ch.id)}
+                                className={cn(
+                                  "px-3 py-1.5 rounded-xl border text-xs font-bold shrink-0 transition-all",
+                                  activeDrawerCharacter?.id === ch.id
+                                    ? "border-primary bg-primary/10 text-primary"
+                                    : "border-border bg-card hover:bg-muted/50"
+                                )}
+                              >
+                                {ch.name || 'Unnamed'}
+                              </button>
+                            ))}
+                          </div>
+                          {activeDrawerCharacter && (
+                            <CharacterProfileView
+                              character={activeDrawerCharacter}
+                              allCharacters={publishedCharacters}
+                              onSelectCharacter={(id) => setSelectedDrawerCharId(id)}
+                              compact
+                            />
+                          )}
+                          <Button asChild variant="outline" size="sm" className="w-full rounded-xl font-bold">
+                            <Link href={`/stories/${story.id}/characters`} onClick={() => setIsTocOpen(false)}>
+                              Open Full Character Profiles Page
+                            </Link>
+                          </Button>
+                        </>
+                      )}
+                    </div>
+                  </ScrollArea>
+                </TabsContent>
+
+                <TabsContent value="about" className="flex-1 flex flex-col min-h-0 m-0">
+                  <ScrollArea className="flex-1">
+                    <div className="p-5 space-y-4">
+                      <div>
+                        <p className="text-[10px] font-bold uppercase tracking-widest text-primary">{story.genre || 'Story'}</p>
+                        <h3 className="font-headline text-xl font-bold mt-1">{story.title}</h3>
+                        <p className="text-xs text-muted-foreground mt-0.5">
+                          by {story.author?.displayName || story.author?.username || 'Author'}
+                        </p>
+                      </div>
+                      <Separator className="opacity-50" />
+                      <p className="text-sm text-muted-foreground leading-relaxed whitespace-pre-line">
+                        {story.summary || 'No synopsis provided for this story yet.'}
+                      </p>
+                      <div className="pt-2 flex flex-col gap-2">
+                        <Button asChild variant="outline" className="w-full rounded-xl font-bold">
+                          <Link href={`/stories/${story.id}`} onClick={() => setIsTocOpen(false)}>
+                            Go to Story Details
+                          </Link>
+                        </Button>
+                        <Button asChild className="w-full rounded-xl font-bold">
+                          <Link href={`/stories/${story.id}/characters`} onClick={() => setIsTocOpen(false)}>
+                            View Character Profiles
+                          </Link>
+                        </Button>
+                      </div>
+                    </div>
+                  </ScrollArea>
+                </TabsContent>
+              </Tabs>
           </SheetContent>
       </Sheet>
 

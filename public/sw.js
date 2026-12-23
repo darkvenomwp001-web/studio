@@ -1,6 +1,6 @@
-// DVHIDEOUT Service Worker v1.2.16
-const PAGES_CACHE = 'd4rkv3nom-pages-v19';
-const STATIC_CACHE = 'd4rkv3nom-static-v18';
+// DVHIDEOUT Service Worker v1.2.17
+const PAGES_CACHE = 'd4rkv3nom-pages-v20';
+const STATIC_CACHE = 'd4rkv3nom-static-v19';
 const MEDIA_CACHE = 'd4rkv3nom-media-v8';
 
 const PRECACHE_URLS = ['/library', '/pwa-192x192.png', '/pwa-192x192.png?v=1.2.3', '/badge-72x72.png'];

@@ -177,6 +177,7 @@ export interface Story {
   seriesLabel?: string;
   dataAiHint?: string;
   rating?: number;
+  compendium?: StoryCompendiumData;
 }
 
 export interface Chapter {
@@ -625,4 +626,159 @@ export interface HomepageDisplayConfig {
   updatedAt?: any;
 }
 
+// ==========================================
+// Story Compendium Overhaul Types
+// ==========================================
 
+export type CharacterVisibleFieldKey =
+  | 'aliases'
+  | 'basicStats'
+  | 'role'
+  | 'bio'
+  | 'personality'
+  | 'likesDislikes'
+  | 'relationships'
+  | 'trivia'
+  | 'quotes'
+  | 'customFields';
+
+export interface CharacterCustomField {
+  id: string;
+  label: string;
+  value: string;
+}
+
+export interface CharacterRelationshipEntry {
+  id: string;
+  targetCharacterId?: string;
+  targetName: string;
+  relationType: string;
+  description: string;
+}
+
+export interface CompendiumCharacter {
+  id: string;
+  name: string;
+  aliases: string;
+  portraitUrl: string;
+  age: string;
+  gender: string;
+  height: string;
+  weight: string;
+  birthday: string;
+  occupation: string;
+  status: string;
+  customFields: CharacterCustomField[];
+  shortBio: string;
+  personality: string;
+  background: string;
+  quotes: string;
+  trivia: string;
+  likes: string;
+  dislikes: string;
+  fearsWeaknesses: string;
+  signatureHabits: string;
+  roles: string[];
+  roleNotes: string;
+  relationships: CharacterRelationshipEntry[];
+  isPublishedToReaders: boolean;
+  visibleFields: Record<CharacterVisibleFieldKey, boolean>;
+  order: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CompendiumNoteFolder {
+  id: string;
+  name: string;
+  isSystem?: boolean;
+  isArchive?: boolean;
+  order: number;
+  createdAt: string;
+}
+
+export interface CompendiumNote {
+  id: string;
+  folderId: string;
+  previousFolderId?: string;
+  title: string;
+  contentHtml: string;
+  pinned?: boolean;
+  isArchived?: boolean;
+  archivedAt?: string;
+  order: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface StructureNodeImage {
+  id: string;
+  url: string;
+  caption?: string;
+}
+
+export interface StructureNode {
+  id: string;
+  characterId?: string;
+  name: string;
+  subtitle?: string;
+  roleBadge?: string;
+  portraitUrl?: string;
+  x: number;
+  y: number;
+  groupId?: string;
+  notes?: string;
+  images: StructureNodeImage[];
+  color?: string;
+}
+
+export interface StructureConnection {
+  id: string;
+  sourceNodeId: string;
+  targetNodeId: string;
+  type: string;
+  customLabel?: string;
+  description?: string;
+  color?: string;
+  lineStyle?: 'solid' | 'dashed';
+}
+
+export interface StructureGroup {
+  id: string;
+  name: string;
+  description?: string;
+  color: string;
+  isCollapsed?: boolean;
+  isFamilyTree?: boolean;
+  order: number;
+}
+
+export interface StructurePhotoNoteCard {
+  id: string;
+  targetNodeId?: string;
+  title: string;
+  imageUrl: string;
+  note: string;
+  x: number;
+  y: number;
+  createdAt: string;
+}
+
+export interface StoryStructureData {
+  nodes: StructureNode[];
+  connections: StructureConnection[];
+  groups: StructureGroup[];
+  photoNotes: StructurePhotoNoteCard[];
+  zoom?: number;
+  panX?: number;
+  panY?: number;
+}
+
+export interface StoryCompendiumData {
+  characters: CompendiumCharacter[];
+  folders: CompendiumNoteFolder[];
+  notes: CompendiumNote[];
+  structure: StoryStructureData;
+  legacyNotesImported?: boolean;
+  updatedAt?: string;
+}

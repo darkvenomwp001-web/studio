@@ -26,8 +26,10 @@ import {
   Calendar,
   DownloadCloud,
   CheckCircle2,
+  Users,
 } from 'lucide-react';
 import type { Story } from '@/types';
+import { normalizeStoryCompendium } from '@/lib/compendium';
 import { useToast } from '@/hooks/use-toast';
 import { useAuth } from '@/hooks/useAuth';
 import { cn, formatCompactNumber } from '@/lib/utils';
@@ -131,6 +133,13 @@ export default function StoryOverviewClient({ storyId }: { storyId: string }) {
       })
       .sort((a, b) => a.order - b.order);
   }, [story, user]);
+
+  const publishedCharacters = useMemo(() => {
+    if (!story?.compendium) return [];
+    return normalizeStoryCompendium(story.compendium, story.notes).characters.filter(
+      (c) => c.isPublishedToReaders !== false
+    );
+  }, [story]);
 
   const handleReadClick = async () => {
     if (!story) return;
@@ -489,6 +498,49 @@ export default function StoryOverviewClient({ storyId }: { storyId: string }) {
 
         {/* Series */}
         <StorySeriesSection story={story} isOffline={isOffline} variant="page" />
+
+        {/* Character Profiles Reader Navigation */}
+        <Link
+          href={`/stories/${story.id}/characters`}
+          className="group flex items-center justify-between gap-4 rounded-2xl border border-border/60 bg-card/70 hover:bg-primary/5 hover:border-primary/35 p-4 transition-all"
+        >
+          <div className="flex items-center gap-3.5 min-w-0">
+            <div className="h-11 w-11 rounded-xl bg-primary/10 text-primary flex items-center justify-center shrink-0">
+              <Users className="h-5 w-5" />
+            </div>
+            <div className="min-w-0">
+              <p className="font-headline font-bold text-sm sm:text-base text-foreground group-hover:text-primary transition-colors">
+                Character Profiles
+              </p>
+              <p className="text-xs text-muted-foreground truncate">
+                {publishedCharacters.length > 0
+                  ? `Meet the cast (${publishedCharacters.length} ${publishedCharacters.length === 1 ? 'profile' : 'profiles'})`
+                  : 'Explore character bios, traits, and connections'}
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            {publishedCharacters.length > 0 && (
+              <div className="hidden sm:flex -space-x-2">
+                {publishedCharacters.slice(0, 3).map((ch) => (
+                  <div
+                    key={ch.id}
+                    className="h-7 w-7 rounded-full border-2 border-background bg-muted overflow-hidden flex items-center justify-center"
+                  >
+                    {ch.portraitUrl ? (
+                      <img src={ch.portraitUrl} alt={ch.name} className="h-full w-full object-cover" />
+                    ) : (
+                      <span className="text-[9px] font-bold text-muted-foreground">
+                        {(ch.name || '?')[0]}
+                      </span>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+            <ChevronRight className="h-5 w-5 text-muted-foreground group-hover:text-primary group-hover:translate-x-0.5 transition-all" />
+          </div>
+        </Link>
 
         <Separator className="opacity-40" />
 

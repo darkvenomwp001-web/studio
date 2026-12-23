@@ -967,8 +967,12 @@ function StoryDetailsInner() {
                           </CardContent>
                       </Card>
 
-                      <div className="h-[380px]">
-                          <StoryCompendium storyId={story.id} initialNotes={story.notes} />
+                      <div className="w-full">
+                          <StoryCompendium
+                            storyId={story.id}
+                            initialNotes={story.notes}
+                            compendium={story.compendium}
+                          />
                       </div>
                   </div>
 

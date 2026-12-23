@@ -635,3 +635,114 @@ body.parchment-mode::after {
     grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--book-card-w-desktop, 136px)), 1fr));
   }
 }
+
+/* Story Compendium Rich Notes Editor */
+.compendium-notes-editor .ProseMirror {
+  outline: none;
+  min-height: 420px;
+}
+
+.compendium-notes-editor .ProseMirror h2 {
+  font-size: 1.45rem;
+  font-weight: 800;
+  line-height: 1.3;
+  margin-top: 1.25rem;
+  margin-bottom: 0.5rem;
+}
+
+.compendium-notes-editor .ProseMirror h3 {
+  font-size: 1.15rem;
+  font-weight: 700;
+  line-height: 1.35;
+  margin-top: 1rem;
+  margin-bottom: 0.4rem;
+}
+
+.compendium-notes-editor .ProseMirror blockquote {
+  border-left: 3px solid hsl(var(--primary));
+  padding-left: 1rem;
+  margin: 0.85rem 0;
+  font-style: italic;
+  color: hsl(var(--muted-foreground));
+  background: hsl(var(--muted) / 0.35);
+  padding-top: 0.5rem;
+  padding-bottom: 0.5rem;
+  border-radius: 0 0.75rem 0.75rem 0;
+}
+
+.compendium-notes-editor .ProseMirror a {
+  color: hsl(var(--primary));
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.compendium-notes-editor .ProseMirror img {
+  max-width: 100%;
+  height: auto;
+  border-radius: 0.875rem;
+  margin: 0.85rem 0;
+  border: 1px solid hsl(var(--border) / 0.6);
+}
+
+.compendium-notes-editor .ProseMirror ul:not([data-type="taskList"]) {
+  list-style-type: disc;
+  padding-left: 1.4rem;
+  margin: 0.5rem 0;
+}
+
+.compendium-notes-editor .ProseMirror ol {
+  list-style-type: decimal;
+  padding-left: 1.4rem;
+  margin: 0.5rem 0;
+}
+
+.compendium-notes-editor .ProseMirror ul[data-type="taskList"] {
+  list-style: none;
+  padding-left: 0;
+  margin: 0.6rem 0;
+}
+
+.compendium-notes-editor .ProseMirror li[data-type="taskItem"] {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.6rem;
+  margin-bottom: 0.35rem;
+}
+
+.compendium-notes-editor .ProseMirror li[data-type="taskItem"] input[type="checkbox"] {
+  margin-top: 0.28rem;
+  width: 1rem;
+  height: 1rem;
+  accent-color: hsl(var(--primary));
+  cursor: pointer;
+}
+
+.compendium-notes-editor .ProseMirror li[data-type="taskItem"][data-checked="true"] > div {
+  text-decoration: line-through;
+  opacity: 0.6;
+}
+
+.compendium-notes-editor .ProseMirror table {
+  border-collapse: collapse;
+  width: 100%;
+  margin: 1rem 0;
+  overflow: hidden;
+  border-radius: 0.75rem;
+  border: 1px solid hsl(var(--border));
+}
+
+.compendium-notes-editor .ProseMirror th,
+.compendium-notes-editor .ProseMirror td {
+  border: 1px solid hsl(var(--border));
+  padding: 0.5rem 0.75rem;
+  min-width: 72px;
+  vertical-align: top;
+  text-align: left;
+}
+
+.compendium-notes-editor .ProseMirror th {
+  background: hsl(var(--muted) / 0.55);
+  font-weight: 700;
+  font-size: 0.82rem;
+}
+

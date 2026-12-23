@@ -1,112 +1,60 @@
-
 'use client';
 
-import { useState, useEffect, useRef } from 'react';
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
-import { Textarea } from '@/components/ui/textarea';
-import { Loader2, Save, FileText, ListChecks, Users, BookOpen } from 'lucide-react';
-import { db } from '@/lib/firebase';
-import { doc, updateDoc, serverTimestamp } from 'firebase/firestore';
-import { useToast } from '@/hooks/use-toast';
-import { errorEmitter } from '@/firebase/error-emitter';
-import { FirestorePermissionError, type SecurityRuleContext } from '@/firebase/errors';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import Link from 'next/link';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Button } from '@/components/ui/button';
+import { BookOpen, ArrowRight, Users, FileText, Network } from 'lucide-react';
+import type { StoryCompendiumData } from '@/types';
 
 interface StoryCompendiumProps {
   storyId: string;
   initialNotes?: string;
+  compendium?: StoryCompendiumData;
 }
 
-export default function StoryCompendium({ storyId, initialNotes = '' }: StoryCompendiumProps) {
-  const [notes, setNotes] = useState(initialNotes);
-  const [status, setStatus] = useState<'Idle' | 'Typing' | 'Saving' | 'Saved' | 'Error'>('Idle');
-  const debounceTimer = useRef<NodeJS.Timeout | null>(null);
-  const { toast } = useToast();
-
-  useEffect(() => {
-    setNotes(initialNotes);
-  }, [initialNotes]);
-
-  const saveNotes = async (content: string) => {
-    if (!storyId) return;
-    setStatus('Saving');
-
-    const storyRef = doc(db, 'stories', storyId);
-    updateDoc(storyRef, { 
-      notes: content,
-      lastUpdated: serverTimestamp() 
-    })
-    .then(() => setStatus('Saved'))
-    .catch(async (serverError) => {
-      const permissionError = new FirestorePermissionError({
-        path: storyRef.path,
-        operation: 'update',
-        requestResourceData: { notes: content },
-      } satisfies SecurityRuleContext);
-      errorEmitter.emit('permission-error', permissionError);
-      setStatus('Error');
-    });
-  };
-
-  const handleNotesChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
-    const value = e.target.value;
-    setNotes(value);
-    setStatus('Typing');
-
-    if (debounceTimer.current) clearTimeout(debounceTimer.current);
-    debounceTimer.current = setTimeout(() => {
-      saveNotes(value);
-    }, 2000);
-  };
+export default function StoryCompendium({ storyId, compendium }: StoryCompendiumProps) {
+  const charCount = compendium?.characters?.length ?? 0;
+  const noteCount = compendium?.notes?.filter((n) => !n.isArchived).length ?? 0;
+  const nodeCount = compendium?.structure?.nodes?.length ?? 0;
 
   return (
-    <Card className="shadow-lg border-primary/10 bg-card/50 backdrop-blur-sm h-full flex flex-col">
-      <CardHeader className="pb-3 border-b bg-muted/20">
-        <div className="flex justify-between items-center">
-          <CardTitle className="flex items-center gap-2 text-lg font-headline text-primary">
-            <BookOpen className="h-5 w-5" /> Story Compendium
-          </CardTitle>
-          <div className="text-[10px] uppercase font-bold tracking-widest text-muted-foreground flex items-center gap-1.5">
-            {status === 'Saving' && <Loader2 className="h-3 w-3 animate-spin" />}
-            {status === 'Saved' && <Save className="h-3 w-3 text-green-500" />}
-            {status}
+    <Card className="rounded-3xl border border-border/70 bg-card shadow-sm overflow-hidden">
+      <CardHeader className="pb-3 border-b border-border/50 bg-muted/20">
+        <CardTitle className="flex items-center gap-2 text-base font-headline text-foreground">
+          <BookOpen className="h-4 w-4 text-primary" /> Story Compendium
+        </CardTitle>
+        <CardDescription className="text-xs">
+          Manage character profiles, rich notebooks, and relationship trees in a dedicated studio.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="p-4 sm:p-5 space-y-4">
+        <div className="grid grid-cols-3 gap-2 text-center">
+          <div className="rounded-2xl bg-muted/35 border border-border/40 px-2 py-2.5">
+            <Users className="h-3.5 w-3.5 mx-auto mb-1 text-primary" />
+            <p className="text-sm font-black tabular-nums leading-none">{charCount}</p>
+            <p className="text-[10px] font-medium text-muted-foreground mt-1">Characters</p>
+          </div>
+          <div className="rounded-2xl bg-muted/35 border border-border/40 px-2 py-2.5">
+            <FileText className="h-3.5 w-3.5 mx-auto mb-1 text-primary" />
+            <p className="text-sm font-black tabular-nums leading-none">{noteCount}</p>
+            <p className="text-[10px] font-medium text-muted-foreground mt-1">Notes</p>
+          </div>
+          <div className="rounded-2xl bg-muted/35 border border-border/40 px-2 py-2.5">
+            <Network className="h-3.5 w-3.5 mx-auto mb-1 text-primary" />
+            <p className="text-sm font-black tabular-nums leading-none">{nodeCount}</p>
+            <p className="text-[10px] font-medium text-muted-foreground mt-1">Nodes</p>
           </div>
         </div>
-        <CardDescription className="text-xs">Your persistent story bible and workspace notes.</CardDescription>
-      </CardHeader>
-      <CardContent className="p-0 flex-1 flex flex-col overflow-hidden">
-        <Tabs defaultValue="notes" className="flex-1 flex flex-col">
-          <TabsList className="grid w-full grid-cols-3 rounded-none bg-muted/30 border-b p-0 h-10">
-            <TabsTrigger value="notes" className="rounded-none data-[state=active]:bg-background text-[10px] font-bold uppercase"><FileText className="h-3 w-3 mr-1.5"/>Notes</TabsTrigger>
-            <TabsTrigger value="outline" className="rounded-none data-[state=active]:bg-background text-[10px] font-bold uppercase"><ListChecks className="h-3 w-3 mr-1.5"/>Outline</TabsTrigger>
-            <TabsTrigger value="cast" className="rounded-none data-[state=active]:bg-background text-[10px] font-bold uppercase"><Users className="h-3 w-3 mr-1.5"/>Cast</TabsTrigger>
-          </TabsList>
-          
-          <TabsContent value="notes" className="flex-1 m-0 p-0">
-            <Textarea
-              value={notes}
-              onChange={handleNotesChange}
-              placeholder="Jot down general thoughts, themes, or research..."
-              className="h-full min-h-[300px] border-0 focus-visible:ring-0 resize-none p-4 text-sm leading-relaxed bg-transparent"
-            />
-          </TabsContent>
-          
-          <TabsContent value="outline" className="flex-1 m-0 p-0">
-             <div className="p-8 text-center text-muted-foreground space-y-2">
-                <ListChecks className="h-8 w-8 mx-auto opacity-20" />
-                <p className="text-xs font-semibold">Outline Builder Coming Soon</p>
-                <p className="text-[10px]">Use the Notes tab for your outline in the meantime.</p>
-             </div>
-          </TabsContent>
 
-          <TabsContent value="cast" className="flex-1 m-0 p-0">
-             <div className="p-8 text-center text-muted-foreground space-y-2">
-                <Users className="h-8 w-8 mx-auto opacity-20" />
-                <p className="text-xs font-semibold">Character Tracking Coming Soon</p>
-                <p className="text-[10px]">A dedicated database for your protagonists and villains.</p>
-             </div>
-          </TabsContent>
-        </Tabs>
+        <Button
+          asChild
+          className="w-full h-11 rounded-2xl font-bold text-sm shadow-md shadow-primary/15 gap-2"
+        >
+          <Link href={`/write/compendium?storyId=${encodeURIComponent(storyId)}`}>
+            <span>Edit Characters Info</span>
+            <ArrowRight className="h-4 w-4" />
+          </Link>
+        </Button>
       </CardContent>
     </Card>
   );

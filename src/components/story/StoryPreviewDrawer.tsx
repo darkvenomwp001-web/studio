@@ -24,9 +24,11 @@ import {
   ChevronRight,
   X,
   DownloadCloud,
-  CheckCircle2
+  CheckCircle2,
+  Users
 } from 'lucide-react';
 import type { Story, UserSummary } from '@/types';
+import { normalizeStoryCompendium } from '@/lib/compendium';
 import { useToast } from '@/hooks/use-toast';
 import { useAuth } from '@/hooks/useAuth';
 import { cn, formatCompactNumber } from '@/lib/utils';
@@ -133,6 +135,13 @@ function StoryPreviewContent({ storyId }: { storyId: string }) {
 
   const publishedChapters = useMemo(() => {
     return story?.chapters?.filter(ch => ch.status === 'Published' || ch.accessType === 'premium') || [];
+  }, [story]);
+
+  const publishedCharacters = useMemo(() => {
+    if (!story?.compendium) return [];
+    return normalizeStoryCompendium(story.compendium, story.notes).characters.filter(
+      (c) => c.isPublishedToReaders !== false
+    );
   }, [story]);
 
   const handleReadClick = () => {
@@ -393,6 +402,29 @@ function StoryPreviewContent({ storyId }: { storyId: string }) {
       </div>
 
       <StorySeriesSection story={story} isOffline={isOffline} variant="drawer" />
+
+      <Link
+        href={`/stories/${story.id}/characters`}
+        onClick={onClose}
+        className="group flex items-center justify-between gap-3 rounded-2xl border border-border/60 bg-card/60 hover:bg-primary/5 hover:border-primary/35 p-3.5 transition-all"
+      >
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="h-10 w-10 rounded-xl bg-primary/10 text-primary flex items-center justify-center shrink-0">
+            <Users className="h-4 w-4" />
+          </div>
+          <div className="min-w-0">
+            <p className="font-headline font-bold text-sm text-foreground group-hover:text-primary transition-colors">
+              Character Profiles
+            </p>
+            <p className="text-[11px] text-muted-foreground truncate">
+              {publishedCharacters.length > 0
+                ? `${publishedCharacters.length} character ${publishedCharacters.length === 1 ? 'profile' : 'profiles'}`
+                : 'View character cast & traits'}
+            </p>
+          </div>
+        </div>
+        <ChevronRight className="h-4 w-4 text-muted-foreground group-hover:text-primary transition-colors shrink-0" />
+      </Link>
 
       <Separator className="opacity-40" />
 
