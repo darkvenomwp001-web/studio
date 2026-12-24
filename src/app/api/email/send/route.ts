@@ -1,4 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { doc, getDoc } from 'firebase/firestore';
+import { db } from '@/lib/firebase-server';
+import { verifyFirebaseBearerToken } from '@/lib/push-server';
+import { checkRateLimit, getClientIp, rateLimitResponse } from '@/lib/rate-limit';
+
+export const dynamic = 'force-dynamic';
+export const runtime = 'nodejs';
+
+const APP_OWNER_UIDS = new Set(['rpTmIq5pnKc91aSSgMJiF26zIYy2', 'system_admin_id']);
+const APP_OWNER_EMAIL = 'kyosukeguinto29@gmail.com';
 
 function escapeHtml(text: string): string {
   return text
@@ -9,7 +19,57 @@ function escapeHtml(text: string): string {
     .replace(/'/g, '&#39;');
 }
 
+function sanitizeActionUrl(raw: string): string {
+  if (!raw) return '';
+  try {
+    const parsed = new URL(raw);
+    if (parsed.protocol === 'https:' || parsed.protocol === 'http:') {
+      return parsed.toString();
+    }
+  } catch {
+    return '';
+  }
+  return '';
+}
+
+function isAppOwner(caller: { uid: string; email?: string; emailVerified?: boolean }): boolean {
+  if (APP_OWNER_UIDS.has(caller.uid)) return true;
+  if (
+    caller.emailVerified === true &&
+    typeof caller.email === 'string' &&
+    caller.email.toLowerCase() === APP_OWNER_EMAIL
+  ) {
+    return true;
+  }
+  return false;
+}
+
 export async function POST(req: NextRequest) {
+  const ip = getClientIp(req);
+  const ipLimit = checkRateLimit(`email:ip:${ip}`, 15, 10 * 60 * 1000);
+  if (!ipLimit.allowed) {
+    return rateLimitResponse(ipLimit.retryAfterSec);
+  }
+
+  const caller = await verifyFirebaseBearerToken(req);
+  if (!caller) {
+    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  }
+
+  const userLimit = checkRateLimit(`email:user:${caller.uid}`, 5, 10 * 60 * 1000);
+  if (!userLimit.allowed) {
+    return rateLimitResponse(userLimit.retryAfterSec);
+  }
+
+  try {
+    const callerSnap = await getDoc(doc(db, 'users', caller.uid));
+    if (callerSnap.exists() && callerSnap.data()?.isBanned === true) {
+      return NextResponse.json({ error: 'Account suspended.' }, { status: 403 });
+    }
+  } catch {
+    return NextResponse.json({ error: 'Unable to verify account status.' }, { status: 503 });
+  }
+
   try {
     const body = await req.json().catch(() => null);
     if (!body || typeof body !== 'object') {
@@ -17,15 +77,40 @@ export async function POST(req: NextRequest) {
     }
 
     const to = typeof body.to === 'string' ? body.to.trim() : '';
+    const recipientId = typeof body.recipientId === 'string' ? body.recipientId.trim() : '';
     const subject = typeof body.subject === 'string' ? body.subject.trim().slice(0, 140) : '';
     const message = typeof body.message === 'string' ? body.message.trim().slice(0, 2000) : '';
     const actionUrl = typeof body.actionUrl === 'string' ? body.actionUrl.trim().slice(0, 300) : '';
 
-    if (!to || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) {
+    if (!to || to.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) {
       return NextResponse.json({ error: 'A valid recipient email address is required.' }, { status: 400 });
     }
     if (!subject || !message) {
       return NextResponse.json({ error: 'Subject and message are required.' }, { status: 400 });
+    }
+
+    // Prevent arbitrary email relay: only owners, self-tests, or verified DVHIDEOUT recipients
+    const normalizedTo = to.toLowerCase();
+    const isSelf = typeof caller.email === 'string' && caller.email.toLowerCase() === normalizedTo;
+    let isAuthorizedRecipient = isAppOwner(caller) || isSelf;
+
+    if (!isAuthorizedRecipient && recipientId && recipientId.length <= 128 && !recipientId.includes('/')) {
+      try {
+        const recipientSnap = await getDoc(doc(db, 'users', recipientId));
+        if (recipientSnap.exists()) {
+          const recipientData = recipientSnap.data();
+          const storedEmail = typeof recipientData?.email === 'string' ? recipientData.email.trim().toLowerCase() : '';
+          if (recipientData?.isBanned !== true && storedEmail && storedEmail === normalizedTo) {
+            isAuthorizedRecipient = true;
+          }
+        }
+      } catch {
+        return NextResponse.json({ error: 'Unable to verify recipient.' }, { status: 503 });
+      }
+    }
+
+    if (!isAuthorizedRecipient) {
+      return NextResponse.json({ error: 'Not authorized to send email to that address.' }, { status: 403 });
     }
 
     const resendApiKey = process.env.RESEND_API_KEY;
@@ -45,10 +130,7 @@ export async function POST(req: NextRequest) {
 
     const safeSubject = escapeHtml(subject);
     const safeMessage = escapeHtml(message).replace(/\n/g, '<br/>');
-    const safeUrl =
-      actionUrl && (actionUrl.startsWith('https://') || actionUrl.startsWith('http://'))
-        ? actionUrl
-        : '';
+    const safeUrl = sanitizeActionUrl(actionUrl);
 
     const html = `
       <div style="font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;max-width:560px;margin:0 auto;padding:24px;background:#0b0b0f;color:#f4f4f5;border-radius:16px;">
@@ -78,6 +160,7 @@ export async function POST(req: NextRequest) {
         html,
         text: `${subject}\n\n${message}${safeUrl ? `\n\nOpen: ${safeUrl}` : ''}`,
       }),
+      signal: AbortSignal.timeout(8000),
     });
 
     const data = await res.json().catch(() => ({}));
@@ -86,7 +169,7 @@ export async function POST(req: NextRequest) {
         {
           delivered: false,
           configured: true,
-          error: data?.message || 'Email provider rejected the delivery request.',
+          error: 'Email provider rejected the delivery request.',
         },
         { status: 502 }
       );
@@ -98,8 +181,18 @@ export async function POST(req: NextRequest) {
   }
 }
 
-export async function GET() {
-  return NextResponse.json({
-    configured: Boolean(process.env.RESEND_API_KEY),
-  });
+export async function GET(req: NextRequest) {
+  const ip = getClientIp(req);
+  const ipLimit = checkRateLimit(`email:status:${ip}`, 30, 60 * 1000);
+  if (!ipLimit.allowed) {
+    return rateLimitResponse(ipLimit.retryAfterSec);
+  }
+  return NextResponse.json(
+    {
+      configured: Boolean(process.env.RESEND_API_KEY),
+    },
+    {
+      headers: { 'Cache-Control': 'no-store' },
+    }
+  );
 }

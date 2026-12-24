@@ -29,6 +29,7 @@ import {
 } from 'lucide-react';
 import type { Story, UserSummary } from '@/types';
 import { normalizeStoryCompendium } from '@/lib/compendium';
+import { useStoryChapterStats } from '@/lib/chapter-stats';
 import { useToast } from '@/hooks/use-toast';
 import { useAuth } from '@/hooks/useAuth';
 import { cn, formatCompactNumber } from '@/lib/utils';
@@ -58,6 +59,7 @@ function StoryPreviewContent({ storyId }: { storyId: string }) {
   const [isDescriptionExpanded, setIsDescriptionExpanded] = useState(false);
   const [commentCount, setCommentCount] = useState(0);
   const [isSavedOffline, setIsSavedOffline] = useState(false);
+  const { totalLiveVotes } = useStoryChapterStats(storyId, !isOffline);
   const [isTogglingOffline, setIsTogglingOffline] = useState(false);
 
   useEffect(() => {
@@ -203,7 +205,7 @@ function StoryPreviewContent({ storyId }: { storyId: string }) {
   const totalPublishedChapters = publishedChapters.length;
   const isAuthorOrCollaborator = user && (story.author?.id === user.id || story.collaborators?.some(c => c.id === user.id));
   const isInLibrary = user?.readingList?.some(item => item.id === story.id);
-  const totalVotes = story.chapters?.reduce((acc, chapter) => acc + (chapter.votes || 0), 0) || 0;
+  const totalVotes = (story.chapters?.reduce((acc, chapter) => acc + (chapter.votes || 0), 0) || 0) + totalLiveVotes;
 
   return (
     <div className="p-4 pt-0 md:p-6 md:pt-2 space-y-6 md:space-y-0 md:grid md:grid-cols-12 md:gap-8 md:items-start">
@@ -269,14 +271,6 @@ function StoryPreviewContent({ storyId }: { storyId: string }) {
               >
                 {story.status || 'Ongoing'}
               </Badge>
-              {story.protectCopying && (
-                <Badge
-                  variant="outline"
-                  className="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-emerald-500/10 text-emerald-600 border-emerald-500/20 gap-1"
-                >
-                  <Lock className="h-2.5 w-2.5" /> Protected
-                </Badge>
-              )}
             </div>
 
             <div className="flex items-center gap-2 mt-4 md:mt-2 flex-wrap justify-center sm:justify-start md:justify-center w-full">
@@ -445,14 +439,6 @@ function StoryPreviewContent({ storyId }: { storyId: string }) {
             >
               {story.status || 'Ongoing'}
             </Badge>
-            {story.protectCopying && (
-              <Badge
-                variant="outline"
-                className="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-emerald-500/10 text-emerald-600 border-emerald-500/20 gap-1"
-              >
-                <Lock className="h-2.5 w-2.5" /> Protected
-              </Badge>
-            )}
           </div>
         </div>
 

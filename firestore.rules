@@ -69,7 +69,7 @@ service cloud.firestore {
     // --- Users Collection (Strict Privilege Escalation Guard) ---
     match /users/{userId} {
       allow get: if true;
-      allow list: if isAppOwner() || request.query.limit <= 250;
+      allow list: if isAppOwner() || request.query.limit <= 200;
 
       allow create: if isSignedIn()
                     && isOwner(userId)
@@ -139,11 +139,66 @@ service cloud.firestore {
       allow delete: if isAppOwner() || isOwner(userId);
     }
 
+    // --- Read/Vote Anti-Spam & Integrity Helpers ---
+    function isValidDocId(id) {
+      return id is string && id.size() > 0 && id.size() <= 128 && !id.matches('.*/.*');
+    }
+
+    function storyDocPath(storyId) {
+      return /databases/$(database)/documents/stories/$(storyId);
+    }
+
+    function readGrantPath(storyId, viewerId) {
+      return /databases/$(database)/documents/stories/$(storyId)/readGrants/$(viewerId);
+    }
+
+    function chapterStatsPath(storyId, chapterId) {
+      return /databases/$(database)/documents/stories/$(storyId)/chapterStats/$(chapterId);
+    }
+
+    function viewReceiptPath(storyId, chapterId, viewerId) {
+      return /databases/$(database)/documents/stories/$(storyId)/chapterStats/$(chapterId)/viewReceipts/$(viewerId);
+    }
+
+    function chapterVotePath(storyId, chapterId, userId) {
+      return /databases/$(database)/documents/stories/$(storyId)/chapterStats/$(chapterId)/votes/$(userId);
+    }
+
+    function isStoryReadableForEngagement(storyId) {
+      return exists(storyDocPath(storyId)) && (
+        get(storyDocPath(storyId)).data.visibility in ['Public', 'Unlisted']
+        || (
+          isSignedIn() && (
+            get(storyDocPath(storyId)).data.author.id == request.auth.uid
+            || (
+              'collaboratorIds' in get(storyDocPath(storyId)).data
+              && request.auth.uid in get(storyDocPath(storyId)).data.collaboratorIds
+            )
+            || isAppOwner()
+          )
+        )
+      );
+    }
+
+    function isReadReceiptCooldownSatisfied(storyId, chapterId, viewerId) {
+      return !exists(viewReceiptPath(storyId, chapterId, viewerId))
+        || (
+          get(viewReceiptPath(storyId, chapterId, viewerId)).data.lastReadAt is timestamp
+          && request.time >= get(viewReceiptPath(storyId, chapterId, viewerId)).data.lastReadAt + duration.value(24, 'h')
+        );
+    }
+
     // --- Stories Collection (Approved Writers & Owners Only for Create/Edit) ---
     match /stories/{storyId} {
       allow read: if resource.data.visibility == 'Public'
                     || resource.data.visibility == 'Unlisted'
-                    || (isSignedIn() && (request.auth.uid == resource.data.author.id || request.auth.uid in resource.data.collaboratorIds || isAppOwner()));
+                    || (
+                      isSignedIn() && (
+                        request.auth.uid == resource.data.author.id
+                        || ('collaboratorIds' in resource.data && request.auth.uid in resource.data.collaboratorIds)
+                        || isAppOwner()
+                      )
+                    );
 
       allow create: if isApprovedWriter()
                     && request.resource.data.author.id == request.auth.uid
@@ -152,34 +207,168 @@ service cloud.firestore {
       allow update: if (
                       isSignedIn()
                       && isNotBanned()
-                      && (request.auth.uid == resource.data.author.id || request.auth.uid in resource.data.collaboratorIds || isAppOwner())
-                    )
-                    || (
-                      (resource.data.visibility == 'Public' || resource.data.visibility == 'Unlisted')
-                      && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['views'])
-                      && request.resource.data.views is int
-                      && request.resource.data.views == (('views' in resource.data && resource.data.views is int) ? resource.data.views + 1 : 1)
+                      && (
+                        request.auth.uid == resource.data.author.id
+                        || ('collaboratorIds' in resource.data && request.auth.uid in resource.data.collaboratorIds)
+                        || isAppOwner()
+                      )
                     )
                     || (
                       isSignedIn()
                       && isNotBanned()
-                      && (resource.data.visibility == 'Public' || resource.data.visibility == 'Unlisted')
-                      && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['chapters'])
-                      && request.resource.data.chapters is list
-                      && request.resource.data.chapters.size() == resource.data.chapters.size()
+                      && resource.data.visibility in ['Public', 'Unlisted']
+                      && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['views'])
+                      && request.resource.data.views is int
+                      && request.resource.data.views == (('views' in resource.data && resource.data.views is int) ? resource.data.views + 1 : 1)
+                      && existsAfter(readGrantPath(storyId, request.auth.uid))
+                      && getAfter(readGrantPath(storyId, request.auth.uid)).data.viewerId == request.auth.uid
+                      && getAfter(readGrantPath(storyId, request.auth.uid)).data.storyId == storyId
+                      && getAfter(readGrantPath(storyId, request.auth.uid)).data.lastReadAt == request.time
                     );
 
       allow delete: if isSignedIn() && (request.auth.uid == resource.data.author.id || isAppOwner());
 
+      // Atomic bridge proving a qualified 24h-cooldown chapter read happened in the same writeBatch
+      match /readGrants/{viewerId} {
+        allow get: if isSignedIn() && (isOwner(viewerId) || isAppOwner());
+        allow list: if isAppOwner();
+        allow create, update: if isSignedIn()
+                              && isNotBanned()
+                              && isOwner(viewerId)
+                              && isStoryReadableForEngagement(storyId)
+                              && request.resource.data.keys().hasOnly(['viewerId', 'storyId', 'chapterId', 'lastReadAt'])
+                              && request.resource.data.viewerId == request.auth.uid
+                              && request.resource.data.storyId == storyId
+                              && isValidDocId(request.resource.data.chapterId)
+                              && request.resource.data.lastReadAt == request.time
+                              && isReadReceiptCooldownSatisfied(storyId, request.resource.data.chapterId, request.auth.uid)
+                              && existsAfter(viewReceiptPath(storyId, request.resource.data.chapterId, request.auth.uid))
+                              && getAfter(viewReceiptPath(storyId, request.resource.data.chapterId, request.auth.uid)).data.lastReadAt == request.time
+                              && existsAfter(chapterStatsPath(storyId, request.resource.data.chapterId))
+                              && getAfter(chapterStatsPath(storyId, request.resource.data.chapterId)).data.updatedAt == request.time;
+        allow delete: if isAppOwner();
+      }
+
+      // Per-chapter real-time counters (views & votes) safe for high-concurrency FieldValue.increment
       match /chapterStats/{chapterId} {
         allow read: if true;
-        allow create: if request.resource.data.keys().hasOnly(['views', 'updatedAt'])
-                      && request.resource.data.views is int
-                      && request.resource.data.views == 1;
-        allow update: if request.resource.data.diff(resource.data).affectedKeys().hasOnly(['views', 'updatedAt'])
-                      && request.resource.data.views is int
-                      && request.resource.data.views == (('views' in resource.data && resource.data.views is int) ? resource.data.views + 1 : 1);
+
+        allow create: if isSignedIn()
+                      && isNotBanned()
+                      && isStoryReadableForEngagement(storyId)
+                      && (
+                        (
+                          request.resource.data.keys().hasOnly(['views', 'updatedAt'])
+                          && request.resource.data.views is int
+                          && request.resource.data.views == 1
+                          && request.resource.data.updatedAt == request.time
+                          && isReadReceiptCooldownSatisfied(storyId, chapterId, request.auth.uid)
+                          && existsAfter(viewReceiptPath(storyId, chapterId, request.auth.uid))
+                          && getAfter(viewReceiptPath(storyId, chapterId, request.auth.uid)).data.lastReadAt == request.time
+                        )
+                        || (
+                          request.resource.data.keys().hasOnly(['votes', 'updatedAt'])
+                          && request.resource.data.votes is int
+                          && request.resource.data.votes == 1
+                          && request.resource.data.updatedAt == request.time
+                          && !exists(chapterVotePath(storyId, chapterId, request.auth.uid))
+                          && existsAfter(chapterVotePath(storyId, chapterId, request.auth.uid))
+                          && getAfter(chapterVotePath(storyId, chapterId, request.auth.uid)).data.userId == request.auth.uid
+                        )
+                      );
+
+        allow update: if isSignedIn()
+                      && isNotBanned()
+                      && isStoryReadableForEngagement(storyId)
+                      && (
+                        (
+                          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['views', 'updatedAt'])
+                          && request.resource.data.views is int
+                          && request.resource.data.views == (('views' in resource.data && resource.data.views is int) ? resource.data.views + 1 : 1)
+                          && request.resource.data.updatedAt == request.time
+                          && isReadReceiptCooldownSatisfied(storyId, chapterId, request.auth.uid)
+                          && existsAfter(viewReceiptPath(storyId, chapterId, request.auth.uid))
+                          && getAfter(viewReceiptPath(storyId, chapterId, request.auth.uid)).data.lastReadAt == request.time
+                        )
+                        || (
+                          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['votes', 'updatedAt'])
+                          && request.resource.data.votes is int
+                          && request.resource.data.votes == (('votes' in resource.data && resource.data.votes is int) ? resource.data.votes + 1 : 1)
+                          && request.resource.data.updatedAt == request.time
+                          && !exists(chapterVotePath(storyId, chapterId, request.auth.uid))
+                          && existsAfter(chapterVotePath(storyId, chapterId, request.auth.uid))
+                          && getAfter(chapterVotePath(storyId, chapterId, request.auth.uid)).data.userId == request.auth.uid
+                        )
+                        || (
+                          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['votes', 'updatedAt'])
+                          && request.resource.data.votes is int
+                          && request.resource.data.votes == (('votes' in resource.data && resource.data.votes is int && resource.data.votes > 0) ? resource.data.votes - 1 : 0)
+                          && request.resource.data.updatedAt == request.time
+                          && exists(chapterVotePath(storyId, chapterId, request.auth.uid))
+                          && !existsAfter(chapterVotePath(storyId, chapterId, request.auth.uid))
+                        )
+                      );
+
         allow delete: if isAppOwner();
+
+        // Strict 24-hour per-account per-chapter read receipt (server request.time enforced)
+        match /viewReceipts/{viewerId} {
+          allow get: if isSignedIn() && (isOwner(viewerId) || isAppOwner());
+          allow list: if isAppOwner();
+          allow create: if isSignedIn()
+                        && isNotBanned()
+                        && isOwner(viewerId)
+                        && isStoryReadableForEngagement(storyId)
+                        && request.resource.data.keys().hasOnly(['viewerId', 'storyId', 'chapterId', 'lastReadAt'])
+                        && request.resource.data.viewerId == request.auth.uid
+                        && request.resource.data.storyId == storyId
+                        && request.resource.data.chapterId == chapterId
+                        && request.resource.data.lastReadAt == request.time
+                        && existsAfter(readGrantPath(storyId, request.auth.uid))
+                        && getAfter(readGrantPath(storyId, request.auth.uid)).data.lastReadAt == request.time
+                        && existsAfter(chapterStatsPath(storyId, chapterId))
+                        && getAfter(chapterStatsPath(storyId, chapterId)).data.updatedAt == request.time;
+          allow update: if isSignedIn()
+                        && isNotBanned()
+                        && isOwner(viewerId)
+                        && isStoryReadableForEngagement(storyId)
+                        && request.resource.data.keys().hasOnly(['viewerId', 'storyId', 'chapterId', 'lastReadAt'])
+                        && request.resource.data.viewerId == request.auth.uid
+                        && request.resource.data.storyId == storyId
+                        && request.resource.data.chapterId == chapterId
+                        && request.resource.data.lastReadAt == request.time
+                        && resource.data.lastReadAt is timestamp
+                        && request.time >= resource.data.lastReadAt + duration.value(24, 'h')
+                        && existsAfter(readGrantPath(storyId, request.auth.uid))
+                        && getAfter(readGrantPath(storyId, request.auth.uid)).data.lastReadAt == request.time
+                        && existsAfter(chapterStatsPath(storyId, chapterId))
+                        && getAfter(chapterStatsPath(storyId, chapterId)).data.updatedAt == request.time;
+          allow delete: if isAppOwner();
+        }
+
+        // Strict 1-vote-per-account-per-chapter receipt (paired atomically with chapterStats.votes)
+        match /votes/{userId} {
+          allow get: if isSignedIn() && (isOwner(userId) || isAppOwner());
+          allow list: if isAppOwner();
+          allow create: if isSignedIn()
+                        && isNotBanned()
+                        && isOwner(userId)
+                        && isStoryReadableForEngagement(storyId)
+                        && request.resource.data.keys().hasOnly(['userId', 'storyId', 'chapterId', 'createdAt'])
+                        && request.resource.data.userId == request.auth.uid
+                        && request.resource.data.storyId == storyId
+                        && request.resource.data.chapterId == chapterId
+                        && request.resource.data.createdAt == request.time
+                        && existsAfter(chapterStatsPath(storyId, chapterId))
+                        && getAfter(chapterStatsPath(storyId, chapterId)).data.updatedAt == request.time;
+          allow update: if false;
+          allow delete: if isSignedIn()
+                        && isNotBanned()
+                        && isOwner(userId)
+                        && isStoryReadableForEngagement(storyId)
+                        && existsAfter(chapterStatsPath(storyId, chapterId))
+                        && getAfter(chapterStatsPath(storyId, chapterId)).data.updatedAt == request.time;
+        }
       }
     }
 

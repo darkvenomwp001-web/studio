@@ -30,6 +30,7 @@ import {
 } from 'lucide-react';
 import type { Story } from '@/types';
 import { normalizeStoryCompendium } from '@/lib/compendium';
+import { useStoryChapterStats } from '@/lib/chapter-stats';
 import { useToast } from '@/hooks/use-toast';
 import { useAuth } from '@/hooks/useAuth';
 import { cn, formatCompactNumber } from '@/lib/utils';
@@ -53,6 +54,7 @@ export default function StoryOverviewClient({ storyId }: { storyId: string }) {
   const [isLoading, setIsLoading] = useState(true);
   const [isDescriptionExpanded, setIsDescriptionExpanded] = useState(false);
   const [commentCount, setCommentCount] = useState(0);
+  const { totalLiveVotes } = useStoryChapterStats(storyId, !isOffline);
   const [isSavedOffline, setIsSavedOffline] = useState(false);
   const [isTogglingOffline, setIsTogglingOffline] = useState(false);
 
@@ -245,7 +247,7 @@ export default function StoryOverviewClient({ storyId }: { storyId: string }) {
   }
 
   const isInLibrary = user?.readingList?.some((item) => item && item.id === story.id);
-  const totalVotes = story.chapters?.reduce((acc, chapter) => acc + (chapter.votes || 0), 0) || 0;
+  const totalVotes = (story.chapters?.reduce((acc, chapter) => acc + (chapter.votes || 0), 0) || 0) + totalLiveVotes;
   const isOwnerOrCollaborator =
     user && (story.author?.id === user.id || story.collaboratorIds?.includes(user.id));
 
@@ -358,14 +360,6 @@ export default function StoryOverviewClient({ storyId }: { storyId: string }) {
                         ? 'Open Archive'
                         : 'All Rights Reserved'}
                   </Badge>
-                  {story.protectCopying && (
-                    <Badge
-                      variant="outline"
-                      className="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-emerald-500/10 text-emerald-600 border-emerald-500/20 gap-1"
-                    >
-                      <Lock className="h-2.5 w-2.5" /> Protected
-                    </Badge>
-                  )}
                 </div>
 
                 <div className="flex items-center justify-center sm:justify-start lg:justify-center gap-2 mt-5 lg:mt-0 flex-wrap w-full">
@@ -551,14 +545,6 @@ export default function StoryOverviewClient({ storyId }: { storyId: string }) {
                       ? 'Open Archive'
                       : 'All Rights Reserved'}
                 </Badge>
-                {story.protectCopying && (
-                  <Badge
-                    variant="outline"
-                    className="px-3 py-1 rounded-full text-[11px] font-bold uppercase tracking-wider bg-emerald-500/10 text-emerald-600 border-emerald-500/20 gap-1"
-                  >
-                    <Lock className="h-3 w-3" /> Protected
-                  </Badge>
-                )}
               </div>
             </div>
 

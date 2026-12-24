@@ -52,6 +52,7 @@ import { db } from '@/lib/firebase';
 import { doc, setDoc, updateDoc, deleteDoc, onSnapshot, collection, query, where, limit, getDocs, serverTimestamp, arrayUnion, arrayRemove, Timestamp } from 'firebase/firestore';
 import type { Story, UserSummary, Chapter, User as AppUser } from '@/types';
 import { canWriteStories, getAccountRoleLabel } from '@/lib/ownership';
+import { getMergedChapterViews, getMergedChapterVotes, type ChapterStatEntry } from '@/lib/chapter-stats';
 import { Card, CardHeader, CardTitle, CardContent, CardDescription, CardFooter } from '@/components/ui/card';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
@@ -316,7 +317,7 @@ function StoryDetailsInner() {
   const [collaboratorUsername, setCollaboratorUsername] = useState('');
   const [isProcessingCollaboration, setIsProcessingCollaboration] = useState(false);
 
-  const [liveChapterStats, setLiveChapterStats] = useState<Record<string, number>>({});
+  const [liveChapterStats, setLiveChapterStats] = useState<Record<string, ChapterStatEntry>>({});
   const [orderedChapters, setOrderedChapters] = useState<Chapter[]>([]);
   const [draggingChapterId, setDraggingChapterId] = useState<string | null>(null);
   const [dragOffsetY, setDragOffsetY] = useState(0);
@@ -441,10 +442,13 @@ function StoryDetailsInner() {
       const unsubscribeStats = onSnapshot(
         collection(activeDb, 'stories', queryStoryId, 'chapterStats'),
         (snap) => {
-          const next: Record<string, number> = {};
+          const next: Record<string, ChapterStatEntry> = {};
           snap.docs.forEach((d) => {
-            const v = d.data().views;
-            if (typeof v === 'number') next[d.id] = v;
+            const data = d.data();
+            next[d.id] = {
+              views: typeof data.views === 'number' && Number.isFinite(data.views) ? data.views : 0,
+              votes: typeof data.votes === 'number' && Number.isFinite(data.votes) ? data.votes : 0,
+            };
           });
           setLiveChapterStats(next);
         },
@@ -1316,8 +1320,8 @@ function StoryDetailsInner() {
 
                                             {ch.status === 'Published' && (
                                                 <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground pt-0.5">
-                                                    <span className="inline-flex items-center gap-1 tabular-nums"><Eye className="h-3.5 w-3.5 text-primary/70" /> {formatCompactNumber(Math.max(ch.views || 0, liveChapterStats[ch.id] || 0))} reads</span>
-                                                    <span className="inline-flex items-center gap-1 tabular-nums"><Star className="h-3.5 w-3.5 text-amber-500/80" /> {formatCompactNumber(ch.votes || 0)}</span>
+                                                    <span className="inline-flex items-center gap-1 tabular-nums"><Eye className="h-3.5 w-3.5 text-primary/70" /> {formatCompactNumber(getMergedChapterViews(ch.views, liveChapterStats[ch.id]?.views))} reads</span>
+                                                    <span className="inline-flex items-center gap-1 tabular-nums"><Star className="h-3.5 w-3.5 text-amber-500/80" /> {formatCompactNumber(getMergedChapterVotes(ch.votes, liveChapterStats[ch.id]?.votes))}</span>
                                                     <span className="inline-flex items-center gap-1 tabular-nums"><MessageSquare className="h-3.5 w-3.5" /> {formatCompactNumber(ch.commentsCount || 0)}</span>
                                                 </div>
                                             )}
@@ -1612,7 +1616,7 @@ function StoryDetailsInner() {
                                     <Label className="text-sm font-bold flex items-center gap-1.5">
                                         <Lock className="h-3.5 w-3.5 text-primary" /> Copy &amp; Selection Shield
                                     </Label>
-                                    <p className="text-xs text-muted-foreground">Blocks copying, selecting, and right-clicking text in Reading Mode (full editing stays enabled in Chapter Studio)</p>
+                                    <p className="text-xs text-muted-foreground">Blocks native copying, sharing, and OS/Google popups in Reading Mode (readers can press &amp; hold or double-tap directly on text to highlight or comment in-app)</p>
                                 </div>
                                 <Switch
                                     checked={protectCopying}

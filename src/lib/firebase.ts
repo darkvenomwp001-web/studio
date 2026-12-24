@@ -1,4 +1,5 @@
 import { initializeApp, getApps, getApp, type FirebaseApp, type FirebaseOptions } from 'firebase/app';
+import { initializeAppCheck, ReCaptchaV3Provider } from 'firebase/app-check';
 import { getAuth } from 'firebase/auth';
 import {
   getFirestore,
@@ -44,6 +45,19 @@ const createFirestoreInstance = (firebaseApp: FirebaseApp): Firestore => {
 };
 
 const app = getFirebaseApp();
+
+// Initialize Firebase App Check synchronously BEFORE Auth/Firestore/RTDB so initial requests carry the token.
+const appCheckSiteKey = process.env.NEXT_PUBLIC_FIREBASE_APP_CHECK_SITE_KEY?.trim();
+if (typeof window !== 'undefined' && appCheckSiteKey) {
+  try {
+    initializeAppCheck(app, {
+      provider: new ReCaptchaV3Provider(appCheckSiteKey),
+      isTokenAutoRefreshEnabled: true,
+    });
+  } catch {
+    // Already initialized on HMR or unsupported browser environment
+  }
+}
 
 export const auth = getAuth(app);
 export const db = createFirestoreInstance(app);

@@ -361,7 +361,7 @@ function HighlightEditorForm({
             value={highlightedText}
             onChange={(e) => setHighlightedText(e.target.value.slice(0, 1000))}
             placeholder="Share a line or quote that stayed with you..."
-            className="min-h-[108px] resize-none border-0 bg-transparent p-0 text-[15px] font-serif leading-relaxed shadow-none focus-visible:ring-0 placeholder:text-muted-foreground/60"
+            className="min-h-[108px] resize-none rounded-none border-0 border-transparent bg-transparent p-0 text-[15px] font-serif leading-relaxed shadow-none focus-visible:outline-none focus-visible:ring-0 focus-visible:ring-offset-0 placeholder:text-muted-foreground/60"
             required
             autoFocus
             disabled={isSaving}

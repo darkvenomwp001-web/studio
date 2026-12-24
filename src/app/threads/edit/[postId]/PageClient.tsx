@@ -125,7 +125,7 @@ export default function EditThreadPostPage() {
             onChange={(e) => setContent(e.target.value)}
             placeholder="Your thoughts..."
             maxLength={500}
-            className="min-h-[180px] text-base border-0 bg-transparent focus-visible:ring-0 p-1 shadow-none resize-none"
+            className="min-h-[180px] rounded-none text-base border-0 border-transparent bg-transparent focus-visible:outline-none focus-visible:ring-0 focus-visible:ring-offset-0 p-1 shadow-none resize-none"
           />
         </div>
 

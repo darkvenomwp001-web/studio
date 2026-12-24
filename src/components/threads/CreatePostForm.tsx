@@ -573,7 +573,7 @@ export default function CreatePostForm() {
                 onChange={(e) => setContent(e.target.value)}
                 maxLength={MAX_CHARS + 20}
                 placeholder="Share a thought, reading update, or @mention a creator..."
-                className="bg-transparent border-0 focus-visible:ring-0 shadow-none resize-none p-0 min-h-[72px] text-sm sm:text-base placeholder:text-muted-foreground/70 w-full"
+                className="rounded-none bg-transparent border-0 border-transparent focus-visible:outline-none focus-visible:ring-0 focus-visible:ring-offset-0 shadow-none resize-none p-0 min-h-[72px] text-sm sm:text-base placeholder:text-muted-foreground/70 w-full"
               />
             </div>
           </div>

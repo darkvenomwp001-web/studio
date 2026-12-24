@@ -5,6 +5,7 @@ import {
   searchItunesSongs,
   type ResolvedTrackFallback,
 } from '@/lib/music-search';
+import { checkRateLimit, getClientIp, rateLimitResponse } from '@/lib/rate-limit';
 
 export const dynamic = 'force-dynamic';
 
@@ -46,6 +47,11 @@ async function resolveSpotifyOEmbed(spotifyUrl: string): Promise<{
 }
 
 export async function GET(request: NextRequest) {
+  const ip = getClientIp(request);
+  const ipLimit = checkRateLimit(`music:search:${ip}`, 45, 60 * 1000);
+  if (!ipLimit.allowed) {
+    return rateLimitResponse(ipLimit.retryAfterSec);
+  }
   const mode = request.nextUrl.searchParams.get('mode');
 
   if (mode === 'lyrics') {

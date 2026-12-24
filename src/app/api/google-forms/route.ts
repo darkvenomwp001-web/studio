@@ -4,6 +4,7 @@ import {
   WRITER_EXPERIENCE_OPTIONS,
   WRITER_GENRE_OPTIONS,
 } from '@/lib/writer-application';
+import { checkRateLimit, getClientIp, rateLimitResponse } from '@/lib/rate-limit';
 
 const FORMS_API_BASE = 'https://forms.googleapis.com/v1/forms';
 
@@ -171,6 +172,11 @@ function buildWriterFormRequests(rawConfig: any) {
 }
 
 export async function POST(req: NextRequest) {
+  const ip = getClientIp(req);
+  const ipLimit = checkRateLimit(`gforms:post:${ip}`, 20, 60 * 1000);
+  if (!ipLimit.allowed) {
+    return rateLimitResponse(ipLimit.retryAfterSec);
+  }
   const bearer = getBearerHeader(req);
   if (!bearer) {
     return NextResponse.json({ error: 'Missing Google authorization token.' }, { status: 401 });
@@ -268,6 +274,11 @@ export async function POST(req: NextRequest) {
 }
 
 export async function GET(req: NextRequest) {
+  const ip = getClientIp(req);
+  const ipLimit = checkRateLimit(`gforms:get:${ip}`, 30, 60 * 1000);
+  if (!ipLimit.allowed) {
+    return rateLimitResponse(ipLimit.retryAfterSec);
+  }
   const bearer = getBearerHeader(req);
   if (!bearer) {
     return NextResponse.json({ error: 'Missing Google authorization token.' }, { status: 401 });

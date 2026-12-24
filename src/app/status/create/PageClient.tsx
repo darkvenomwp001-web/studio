@@ -862,7 +862,7 @@ export default function CreateStatusPage() {
                             onChange={e => setNoteContent(e.target.value)}
                             placeholder="What's on your mind?..."
                             className={cn(
-                                "bg-transparent border-none text-white text-3xl md:text-5xl font-black text-center focus-visible:ring-0 min-h-[200px] shadow-none resize-none p-0",
+                                "rounded-none bg-transparent border-0 border-transparent text-white text-3xl md:text-5xl font-black text-center focus-visible:outline-none focus-visible:ring-0 focus-visible:ring-offset-0 min-h-[200px] shadow-none resize-none p-0",
                                 textStyle.font === 'serif' ? 'font-serif' : (textStyle.font === 'mono' ? 'font-mono' : 'font-sans'),
                                 textStyle.background === 'solid' ? 'bg-black px-6 py-4 rounded-3xl' : (textStyle.background === 'translucent' ? 'bg-black/60 px-6 py-4 rounded-3xl' : '')
                             )}

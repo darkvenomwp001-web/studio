@@ -1447,7 +1447,6 @@ export default function StatusFeature() {
                   note={ownNote}
                   isOwn
                   hasStatus={ownHasStatus}
-                  label="Leave a note"
                   onSelectNote={() => setNoteComposerOpen(true)}
                   onSelectAvatar={() => {
                     if (ownHasStatus) {

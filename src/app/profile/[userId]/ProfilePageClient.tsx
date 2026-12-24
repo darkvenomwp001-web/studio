@@ -705,7 +705,7 @@ function UpdatesTab({ profileUser, isOwnProfile }: { profileUser: AppUser, isOwn
                     value={newAnnouncement}
                     onChange={(e) => setNewAnnouncement(e.target.value)}
                     placeholder="Share an update with your readers..."
-                    className="bg-muted/20 border-0 focus-visible:ring-0 resize-none min-h-[100px] rounded-2xl p-4 text-base shadow-inner"
+                    className="bg-muted/20 border-0 focus-visible:outline-none focus-visible:ring-0 focus-visible:ring-offset-0 resize-none min-h-[100px] rounded-2xl p-4 text-base shadow-inner"
                     disabled={isPosting}
                   />
                 </div>

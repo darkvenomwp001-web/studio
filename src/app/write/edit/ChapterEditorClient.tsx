@@ -918,7 +918,7 @@ export default function ChapterEditorClient({
                 }
               }}
               placeholder="Chapter Title..."
-              className="border-none bg-transparent text-center text-3xl sm:text-4xl md:text-5xl font-headline font-bold text-foreground dark:text-white h-auto p-0 mb-3 focus-visible:ring-0 placeholder:text-muted-foreground/45 shadow-none"
+              className="rounded-none border-0 border-transparent bg-transparent text-center text-3xl sm:text-4xl md:text-5xl font-headline font-bold text-foreground dark:text-white h-auto p-0 mb-3 focus-visible:outline-none focus-visible:ring-0 focus-visible:ring-offset-0 placeholder:text-muted-foreground/45 shadow-none"
             />
 
             {/* Compact mobile stats line */}

@@ -153,7 +153,7 @@ export function getWebPushConfig() {
 
 export async function verifyFirebaseBearerToken(
   request: Request
-): Promise<{ uid: string; email?: string } | null> {
+): Promise<{ uid: string; email?: string; emailVerified?: boolean } | null> {
   const authHeader = request.headers.get('authorization') || request.headers.get('Authorization');
   if (!authHeader || !authHeader.startsWith('Bearer ')) return null;
   const idToken = authHeader.slice(7).trim();
@@ -164,7 +164,11 @@ export async function verifyFirebaseBearerToken(
     try {
       const decoded = await getAdminAuth(adminApp).verifyIdToken(idToken);
       if (decoded?.uid) {
-        return { uid: decoded.uid, email: decoded.email };
+        return {
+          uid: decoded.uid,
+          email: decoded.email,
+          emailVerified: decoded.email_verified === true,
+        };
       }
     } catch {
       return null;
@@ -183,13 +187,18 @@ export async function verifyFirebaseBearerToken(
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ idToken }),
         cache: 'no-store',
+        signal: AbortSignal.timeout(5000),
       }
     );
     if (!res.ok) return null;
     const data = await res.json();
     const userRecord = data?.users?.[0];
     if (!userRecord?.localId) return null;
-    return { uid: userRecord.localId, email: userRecord.email };
+    return {
+      uid: userRecord.localId,
+      email: userRecord.email,
+      emailVerified: userRecord.emailVerified === true,
+    };
   } catch {
     return null;
   }

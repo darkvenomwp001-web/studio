@@ -14,6 +14,7 @@ import {
   limit as firestoreLimit,
 } from 'firebase/firestore';
 import type { Story, Chapter, Comment } from '@/types';
+import { getMergedChapterVotes } from '@/lib/chapter-stats';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import {
@@ -94,24 +95,64 @@ export default function WriterStatsPage() {
         const enriched = await Promise.all(
           baseStories.map(async (story) => {
             let totalChapterVotes = 0;
-            let chapterCount = 0;
+            let chapterCount = Array.isArray(story.chapters) ? story.chapters.length : 0;
+            const liveVotesByChapter: Record<string, number> = {};
+
+            try {
+              const statsSnap = await getDocs(collection(firestoreDb, 'stories', story.id, 'chapterStats'));
+              statsSnap.docs.forEach((sDoc) => {
+                const v = sDoc.data().votes;
+                if (typeof v === 'number' && Number.isFinite(v)) {
+                  liveVotesByChapter[sDoc.id] = v;
+                }
+              });
+            } catch {
+              // ignore stats read errors
+            }
+
             try {
               const chSnap = await getDocs(collection(firestoreDb, 'stories', story.id, 'chapters'));
-              chapterCount = chSnap.size;
-              chSnap.docs.forEach((chDoc) => {
-                const ch = chDoc.data() as Chapter;
-                const chVotes = Array.isArray((ch as any).voterIds)
-                  ? Math.max(Number((ch as any).votes || 0), (ch as any).voterIds.length)
-                  : Number((ch as any).votes || 0);
+              const sourceChapters: Array<{ id: string; title: string; legacyVotes: number }> =
+                !chSnap.empty
+                  ? chSnap.docs.map((chDoc) => {
+                      const ch = chDoc.data() as Chapter;
+                      const legacyVotes = Array.isArray((ch as any).voterIds)
+                        ? Math.max(Number((ch as any).votes || 0), (ch as any).voterIds.length)
+                        : Number((ch as any).votes || 0);
+                      return {
+                        id: chDoc.id,
+                        title: ch.title || 'Untitled Chapter',
+                        legacyVotes,
+                      };
+                    })
+                  : (Array.isArray(story.chapters) ? story.chapters : []).map((ch) => ({
+                      id: ch.id,
+                      title: ch.title || 'Untitled Chapter',
+                      legacyVotes: Array.isArray(ch.voterIds)
+                        ? Math.max(Number(ch.votes || 0), ch.voterIds.length)
+                        : Number(ch.votes || 0),
+                    }));
+
+              chapterCount = sourceChapters.length;
+              const seenIds = new Set<string>();
+              sourceChapters.forEach((ch) => {
+                seenIds.add(ch.id);
+                const chVotes = getMergedChapterVotes(ch.legacyVotes, liveVotesByChapter[ch.id] ?? 0);
                 totalChapterVotes += chVotes;
                 if (!bestChapter || chVotes > bestChapter.votes) {
                   bestChapter = {
                     storyId: story.id,
                     storyTitle: story.title,
-                    chapterId: chDoc.id,
-                    chapterTitle: ch.title || 'Untitled Chapter',
+                    chapterId: ch.id,
+                    chapterTitle: ch.title,
                     votes: chVotes,
                   };
+                }
+              });
+
+              Object.entries(liveVotesByChapter).forEach(([chId, lv]) => {
+                if (!seenIds.has(chId) && lv > 0) {
+                  totalChapterVotes += lv;
                 }
               });
             } catch {

@@ -1,5 +1,5 @@
 import { doc, getDoc } from 'firebase/firestore';
-import { db } from '@/lib/firebase';
+import { auth, db } from '@/lib/firebase';
 import type { NotificationType, User } from '@/types';
 
 const TYPE_TO_SETTING_KEY: Partial<Record<NotificationType['type'], keyof NonNullable<User['notificationSettings']>>> = {
@@ -29,6 +29,7 @@ export interface SendEmailPayload {
   subject: string;
   message: string;
   actionUrl?: string;
+  recipientId?: string;
 }
 
 export async function sendEmailDirect(payload: SendEmailPayload): Promise<{
@@ -37,9 +38,20 @@ export async function sendEmailDirect(payload: SendEmailPayload): Promise<{
   error?: string;
 }> {
   try {
+    const idToken = await auth.currentUser?.getIdToken().catch(() => null);
+    if (!idToken) {
+      return {
+        delivered: false,
+        configured: true,
+        error: 'Please sign in to send email notifications.',
+      };
+    }
     const res = await fetch('/api/email/send', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${idToken}`,
+      },
       body: JSON.stringify(payload),
     });
     const data = await res.json().catch(() => ({}));
@@ -112,6 +124,7 @@ export async function sendNotificationEmailIfEnabled(params: {
 
     await sendEmailDirect({
       to: recipientEmail,
+      recipientId: params.recipientId,
       subject: params.subject,
       message: params.message,
       actionUrl: fullUrl,

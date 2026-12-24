@@ -911,7 +911,7 @@ export default function NotesWorkspace({
                 }}
                 disabled={isArchiveView}
                 placeholder="Note title..."
-                className="text-lg sm:text-2xl font-headline font-bold border-0 bg-transparent px-0 shadow-none focus-visible:ring-0 flex-1 min-w-[200px]"
+                className="rounded-none text-lg sm:text-2xl font-headline font-bold border-0 border-transparent bg-transparent px-0 shadow-none focus-visible:outline-none focus-visible:ring-0 focus-visible:ring-offset-0 flex-1 min-w-[200px]"
               />
               <div className="flex items-center gap-2 text-xs text-muted-foreground">
                 <span className="font-semibold tabular-nums">
