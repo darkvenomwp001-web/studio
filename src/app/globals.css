@@ -633,6 +633,22 @@ body.parchment-mode::after {
 @media (min-width: 768px) {
   .book-card-grid {
     grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--book-card-w-desktop, 136px)), 1fr));
+    column-gap: calc(var(--book-card-gap, 10px) + 4px);
+    row-gap: calc(var(--book-card-gap, 10px) + 12px);
+  }
+}
+
+@media (min-width: 1024px) {
+  .book-card-grid {
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, max(var(--book-card-w-desktop, 136px), 156px)), 1fr));
+    column-gap: calc(var(--book-card-gap, 10px) + 6px);
+    row-gap: calc(var(--book-card-gap, 10px) + 16px);
+  }
+}
+
+@media (min-width: 1280px) {
+  .book-card-grid {
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, max(var(--book-card-w-desktop, 136px), 168px)), 1fr));
   }
 }
 

@@ -49,15 +49,19 @@ export default function BroadcastFeed() {
   }, []);
 
   return (
-    <div className="w-full min-w-0 max-w-2xl mx-auto space-y-6 sm:space-y-8 pb-20">
-      {isOwner && <CreateBroadcastForm />}
+    <div className="w-full min-w-0 max-w-2xl lg:max-w-5xl mx-auto space-y-6 sm:space-y-8 pb-20 md:pb-8">
+      {isOwner && (
+        <div className="lg:max-w-3xl lg:mx-auto">
+          <CreateBroadcastForm />
+        </div>
+      )}
 
       {isLoading ? (
         <div className="flex justify-center py-20">
           <Loader2 className="h-10 w-10 animate-spin text-primary" />
         </div>
       ) : broadcasts.length > 0 ? (
-        <div className="grid gap-5 sm:gap-6">
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 sm:gap-6 items-start">
           {broadcasts.map(broadcast => (
             <BroadcastCard key={broadcast.id} broadcast={broadcast} isOwner={isOwner} />
           ))}

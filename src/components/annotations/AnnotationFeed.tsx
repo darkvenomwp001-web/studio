@@ -2144,7 +2144,7 @@ export default function AnnotationFeed() {
   }
 
   return (
-    <div className="w-full min-w-0 max-w-2xl mx-auto space-y-4 pb-24">
+    <div className="w-full min-w-0 max-w-2xl lg:max-w-3xl xl:max-w-[860px] mx-auto space-y-4 pb-24 md:pb-8">
       <Tabs
         value={activeTab}
         onValueChange={(val) => setActiveTab(val as 'community' | 'mine' | 'saved')}

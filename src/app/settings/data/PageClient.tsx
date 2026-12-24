@@ -74,7 +74,7 @@ export default function DataAndCachePage() {
     }
 
     return (
-        <div className="w-full min-w-0 max-w-3xl mx-auto space-y-8 sm:space-y-10 py-6 sm:py-10 px-3.5 sm:px-6 pb-28 animate-in fade-in duration-700">
+        <div className="w-full min-w-0 max-w-3xl lg:max-w-4xl mx-auto space-y-8 sm:space-y-10 py-6 sm:py-10 px-3.5 sm:px-6 pb-28 md:pb-14 animate-in fade-in duration-700">
             <header className="space-y-1">
                 <Button variant="ghost" onClick={() => router.push('/settings')} className="mb-2 -ml-2 text-muted-foreground hover:text-foreground">
                     <ArrowLeft className="mr-2 h-4 w-4" /> Back to Settings

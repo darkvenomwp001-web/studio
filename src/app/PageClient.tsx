@@ -155,33 +155,41 @@ function ForYouTabContent() {
   return (
     <div className="space-y-4 animate-in fade-in duration-700">
       {validSlides.length > 0 && (
-        <Carousel plugins={[autoplayPlugin.current]} opts={{ loop: true }} className="w-full">
-            <CarouselContent className="-ml-0">
-                {validSlides.map(slide => (
-                    <CarouselItem key={slide.id} className="pl-0 basis-full">
-                        <Link
-                          href={slide.ctaLink || '/'}
-                          style={{
-                            borderBottomLeftRadius: `${displayConfig.bannerRadius}px`,
-                            borderBottomRightRadius: `${displayConfig.bannerRadius}px`,
-                          }}
-                          className={cn(
-                            'block relative overflow-hidden bg-muted',
-                            getBannerAspectClass(displayConfig.bannerHeight)
-                          )}
-                        >
-                            <Image src={slide.imageUrl} alt={slide.title || ''} fill className="object-cover" />
-                            <div className="absolute inset-0 bg-gradient-to-t from-background/80 to-transparent flex flex-col justify-end p-4 sm:p-8">
-                                <Button size="sm" className="rounded-full w-fit px-5 sm:px-10 sm:h-11 sm:text-base font-bold shadow-xl">{(slide as any).ctaText || 'Read Now'}</Button>
-                            </div>
-                        </Link>
-                    </CarouselItem>
-                ))}
-            </CarouselContent>
-        </Carousel>
+        <div className="w-full max-w-[1440px] mx-auto md:px-6 lg:px-8">
+          <Carousel plugins={[autoplayPlugin.current]} opts={{ loop: true }} className="w-full relative group">
+              <CarouselContent className="-ml-0">
+                  {validSlides.map(slide => (
+                      <CarouselItem key={slide.id} className="pl-0 basis-full">
+                          <Link
+                            href={slide.ctaLink || '/'}
+                            style={{
+                              borderBottomLeftRadius: `${displayConfig.bannerRadius}px`,
+                              borderBottomRightRadius: `${displayConfig.bannerRadius}px`,
+                            }}
+                            className={cn(
+                              'block relative overflow-hidden bg-muted md:rounded-t-[24px]',
+                              getBannerAspectClass(displayConfig.bannerHeight)
+                            )}
+                          >
+                              <Image src={slide.imageUrl} alt={slide.title || ''} fill className="object-cover" />
+                              <div className="absolute inset-0 bg-gradient-to-t from-background/80 to-transparent flex flex-col justify-end p-4 sm:p-8 lg:p-10">
+                                  <Button size="sm" className="rounded-full w-fit px-5 sm:px-10 sm:h-11 sm:text-base font-bold shadow-xl">{(slide as any).ctaText || 'Read Now'}</Button>
+                              </div>
+                          </Link>
+                      </CarouselItem>
+                  ))}
+              </CarouselContent>
+              {validSlides.length > 1 && (
+                <>
+                  <CarouselPrevious className="hidden md:flex left-4 h-10 w-10 bg-background/75 hover:bg-background/95 backdrop-blur-md border-border/50 opacity-80 group-hover:opacity-100 transition-opacity" />
+                  <CarouselNext className="hidden md:flex right-4 h-10 w-10 bg-background/75 hover:bg-background/95 backdrop-blur-md border-border/50 opacity-80 group-hover:opacity-100 transition-opacity" />
+                </>
+              )}
+          </Carousel>
+        </div>
       )}
 
-      <div className="w-full min-w-0 max-w-7xl mx-auto px-3 sm:px-6 space-y-10 sm:space-y-12 pb-20">
+      <div className="w-full min-w-0 max-w-[1440px] mx-auto px-3 sm:px-6 lg:px-8 space-y-10 sm:space-y-12 pb-20 md:pb-6">
         {activeReadingList.length > 0 && (
           <section className="space-y-4">
             <div className="flex items-center justify-between">
@@ -276,13 +284,13 @@ function HomeContent() {
     <>
       <Header />
       <main className="w-full min-w-0 pb-24 md:pb-12 pt-3 sm:pt-4">
-        <div className="w-full min-w-0 max-w-7xl mx-auto px-3 sm:px-6"><StatusFeature /></div>
+        <div className="w-full min-w-0 max-w-[1440px] mx-auto px-3 sm:px-6 lg:px-8"><StatusFeature /></div>
         <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full min-w-0">
             <div className="w-full min-w-0 flex justify-center border-b border-border/40 pb-2 mb-4 px-2 sm:px-4"><AnimatedTabs tabs={HOME_TABS} activeTab={activeTab} /></div>
             <TabsContent value="for-you" className="mt-0 w-full min-w-0"><ForYouTabContent /></TabsContent>
-            <TabsContent value="feed" className="w-full min-w-0 max-w-7xl mx-auto px-3 sm:px-6 mt-6 sm:mt-8"><ThreadsFeed /></TabsContent>
-            <TabsContent value="annotations" className="w-full min-w-0 max-w-7xl mx-auto px-3 sm:px-6 mt-6 sm:mt-8"><AnnotationFeed /></TabsContent>
-            <TabsContent value="broadcast" className="w-full min-w-0 max-w-7xl mx-auto px-3 sm:px-6 mt-6 sm:mt-8"><BroadcastFeed /></TabsContent>
+            <TabsContent value="feed" className="w-full min-w-0 max-w-[1440px] mx-auto px-3 sm:px-6 lg:px-8 mt-6 sm:mt-8"><ThreadsFeed /></TabsContent>
+            <TabsContent value="annotations" className="w-full min-w-0 max-w-[1440px] mx-auto px-3 sm:px-6 lg:px-8 mt-6 sm:mt-8"><AnnotationFeed /></TabsContent>
+            <TabsContent value="broadcast" className="w-full min-w-0 max-w-[1440px] mx-auto px-3 sm:px-6 lg:px-8 mt-6 sm:mt-8"><BroadcastFeed /></TabsContent>
         </Tabs>
       </main>
       <BottomNavigationBar />

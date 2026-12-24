@@ -243,7 +243,7 @@ export default function AppearanceSettingsPage() {
   }
 
   return (
-    <div className="w-full min-w-0 max-w-4xl mx-auto box-border space-y-6 sm:space-y-8 py-5 sm:py-10 px-4 sm:px-6 pb-28 overflow-x-clip animate-in fade-in duration-500">
+    <div className="w-full min-w-0 max-w-4xl lg:max-w-5xl mx-auto box-border space-y-6 sm:space-y-8 py-5 sm:py-10 px-4 sm:px-6 pb-28 md:pb-14 overflow-x-clip animate-in fade-in duration-500">
       <header className="flex flex-col space-y-2 w-full min-w-0">
         <Button variant="ghost" onClick={() => router.push('/settings')} className="w-fit -ml-2 text-muted-foreground hover:text-foreground">
             <ArrowLeft className="mr-2 h-4 w-4" /> Back to Settings Hub

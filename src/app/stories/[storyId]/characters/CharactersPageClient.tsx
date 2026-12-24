@@ -109,9 +109,9 @@ export default function CharactersPageClient({ storyId }: { storyId: string }) {
   }
 
   return (
-    <div className="min-h-screen bg-background text-foreground pb-28">
+    <div className="min-h-screen bg-background text-foreground pb-28 md:pb-12">
       <Header />
-      <main className="container mx-auto max-w-5xl px-4 py-6 sm:py-8 space-y-6">
+      <main className="container mx-auto max-w-6xl px-4 sm:px-6 lg:px-8 py-6 sm:py-8 space-y-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3 min-w-0">
             <Button asChild variant="ghost" size="icon" className="h-10 w-10 rounded-full shrink-0">
@@ -161,8 +161,8 @@ export default function CharactersPageClient({ storyId }: { storyId: string }) {
             </Button>
           </Card>
         ) : (
-          <>
-            <div className="flex gap-2.5 overflow-x-auto pb-2 no-scrollbar">
+          <div className="space-y-6 lg:space-y-0 lg:grid lg:grid-cols-[240px_1fr] lg:gap-8 lg:items-start">
+            <div className="flex lg:flex-col gap-2.5 overflow-x-auto lg:overflow-visible pb-2 lg:pb-0 no-scrollbar lg:sticky lg:top-24">
               {publishedCharacters.map((ch) => {
                 const isSelected = activeCharacter?.id === ch.id;
                 return (
@@ -171,7 +171,7 @@ export default function CharactersPageClient({ storyId }: { storyId: string }) {
                     type="button"
                     onClick={() => setSelectedCharacterId(ch.id)}
                     className={cn(
-                      'flex items-center gap-2.5 rounded-2xl border p-2 pr-4 shrink-0 transition-all text-left',
+                      'flex items-center gap-2.5 rounded-2xl border p-2 pr-4 lg:w-full shrink-0 transition-all text-left',
                       isSelected
                         ? 'border-primary bg-primary/10 shadow-sm'
                         : 'border-border/70 bg-card hover:bg-muted/50'
@@ -185,10 +185,10 @@ export default function CharactersPageClient({ storyId }: { storyId: string }) {
                       )}
                     </div>
                     <div className="min-w-0">
-                      <p className={cn('text-xs font-bold truncate max-w-[140px]', isSelected ? 'text-primary' : 'text-foreground')}>
+                      <p className={cn('text-xs font-bold truncate max-w-[140px] lg:max-w-none', isSelected ? 'text-primary' : 'text-foreground')}>
                         {ch.name || 'Unnamed'}
                       </p>
-                      <p className="text-[10px] text-muted-foreground truncate max-w-[140px]">
+                      <p className="text-[10px] text-muted-foreground truncate max-w-[140px] lg:max-w-none">
                         {ch.roles?.[0] || 'Character'}
                       </p>
                     </div>
@@ -198,13 +198,15 @@ export default function CharactersPageClient({ storyId }: { storyId: string }) {
             </div>
 
             {activeCharacter && (
-              <CharacterProfileView
-                character={activeCharacter}
-                allCharacters={publishedCharacters}
-                onSelectCharacter={(id) => setSelectedCharacterId(id)}
-              />
+              <div className="min-w-0">
+                <CharacterProfileView
+                  character={activeCharacter}
+                  allCharacters={publishedCharacters}
+                  onSelectCharacter={(id) => setSelectedCharacterId(id)}
+                />
+              </div>
             )}
-          </>
+          </div>
         )}
       </main>
       <BottomNavigationBar />

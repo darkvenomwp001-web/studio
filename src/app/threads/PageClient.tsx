@@ -16,7 +16,7 @@ export default function ThreadsPageClient() {
       }
     >
       <Header />
-      <main className="w-full min-w-0 max-w-4xl mx-auto px-3 sm:px-6 pt-5 sm:pt-6 pb-28 space-y-5 sm:space-y-6">
+      <main className="w-full min-w-0 max-w-4xl lg:max-w-5xl mx-auto px-3 sm:px-6 pt-5 sm:pt-6 pb-28 md:pb-12 space-y-5 sm:space-y-6">
         <header className="flex items-center justify-between gap-3 min-w-0">
           <div className="min-w-0">
             <h1 className="text-xl sm:text-3xl font-headline font-bold tracking-tight flex items-center gap-2.5">

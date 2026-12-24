@@ -379,7 +379,7 @@ export default function CompendiumStudioClient() {
             </Button>
 
             <div className="min-w-0 hidden sm:block">
-              <h1 className="text-sm font-headline font-bold truncate max-w-[180px] md:max-w-[240px]">
+              <h1 className="text-sm font-headline font-bold truncate max-w-[150px] lg:max-w-[240px]">
                 {story.title}
               </h1>
               <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
@@ -532,7 +532,7 @@ export default function CompendiumStudioClient() {
         </div>
       </header>
 
-      <main className="container mx-auto max-w-7xl px-3 sm:px-6 py-5 flex-1">
+      <main className="container mx-auto max-w-7xl 2xl:max-w-[1440px] px-3 sm:px-6 lg:px-8 py-5 flex-1">
         {activeTab === 'characters' && (
           <div className="animate-in fade-in duration-200">
             <CharacterInfoWorkspace

@@ -90,7 +90,7 @@ export default function SettingsHubPage() {
   const isPremium = isPremiumOrOwner(user);
 
   return (
-    <div className="w-full min-w-0 max-w-4xl mx-auto box-border space-y-6 sm:space-y-8 py-5 sm:py-10 px-4 sm:px-6 pb-32 overflow-x-clip animate-in fade-in duration-500">
+    <div className="w-full min-w-0 max-w-4xl lg:max-w-6xl mx-auto box-border space-y-6 sm:space-y-8 py-5 sm:py-10 px-4 sm:px-6 lg:px-8 pb-32 md:pb-14 overflow-x-clip animate-in fade-in duration-500">
       <div className="flex justify-start w-full min-w-0">
         <Button 
             variant="ghost" 
@@ -127,7 +127,7 @@ export default function SettingsHubPage() {
         </div>
       </header>
 
-      <div className="flex flex-col gap-6 sm:gap-8 w-full min-w-0">
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 sm:gap-8 items-start w-full min-w-0">
         {/* Owner Administration (Only visible to @arnv) */}
         {isOwner && (
           <section className="space-y-2.5 w-full min-w-0">
@@ -211,7 +211,7 @@ export default function SettingsHubPage() {
           </Card>
         </section>
 
-        <section className="pt-2 w-full min-w-0">
+        <section className="pt-2 w-full min-w-0 lg:col-span-2 lg:max-w-md lg:mx-auto">
             <Button 
                 variant="ghost" 
                 onClick={signOutFirebase} 

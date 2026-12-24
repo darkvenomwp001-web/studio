@@ -728,7 +728,7 @@ export default function ChapterEditorClient({
 
       {/* Top Glass Studio Bar */}
       <header className="sticky top-0 z-40 w-full bg-background/75 dark:bg-zinc-950/75 backdrop-blur-2xl border-b border-border/50 dark:border-white/10">
-        <div className="w-full max-w-5xl mx-auto px-3 sm:px-6 min-h-14 flex items-center justify-between gap-3">
+        <div className="w-full max-w-5xl xl:max-w-6xl mx-auto px-3 sm:px-6 lg:px-8 min-h-14 flex items-center justify-between gap-3">
           {/* Left: Back + Chapter Switcher */}
           <div className="flex items-center gap-2 min-w-0">
             <Button
@@ -967,7 +967,7 @@ export default function ChapterEditorClient({
       )}
 
       {/* Main Glassmorphism Manuscript Sheet */}
-      <main className="w-full min-w-0 max-w-4xl mx-auto px-3 sm:px-6 pt-6 sm:pt-8">
+      <main className="w-full min-w-0 max-w-4xl xl:max-w-5xl mx-auto px-3 sm:px-6 lg:px-8 pt-6 sm:pt-8">
         <div
           className={cn(
             'chapter-studio-editor rounded-[2rem] bg-card/70 dark:bg-zinc-950/65 backdrop-blur-2xl border border-border/50 dark:border-white/10 shadow-[0_24px_60px_rgba(0,0,0,0.28)] px-5 sm:px-10 md:px-14 py-8 sm:py-12 transition-all',

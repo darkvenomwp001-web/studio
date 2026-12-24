@@ -236,7 +236,7 @@ function ConnectionsContent() {
     if (!profileUser) return null;
 
     return (
-        <div className="w-full min-w-0 max-w-3xl mx-auto py-6 sm:py-10 px-3.5 sm:px-6 pb-28 space-y-6 sm:space-y-10 animate-in fade-in duration-700">
+        <div className="w-full min-w-0 max-w-3xl lg:max-w-5xl mx-auto py-6 sm:py-10 px-3.5 sm:px-6 pb-28 md:pb-12 space-y-6 sm:space-y-10 animate-in fade-in duration-700">
             <header className="flex flex-col gap-5 sm:gap-6">
                 <div className="flex items-center gap-3 sm:gap-4 min-w-0">
                     <Button variant="ghost" size="icon" className="rounded-full bg-muted/50 h-11 w-11 shadow-sm shrink-0" onClick={() => router.back()}>
@@ -273,9 +273,10 @@ function ConnectionsContent() {
                     </TabsList>
                 </div>
 
-                <TabsContent value="circles" className="mt-0 space-y-3 animate-in fade-in duration-500">
+                <TabsContent value="circles" className="mt-0 animate-in fade-in duration-500">
                     {filteredData(circles).length > 0 ? (
-                        filteredData(circles).map(u => {
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                        {filteredData(circles).map(u => {
                             const isMutual = Boolean(profileUser.followingIds?.includes(u.id) && followers.some(f => f.id === u.id));
                             return (
                                 <ConnectionCard 
@@ -287,7 +288,8 @@ function ConnectionsContent() {
                                     onToggleCloseFriend={isOwnProfile ? handleToggleMootCF : undefined}
                                 />
                             );
-                        })
+                        })}
+                        </div>
                     ) : (
                         <div className="text-center py-32 text-muted-foreground bg-muted/5 rounded-[3rem] border-2 border-dashed border-border/40">
                             <Users className="mx-auto h-12 w-12 opacity-10 mb-4" />
@@ -296,9 +298,10 @@ function ConnectionsContent() {
                     )}
                 </TabsContent>
 
-                <TabsContent value="moots" className="mt-0 space-y-3 animate-in fade-in duration-500">
+                <TabsContent value="moots" className="mt-0 animate-in fade-in duration-500">
                     {filteredData(moots).length > 0 ? (
-                        filteredData(moots).map(u => (
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                        {filteredData(moots).map(u => (
                             <ConnectionCard 
                                 key={u.id} 
                                 targetUser={u} 
@@ -307,7 +310,8 @@ function ConnectionsContent() {
                                 isCloseFriend={currentUser?.closeFriendIds?.includes(u.id) || false}
                                 onToggleCloseFriend={isOwnProfile ? handleToggleMootCF : undefined}
                             />
-                        ))
+                        ))}
+                        </div>
                     ) : (
                         <div className="text-center py-32 text-muted-foreground bg-muted/5 rounded-[3rem] border-2 border-dashed border-border/40">
                             <Sparkles className="mx-auto h-12 w-12 opacity-10 mb-4" />

@@ -856,7 +856,7 @@ function StoryDetailsInner() {
   const isOwner = user?.id === story.author?.id;
 
   return (
-    <div className="w-full min-w-0 max-w-5xl mx-auto p-3.5 sm:p-4 space-y-8 sm:space-y-10 pb-28">
+    <div className="w-full min-w-0 max-w-5xl xl:max-w-6xl mx-auto p-3.5 sm:p-4 lg:px-8 space-y-8 sm:space-y-10 pb-28 md:pb-14">
       <header className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
           <div className="space-y-1 min-w-0">
               <Button variant="ghost" size="sm" onClick={() => router.push('/')} className="mb-2 -ml-2 text-muted-foreground hover:text-foreground">

@@ -180,7 +180,7 @@ function DashboardContent() {
   }
 
   return (
-    <div className="w-full min-w-0 pb-32 animate-in fade-in duration-300 px-3 sm:px-6 mt-4 sm:mt-6 max-w-6xl mx-auto">
+    <div className="w-full min-w-0 pb-32 md:pb-14 animate-in fade-in duration-300 px-3 sm:px-6 lg:px-8 mt-4 sm:mt-6 max-w-6xl lg:max-w-7xl mx-auto">
       <Tabs value={activeTab} onValueChange={handleTabChange} className="w-full">
         <div className="flex items-center justify-between gap-2.5 sm:gap-4 mb-6 border-b border-border/40 pb-4">
           <Button
@@ -200,7 +200,7 @@ function DashboardContent() {
             <ArrowLeft className="h-5 w-5" />
           </Button>
 
-          <TabsList className="bg-muted/50 p-1 rounded-full border border-border/50 flex-1 max-w-[310px] h-11">
+          <TabsList className="bg-muted/50 p-1 rounded-full border border-border/50 flex-1 max-w-[310px] md:max-w-sm h-11">
             <TabsTrigger
               value="published"
               className="rounded-full font-bold text-xs flex-1 gap-2 data-[state=active]:bg-background data-[state=active]:shadow-sm transition-all"

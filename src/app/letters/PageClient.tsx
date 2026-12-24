@@ -113,7 +113,7 @@ export default function LettersPage() {
   return (
     <>
       <Header />
-      <main className="w-full min-w-0 max-w-5xl mx-auto pt-5 sm:pt-6 pb-28 md:pb-12 px-3 sm:px-6">
+      <main className="w-full min-w-0 max-w-5xl lg:max-w-6xl mx-auto pt-5 sm:pt-6 pb-28 md:pb-12 px-3 sm:px-6 lg:px-8">
         {loading ? (
           <div className="flex flex-col justify-center items-center min-h-[55vh] gap-3">
             <Loader2 className="h-8 w-8 animate-spin text-primary" />
@@ -196,7 +196,7 @@ export default function LettersPage() {
                   {isLoadingLetters ? (
                       <div className="flex justify-center py-20"><Loader2 className="h-10 w-10 animate-spin text-primary" /></div>
                   ) : filteredReceived.length > 0 ? (
-                      <div className="grid gap-3">
+                      <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 md:gap-4">
                           {filteredReceived.map(letter => (
                               <LetterCard 
                                   key={letter.id} 
@@ -223,7 +223,7 @@ export default function LettersPage() {
                   {isLoadingLetters ? (
                       <div className="flex justify-center py-20"><Loader2 className="h-10 w-10 animate-spin text-primary" /></div>
                   ) : filteredSent.length > 0 ? (
-                      <div className="grid gap-3">
+                      <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 md:gap-4">
                           {filteredSent.map(letter => (
                               <LetterCard 
                                   key={letter.id} 

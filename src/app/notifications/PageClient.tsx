@@ -44,7 +44,7 @@ function InboxContent() {
   return (
     <>
       <Header />
-      <main className="w-full min-w-0 max-w-7xl mx-auto pt-4 sm:pt-5 pb-28 px-2.5 sm:px-6 space-y-4 sm:space-y-6">
+      <main className="w-full min-w-0 max-w-[1440px] mx-auto pt-4 sm:pt-5 pb-28 md:pb-10 px-2.5 sm:px-6 lg:px-8 space-y-4 sm:space-y-6">
         {loading || !user ? (
           <div className="flex flex-col justify-center items-center min-h-[55vh] gap-3">
             <Loader2 className="h-8 w-8 animate-spin text-primary" />
@@ -56,7 +56,7 @@ function InboxContent() {
         <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full min-w-0">
           <div className="flex justify-center mb-4 sm:mb-6 w-full min-w-0">
             <TabsList
-              className="h-11 sm:h-12 bg-card/70 rounded-full p-1 border border-border/50 shadow-sm w-full max-w-sm"
+              className="h-11 sm:h-12 bg-card/70 rounded-full p-1 border border-border/50 shadow-sm w-full max-w-sm md:max-w-md"
               style={{
                 backdropFilter: 'blur(16px) saturate(140%)',
                 WebkitBackdropFilter: 'blur(16px) saturate(140%)',

@@ -215,7 +215,7 @@ export default function EditProfilePage() {
   const anySubmitting = isProfileUpdating || specificAuthLoading || isUploading;
 
   return (
-    <div className="w-full min-w-0 max-w-4xl mx-auto py-6 sm:py-8 px-3.5 sm:px-6 space-y-8 sm:space-y-10 pb-28">
+    <div className="w-full min-w-0 max-w-4xl lg:max-w-5xl mx-auto py-6 sm:py-8 px-3.5 sm:px-6 space-y-8 sm:space-y-10 pb-28 md:pb-14">
         <div className="flex flex-col space-y-2">
             <Button variant="ghost" onClick={() => router.push('/settings')} className="w-fit -ml-2 text-muted-foreground hover:text-foreground">
                 <ArrowLeft className="mr-2 h-4 w-4" /> Back to Settings

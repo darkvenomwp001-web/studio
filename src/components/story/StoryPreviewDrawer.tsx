@@ -206,48 +206,226 @@ function StoryPreviewContent({ storyId }: { storyId: string }) {
   const totalVotes = story.chapters?.reduce((acc, chapter) => acc + (chapter.votes || 0), 0) || 0;
 
   return (
-    <div className="space-y-6 p-4 pt-0">
-      <div className="flex flex-col sm:flex-row items-center sm:items-start gap-5 sm:gap-6">
-        <div
-          style={{
-            aspectRatio: aspectRatioCss,
-            borderRadius: `${cfg.cardRadius}px`,
-          }}
-          className={cn(
-            'relative w-28 sm:w-32 flex-shrink-0 overflow-hidden bg-muted',
-            shadowClass,
-            cfg.cardBorder && 'border border-border/40'
-          )}
-        >
-          <BookCoverImage
-            src={story.coverImageUrl}
-            alt={story.title}
-            priority
-            showFallbackTitle
-          />
-        </div>
-
-        <div className="flex flex-col items-center sm:items-start flex-grow min-w-0 text-center sm:text-left">
-          <h1 className="text-2xl md:text-3xl font-headline font-bold text-foreground leading-tight [overflow-wrap:anywhere]">
-            {story.title}
-          </h1>
-          <Link
-            href={isOffline ? '#' : `/profile/${story.author?.id || ''}`}
-            onClick={(e) => {
-              if (isOffline) e.preventDefault();
+    <div className="p-4 pt-0 md:p-6 md:pt-2 space-y-6 md:space-y-0 md:grid md:grid-cols-12 md:gap-8 md:items-start">
+      {/* Left column on tablet/desktop: cover, primary actions, stats, cast link */}
+      <div className="space-y-6 md:col-span-5 lg:col-span-4 md:sticky md:top-0">
+        <div className="flex flex-col sm:flex-row md:flex-col items-center sm:items-start md:items-center gap-5 sm:gap-6 md:gap-4">
+          <div
+            style={{
+              aspectRatio: aspectRatioCss,
+              borderRadius: `${cfg.cardRadius}px`,
             }}
             className={cn(
-              'inline-flex items-center gap-1.5 text-sm sm:text-base text-muted-foreground hover:text-primary transition-colors group mt-1',
-              isOffline && 'pointer-events-none opacity-60'
+              'relative w-28 sm:w-32 md:w-44 flex-shrink-0 overflow-hidden bg-muted',
+              shadowClass,
+              cfg.cardBorder && 'border border-border/40'
             )}
           >
-            <span>by</span>
-            <span className="font-semibold text-foreground/90 group-hover:underline">
-              @{story.author?.username || 'unknown'}
-            </span>
-          </Link>
+            <BookCoverImage
+              src={story.coverImageUrl}
+              alt={story.title}
+              priority
+              showFallbackTitle
+            />
+          </div>
 
-          <div className="flex flex-wrap items-center justify-center sm:justify-start gap-1.5 mt-3">
+          <div className="flex flex-col items-center sm:items-start md:items-center flex-grow min-w-0 text-center sm:text-left md:text-center w-full">
+            <h1 className="text-2xl md:text-2xl font-headline font-bold text-foreground leading-tight [overflow-wrap:anywhere] md:sr-only">
+              {story.title}
+            </h1>
+            <Link
+              href={isOffline ? '#' : `/profile/${story.author?.id || ''}`}
+              onClick={(e) => {
+                if (isOffline) e.preventDefault();
+              }}
+              className={cn(
+                'inline-flex items-center gap-1.5 text-sm sm:text-base text-muted-foreground hover:text-primary transition-colors group mt-1 md:hidden',
+                isOffline && 'pointer-events-none opacity-60'
+              )}
+            >
+              <span>by</span>
+              <span className="font-semibold text-foreground/90 group-hover:underline">
+                @{story.author?.username || 'unknown'}
+              </span>
+            </Link>
+
+            <div className="flex flex-wrap items-center justify-center sm:justify-start gap-1.5 mt-3 md:hidden">
+              {story.genre && (
+                <Badge
+                  variant="outline"
+                  className="bg-primary/5 text-primary border-primary/20 px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider"
+                >
+                  {story.genre}
+                </Badge>
+              )}
+              <Badge
+                variant="outline"
+                className={cn(
+                  'px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider',
+                  story.status === 'Completed'
+                    ? 'bg-green-500/10 text-green-500 border-green-500/20'
+                    : 'bg-blue-500/10 text-blue-500 border-blue-500/20'
+                )}
+              >
+                {story.status || 'Ongoing'}
+              </Badge>
+              {story.protectCopying && (
+                <Badge
+                  variant="outline"
+                  className="px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-emerald-500/10 text-emerald-600 border-emerald-500/20 gap-1"
+                >
+                  <Lock className="h-2.5 w-2.5" /> Protected
+                </Badge>
+              )}
+            </div>
+
+            <div className="flex items-center gap-2 mt-4 md:mt-2 flex-wrap justify-center sm:justify-start md:justify-center w-full">
+              <Button
+                size="lg"
+                onClick={handleReadClick}
+                className="bg-primary hover:bg-primary/90 text-primary-foreground shadow-lg rounded-full h-11 px-7 md:w-full font-semibold"
+              >
+                <BookOpen className="mr-2 h-4 w-4" /> Start Reading
+              </Button>
+              <Button
+                size="icon"
+                variant="outline"
+                disabled={isOffline}
+                className="rounded-full h-11 w-11 border-border/60"
+                onClick={handleLibraryAction}
+                title={isInLibrary ? 'In Library' : 'Add to Library'}
+              >
+                {isInLibrary ? (
+                  <BookmarkCheck className="h-5 w-5 text-primary" />
+                ) : (
+                  <BookmarkPlus className="h-5 w-5 text-muted-foreground" />
+                )}
+              </Button>
+              {!isOffline && (
+                <Button
+                  size="icon"
+                  variant="outline"
+                  disabled={isTogglingOffline}
+                  className={cn(
+                    'rounded-full h-11 w-11 border-border/60',
+                    isSavedOffline && 'border-emerald-500/40 text-emerald-500 bg-emerald-500/10'
+                  )}
+                  onClick={handleToggleOfflineSave}
+                  title={isSavedOffline ? 'Saved for offline (tap to remove)' : 'Save for offline reading'}
+                >
+                  {isTogglingOffline ? (
+                    <Loader2 className="h-5 w-5 animate-spin" />
+                  ) : isSavedOffline ? (
+                    <CheckCircle2 className="h-5 w-5" />
+                  ) : (
+                    <DownloadCloud className="h-5 w-5 text-muted-foreground" />
+                  )}
+                </Button>
+              )}
+              {isAuthorOrCollaborator && !isOffline && (
+                <Link href={`/write/edit-details?storyId=${story.id}`} onClick={onClose} passHref>
+                  <Button size="icon" variant="outline" className="rounded-full h-11 w-11 border-border/60">
+                    <Edit className="h-5 w-5 text-muted-foreground" />
+                  </Button>
+                </Link>
+              )}
+            </div>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-4 md:grid-cols-2 gap-2 md:gap-3 text-center py-4 md:py-3.5 border-y border-border/40 md:border md:rounded-2xl md:bg-card/50">
+          <div className="flex flex-col items-center justify-center min-w-0">
+            <div className="flex items-center justify-center gap-1 text-foreground">
+              <Eye className="h-4 w-4 opacity-70 shrink-0" />
+              <strong className="text-base sm:text-lg font-bold tabular-nums">
+                {formatCompactNumber(story.views || 0)}
+              </strong>
+            </div>
+            <span className="text-[10px] uppercase font-bold tracking-widest text-muted-foreground mt-1">
+              Reads
+            </span>
+          </div>
+          <div className="flex flex-col items-center justify-center min-w-0">
+            <div className="flex items-center justify-center gap-1 text-foreground">
+              <Star className="h-4 w-4 opacity-70 shrink-0" />
+              <strong className="text-base sm:text-lg font-bold tabular-nums">
+                {formatCompactNumber(totalVotes)}
+              </strong>
+            </div>
+            <span className="text-[10px] uppercase font-bold tracking-widest text-muted-foreground mt-1">
+              Votes
+            </span>
+          </div>
+          <div className="flex flex-col items-center justify-center min-w-0">
+            <div className="flex items-center justify-center gap-1 text-foreground">
+              <MessageSquare className="h-4 w-4 opacity-70 shrink-0" />
+              <strong className="text-base sm:text-lg font-bold tabular-nums">
+                {formatCompactNumber(commentCount)}
+              </strong>
+            </div>
+            <span className="text-[10px] uppercase font-bold tracking-widest text-muted-foreground mt-1">
+              Chat
+            </span>
+          </div>
+          <div className="flex flex-col items-center justify-center min-w-0">
+            <div className="flex items-center justify-center gap-1 text-foreground">
+              <ListOrdered className="h-4 w-4 opacity-70 shrink-0" />
+              <strong className="text-base sm:text-lg font-bold tabular-nums">
+                {formatCompactNumber(totalPublishedChapters)}
+              </strong>
+            </div>
+            <span className="text-[10px] uppercase font-bold tracking-widest text-muted-foreground mt-1">
+              Parts
+            </span>
+          </div>
+        </div>
+
+        <Link
+          href={`/stories/${story.id}/characters`}
+          onClick={onClose}
+          className="hidden md:flex group items-center justify-between gap-3 rounded-2xl border border-border/60 bg-card/60 hover:bg-primary/5 hover:border-primary/35 p-3.5 transition-all"
+        >
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="h-10 w-10 rounded-xl bg-primary/10 text-primary flex items-center justify-center shrink-0">
+              <Users className="h-4 w-4" />
+            </div>
+            <div className="min-w-0">
+              <p className="font-headline font-bold text-sm text-foreground group-hover:text-primary transition-colors">
+                Character Profiles
+              </p>
+              <p className="text-[11px] text-muted-foreground truncate">
+                {publishedCharacters.length > 0
+                  ? `${publishedCharacters.length} character ${publishedCharacters.length === 1 ? 'profile' : 'profiles'}`
+                  : 'View character cast & traits'}
+              </p>
+            </div>
+          </div>
+          <ChevronRight className="h-4 w-4 text-muted-foreground group-hover:text-primary transition-colors shrink-0" />
+        </Link>
+      </div>
+
+      {/* Right column on tablet/desktop: heading, summary, series, TOC */}
+      <div className="space-y-6 md:col-span-7 lg:col-span-8 min-w-0">
+        <div className="hidden md:block space-y-2">
+          <h1 className="text-3xl font-headline font-bold text-foreground leading-tight [overflow-wrap:anywhere]">
+            {story.title}
+          </h1>
+          <div className="flex flex-wrap items-center gap-2">
+            <Link
+              href={isOffline ? '#' : `/profile/${story.author?.id || ''}`}
+              onClick={(e) => {
+                if (isOffline) e.preventDefault();
+              }}
+              className={cn(
+                'inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-primary transition-colors group',
+                isOffline && 'pointer-events-none opacity-60'
+              )}
+            >
+              <span>by</span>
+              <span className="font-semibold text-foreground/90 group-hover:underline">
+                @{story.author?.username || 'unknown'}
+              </span>
+            </Link>
             {story.genre && (
               <Badge
                 variant="outline"
@@ -276,194 +454,95 @@ function StoryPreviewContent({ storyId }: { storyId: string }) {
               </Badge>
             )}
           </div>
+        </div>
 
-          <div className="flex items-center gap-2 mt-4 flex-wrap justify-center sm:justify-start">
-            <Button
-              size="lg"
-              onClick={handleReadClick}
-              className="bg-primary hover:bg-primary/90 text-primary-foreground shadow-lg rounded-full h-11 px-7 font-semibold"
-            >
-              <BookOpen className="mr-2 h-4 w-4" /> Start Reading
-            </Button>
-            <Button
-              size="icon"
-              variant="outline"
-              disabled={isOffline}
-              className="rounded-full h-11 w-11 border-border/60"
-              onClick={handleLibraryAction}
-              title={isInLibrary ? 'In Library' : 'Add to Library'}
-            >
-              {isInLibrary ? (
-                <BookmarkCheck className="h-5 w-5 text-primary" />
-              ) : (
-                <BookmarkPlus className="h-5 w-5 text-muted-foreground" />
+        <div className="space-y-2">
+          <h2 className="text-lg font-headline font-bold text-foreground">Summary</h2>
+          <div className="prose prose-sm dark:prose-invert max-w-none">
+            <p
+              className={cn(
+                !isDescriptionExpanded && 'line-clamp-5 md:line-clamp-6',
+                'whitespace-pre-line text-muted-foreground leading-relaxed text-sm'
               )}
-            </Button>
-            {!isOffline && (
+            >
+              {story.summary || 'No description available.'}
+            </p>
+            {story.summary && story.summary.length > 200 && (
               <Button
-                size="icon"
-                variant="outline"
-                disabled={isTogglingOffline}
-                className={cn(
-                  'rounded-full h-11 w-11 border-border/60',
-                  isSavedOffline && 'border-emerald-500/40 text-emerald-500 bg-emerald-500/10'
-                )}
-                onClick={handleToggleOfflineSave}
-                title={isSavedOffline ? 'Saved for offline (tap to remove)' : 'Save for offline reading'}
+                variant="link"
+                onClick={() => setIsDescriptionExpanded(!isDescriptionExpanded)}
+                className="p-0 h-auto text-xs text-primary font-bold uppercase mt-1 hover:no-underline"
               >
-                {isTogglingOffline ? (
-                  <Loader2 className="h-5 w-5 animate-spin" />
-                ) : isSavedOffline ? (
-                  <CheckCircle2 className="h-5 w-5" />
-                ) : (
-                  <DownloadCloud className="h-5 w-5 text-muted-foreground" />
-                )}
+                {isDescriptionExpanded ? 'Show Less' : 'Show More'}
               </Button>
             )}
-            {isAuthorOrCollaborator && !isOffline && (
-              <Link href={`/write/edit-details?storyId=${story.id}`} onClick={onClose} passHref>
-                <Button size="icon" variant="outline" className="rounded-full h-11 w-11 border-border/60">
-                  <Edit className="h-5 w-5 text-muted-foreground" />
-                </Button>
-              </Link>
-            )}
           </div>
         </div>
-      </div>
 
-      <div className="grid grid-cols-4 gap-2 text-center py-4 border-y border-border/40">
-        <div className="flex flex-col items-center justify-center min-w-0">
-          <div className="flex items-center justify-center gap-1 text-foreground">
-            <Eye className="h-4 w-4 opacity-70 shrink-0" />
-            <strong className="text-base sm:text-lg font-bold tabular-nums">
-              {formatCompactNumber(story.views || 0)}
-            </strong>
-          </div>
-          <span className="text-[10px] uppercase font-bold tracking-widest text-muted-foreground mt-1">
-            Reads
-          </span>
-        </div>
-        <div className="flex flex-col items-center justify-center min-w-0">
-          <div className="flex items-center justify-center gap-1 text-foreground">
-            <Star className="h-4 w-4 opacity-70 shrink-0" />
-            <strong className="text-base sm:text-lg font-bold tabular-nums">
-              {formatCompactNumber(totalVotes)}
-            </strong>
-          </div>
-          <span className="text-[10px] uppercase font-bold tracking-widest text-muted-foreground mt-1">
-            Votes
-          </span>
-        </div>
-        <div className="flex flex-col items-center justify-center min-w-0">
-          <div className="flex items-center justify-center gap-1 text-foreground">
-            <MessageSquare className="h-4 w-4 opacity-70 shrink-0" />
-            <strong className="text-base sm:text-lg font-bold tabular-nums">
-              {formatCompactNumber(commentCount)}
-            </strong>
-          </div>
-          <span className="text-[10px] uppercase font-bold tracking-widest text-muted-foreground mt-1">
-            Chat
-          </span>
-        </div>
-        <div className="flex flex-col items-center justify-center min-w-0">
-          <div className="flex items-center justify-center gap-1 text-foreground">
-            <ListOrdered className="h-4 w-4 opacity-70 shrink-0" />
-            <strong className="text-base sm:text-lg font-bold tabular-nums">
-              {formatCompactNumber(totalPublishedChapters)}
-            </strong>
-          </div>
-          <span className="text-[10px] uppercase font-bold tracking-widest text-muted-foreground mt-1">
-            Parts
-          </span>
-        </div>
-      </div>
+        <StorySeriesSection story={story} isOffline={isOffline} variant="drawer" />
 
-      <div className="space-y-2">
-        <h2 className="text-lg font-headline font-bold text-foreground">Summary</h2>
-        <div className="prose prose-sm dark:prose-invert max-w-none">
-          <p
-            className={cn(
-              !isDescriptionExpanded && 'line-clamp-5',
-              'whitespace-pre-line text-muted-foreground leading-relaxed text-sm'
-            )}
-          >
-            {story.summary || 'No description available.'}
-          </p>
-          {story.summary && story.summary.length > 200 && (
-            <Button
-              variant="link"
-              onClick={() => setIsDescriptionExpanded(!isDescriptionExpanded)}
-              className="p-0 h-auto text-xs text-primary font-bold uppercase mt-1 hover:no-underline"
-            >
-              {isDescriptionExpanded ? 'Show Less' : 'Show More'}
-            </Button>
+        <Link
+          href={`/stories/${story.id}/characters`}
+          onClick={onClose}
+          className="md:hidden group flex items-center justify-between gap-3 rounded-2xl border border-border/60 bg-card/60 hover:bg-primary/5 hover:border-primary/35 p-3.5 transition-all"
+        >
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="h-10 w-10 rounded-xl bg-primary/10 text-primary flex items-center justify-center shrink-0">
+              <Users className="h-4 w-4" />
+            </div>
+            <div className="min-w-0">
+              <p className="font-headline font-bold text-sm text-foreground group-hover:text-primary transition-colors">
+                Character Profiles
+              </p>
+              <p className="text-[11px] text-muted-foreground truncate">
+                {publishedCharacters.length > 0
+                  ? `${publishedCharacters.length} character ${publishedCharacters.length === 1 ? 'profile' : 'profiles'}`
+                  : 'View character cast & traits'}
+              </p>
+            </div>
+          </div>
+          <ChevronRight className="h-4 w-4 text-muted-foreground group-hover:text-primary transition-colors shrink-0" />
+        </Link>
+
+        <Separator className="opacity-40" />
+
+        <div>
+          <div className="flex items-center justify-between mb-3">
+            <h2 className="text-lg font-headline font-bold">Table of Contents</h2>
+            <span className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground bg-muted px-2.5 py-1 rounded-full">
+              {totalPublishedChapters} {totalPublishedChapters === 1 ? 'Part' : 'Parts'}
+            </span>
+          </div>
+          {publishedChapters.length > 0 ? (
+            <div className="border border-border/50 rounded-2xl overflow-hidden bg-card/50">
+              <ul className="divide-y divide-border/40">
+                {publishedChapters
+                  .sort((a, b) => a.order - b.order)
+                  .map((chapter) => (
+                    <li key={chapter.id}>
+                      <Link href={`/stories/${story.id}/read/${chapter.id}`} onClick={onClose} passHref>
+                        <div className="block p-4 hover:bg-primary/5 transition-all cursor-pointer group">
+                          <div className="flex justify-between items-center gap-3">
+                            <span className="font-bold text-sm text-foreground group-hover:text-primary transition-colors truncate">
+                              {chapter.order}. {chapter.title}
+                              {chapter.accessType === 'premium' && (
+                                <Lock className="h-3 w-3 text-yellow-500 inline ml-2" />
+                              )}
+                            </span>
+                            <ChevronRight className="h-4 w-4 text-muted-foreground/40 group-hover:text-primary shrink-0" />
+                          </div>
+                        </div>
+                      </Link>
+                    </li>
+                  ))}
+              </ul>
+            </div>
+          ) : (
+            <p className="text-muted-foreground text-center py-10 bg-muted/20 rounded-2xl border border-dashed text-sm">
+              No chapters published yet.
+            </p>
           )}
         </div>
-      </div>
-
-      <StorySeriesSection story={story} isOffline={isOffline} variant="drawer" />
-
-      <Link
-        href={`/stories/${story.id}/characters`}
-        onClick={onClose}
-        className="group flex items-center justify-between gap-3 rounded-2xl border border-border/60 bg-card/60 hover:bg-primary/5 hover:border-primary/35 p-3.5 transition-all"
-      >
-        <div className="flex items-center gap-3 min-w-0">
-          <div className="h-10 w-10 rounded-xl bg-primary/10 text-primary flex items-center justify-center shrink-0">
-            <Users className="h-4 w-4" />
-          </div>
-          <div className="min-w-0">
-            <p className="font-headline font-bold text-sm text-foreground group-hover:text-primary transition-colors">
-              Character Profiles
-            </p>
-            <p className="text-[11px] text-muted-foreground truncate">
-              {publishedCharacters.length > 0
-                ? `${publishedCharacters.length} character ${publishedCharacters.length === 1 ? 'profile' : 'profiles'}`
-                : 'View character cast & traits'}
-            </p>
-          </div>
-        </div>
-        <ChevronRight className="h-4 w-4 text-muted-foreground group-hover:text-primary transition-colors shrink-0" />
-      </Link>
-
-      <Separator className="opacity-40" />
-
-      <div>
-        <div className="flex items-center justify-between mb-3">
-          <h2 className="text-lg font-headline font-bold">Table of Contents</h2>
-          <span className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground bg-muted px-2.5 py-1 rounded-full">
-            {totalPublishedChapters} {totalPublishedChapters === 1 ? 'Part' : 'Parts'}
-          </span>
-        </div>
-        {publishedChapters.length > 0 ? (
-          <div className="border border-border/50 rounded-2xl overflow-hidden bg-card/50">
-            <ul className="divide-y divide-border/40">
-              {publishedChapters
-                .sort((a, b) => a.order - b.order)
-                .map((chapter) => (
-                  <li key={chapter.id}>
-                    <Link href={`/stories/${story.id}/read/${chapter.id}`} onClick={onClose} passHref>
-                      <div className="block p-4 hover:bg-primary/5 transition-all cursor-pointer group">
-                        <div className="flex justify-between items-center gap-3">
-                          <span className="font-bold text-sm text-foreground group-hover:text-primary transition-colors truncate">
-                            {chapter.order}. {chapter.title}
-                            {chapter.accessType === 'premium' && (
-                              <Lock className="h-3 w-3 text-yellow-500 inline ml-2" />
-                            )}
-                          </span>
-                          <ChevronRight className="h-4 w-4 text-muted-foreground/40 group-hover:text-primary shrink-0" />
-                        </div>
-                      </div>
-                    </Link>
-                  </li>
-                ))}
-            </ul>
-          </div>
-        ) : (
-          <p className="text-muted-foreground text-center py-10 bg-muted/20 rounded-2xl border border-dashed text-sm">
-            No chapters published yet.
-          </p>
-        )}
       </div>
     </div>
   );
@@ -476,14 +555,14 @@ export default function StoryPreviewDrawer() {
   return (
     <Drawer open={isOpen} onOpenChange={(open) => !open && onClose()}>
       <DrawerContent className="max-h-[90vh] border-none rounded-t-[32px] bg-background">
-        <div className="mx-auto w-full max-w-lg">
+        <div className="mx-auto w-full max-w-lg md:max-w-3xl lg:max-w-4xl">
              <div className="mx-auto mt-4 w-12 h-1.5 flex-shrink-0 rounded-full bg-muted-foreground/20" />
-            <div className="h-[80vh] mt-4">
+            <div className="h-[80vh] md:h-[76vh] mt-4">
                 <DrawerHeader className="sr-only">
                     <DrawerTitle>Story Preview</DrawerTitle>
                     <DrawerDescription>Manuscript Overview</DrawerDescription>
                 </DrawerHeader>
-                <ScrollArea className="h-full px-2">
+                <ScrollArea className="h-full px-2 md:px-4">
                     {storyId && <StoryPreviewContent storyId={storyId} />}
                 </ScrollArea>
             </div>

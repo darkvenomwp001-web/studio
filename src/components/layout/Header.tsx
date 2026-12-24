@@ -55,7 +55,7 @@ export default function Header() {
   if (!mounted) { 
     return (
       <header className="sticky top-0 z-50 w-full bg-background/95 backdrop-blur supports-[backdrop-filter]:bg-background/60">
-        <div className="w-full min-w-0 max-w-7xl mx-auto flex h-14 md:h-16 items-center justify-between px-3 sm:px-6">
+        <div className="w-full min-w-0 max-w-[1440px] mx-auto flex h-14 md:h-16 items-center justify-between px-3 sm:px-6 lg:px-8">
            <div className="flex items-center gap-2">
              <div className="h-8 w-32 bg-muted rounded-md animate-pulse" />
            </div>
@@ -123,8 +123,8 @@ export default function Header() {
   return (
     <>
     <header className="sticky top-0 z-50 w-full bg-background/95 backdrop-blur-md supports-[backdrop-filter]:bg-background/60 border-b border-border/40">
-      <div className="w-full min-w-0 max-w-7xl mx-auto flex h-14 md:h-16 items-center justify-between px-3 sm:px-6">
-        <div className="flex items-center gap-4 flex-shrink-0 origin-left">
+      <div className="w-full min-w-0 max-w-[1440px] mx-auto flex h-14 md:h-16 items-center justify-between gap-2 px-3 sm:px-6 lg:px-8">
+        <div className="flex items-center gap-3 lg:gap-4 flex-shrink-0 origin-left">
           <Logo />
           {!isOnline && (
             <Badge variant="outline" className="flex rounded-full bg-destructive/10 text-destructive border-destructive/20 gap-1.5 animate-in fade-in duration-1000 h-6 px-2.5">
@@ -134,66 +134,66 @@ export default function Header() {
           )}
         </div>
 
-        <nav className="flex items-center gap-2 md:gap-3">
-          <div className="hidden md:flex items-center gap-1">
+        <nav className="flex items-center gap-2 md:gap-2.5 lg:gap-3 min-w-0">
+          <div className="hidden md:flex items-center gap-0.5 lg:gap-1 min-w-0">
             {isOnline ? (
               <Link href="/" passHref>
-                <Button variant="ghost" className="flex items-center gap-2 text-sm hover:bg-accent/50 hover:text-accent-foreground">
-                  <Home className="h-5 w-5" /> Home
+                <Button variant="ghost" className="flex items-center whitespace-nowrap shrink-0 md:px-2.5 lg:px-3.5 md:gap-1.5 lg:gap-2 md:text-xs lg:text-sm hover:bg-accent/50 hover:text-accent-foreground">
+                  <Home className="md:h-4 md:w-4 lg:h-[18px] lg:w-[18px]" /> Home
                 </Button>
               </Link>
             ) : (
-              <Button variant="ghost" disabled className="flex items-center gap-2 text-sm opacity-40 cursor-not-allowed" title="Unavailable offline">
-                <Home className="h-5 w-5" /> Home
+              <Button variant="ghost" disabled className="flex items-center whitespace-nowrap shrink-0 md:px-2.5 lg:px-3.5 md:gap-1.5 lg:gap-2 md:text-xs lg:text-sm opacity-40 cursor-not-allowed" title="Unavailable offline">
+                <Home className="md:h-4 md:w-4 lg:h-[18px] lg:w-[18px]" /> Home
               </Button>
             )}
             <Link href="/library" passHref>
-              <Button variant="ghost" className="flex items-center gap-2 text-sm hover:bg-accent/50 hover:text-accent-foreground">
-                <Library className="h-5 w-5" /> Library
+              <Button variant="ghost" className="flex items-center whitespace-nowrap shrink-0 md:px-2.5 lg:px-3.5 md:gap-1.5 lg:gap-2 md:text-xs lg:text-sm hover:bg-accent/50 hover:text-accent-foreground">
+                <Library className="md:h-4 md:w-4 lg:h-[18px] lg:w-[18px]" /> Library
               </Button>
             </Link>
             {isOnline ? (
               <Link href="/search" passHref>
-                <Button variant="ghost" className="flex items-center gap-2 text-sm hover:bg-accent/50 hover:text-accent-foreground">
-                  <Search className="h-5 w-5" /> Search
+                <Button variant="ghost" className="flex items-center whitespace-nowrap shrink-0 md:px-2.5 lg:px-3.5 md:gap-1.5 lg:gap-2 md:text-xs lg:text-sm hover:bg-accent/50 hover:text-accent-foreground">
+                  <Search className="md:h-4 md:w-4 lg:h-[18px] lg:w-[18px]" /> Search
                 </Button>
               </Link>
             ) : (
-              <Button variant="ghost" disabled className="flex items-center gap-2 text-sm opacity-40 cursor-not-allowed" title="Unavailable offline">
-                <Search className="h-5 w-5" /> Search
+              <Button variant="ghost" disabled className="flex items-center whitespace-nowrap shrink-0 md:px-2.5 lg:px-3.5 md:gap-1.5 lg:gap-2 md:text-xs lg:text-sm opacity-40 cursor-not-allowed" title="Unavailable offline">
+                <Search className="md:h-4 md:w-4 lg:h-[18px] lg:w-[18px]" /> Search
               </Button>
             )}
             {canWriteStories(user) && (isOnline ? (
               <Link href="/write" passHref>
-                <Button variant="ghost" className="flex items-center gap-2 text-sm hover:bg-accent/50 hover:text-accent-foreground">
-                  <Edit3 className="h-5 w-5" /> Write
+                <Button variant="ghost" className="flex items-center whitespace-nowrap shrink-0 md:px-2.5 lg:px-3.5 md:gap-1.5 lg:gap-2 md:text-xs lg:text-sm hover:bg-accent/50 hover:text-accent-foreground">
+                  <Edit3 className="md:h-4 md:w-4 lg:h-[18px] lg:w-[18px]" /> Write
                 </Button>
               </Link>
             ) : (
-              <Button variant="ghost" disabled className="flex items-center gap-2 text-sm opacity-40 cursor-not-allowed" title="Unavailable offline">
-                <Edit3 className="h-5 w-5" /> Write
+              <Button variant="ghost" disabled className="flex items-center whitespace-nowrap shrink-0 md:px-2.5 lg:px-3.5 md:gap-1.5 lg:gap-2 md:text-xs lg:text-sm opacity-40 cursor-not-allowed" title="Unavailable offline">
+                <Edit3 className="md:h-4 md:w-4 lg:h-[18px] lg:w-[18px]" /> Write
               </Button>
             ))}
             {user && (isOnline ? (
               <Link href="/letters" passHref>
-                <Button variant="ghost" className="flex items-center gap-2 text-sm hover:bg-accent/50 hover:text-accent-foreground">
-                  <Mail className="h-5 w-5" /> Letters
+                <Button variant="ghost" className="flex items-center whitespace-nowrap shrink-0 md:px-2.5 lg:px-3.5 md:gap-1.5 lg:gap-2 md:text-xs lg:text-sm hover:bg-accent/50 hover:text-accent-foreground">
+                  <Mail className="md:h-4 md:w-4 lg:h-[18px] lg:w-[18px]" /> Letters
                 </Button>
               </Link>
             ) : (
-              <Button variant="ghost" disabled className="flex items-center gap-2 text-sm opacity-40 cursor-not-allowed" title="Unavailable offline">
-                <Mail className="h-5 w-5" /> Letters
+              <Button variant="ghost" disabled className="flex items-center whitespace-nowrap shrink-0 md:px-2.5 lg:px-3.5 md:gap-1.5 lg:gap-2 md:text-xs lg:text-sm opacity-40 cursor-not-allowed" title="Unavailable offline">
+                <Mail className="md:h-4 md:w-4 lg:h-[18px] lg:w-[18px]" /> Letters
               </Button>
             ))}
             {isOnline ? (
               <Link href="/notifications" passHref>
-                <Button variant="ghost" className="flex items-center gap-2 text-sm hover:bg-accent/50 hover:text-accent-foreground">
-                  <Bell className="h-5 w-5" /> Inbox
+                <Button variant="ghost" className="flex items-center whitespace-nowrap shrink-0 md:px-2.5 lg:px-3.5 md:gap-1.5 lg:gap-2 md:text-xs lg:text-sm hover:bg-accent/50 hover:text-accent-foreground">
+                  <Bell className="md:h-4 md:w-4 lg:h-[18px] lg:w-[18px]" /> Inbox
                 </Button>
               </Link>
             ) : (
-              <Button variant="ghost" disabled className="flex items-center gap-2 text-sm opacity-40 cursor-not-allowed" title="Unavailable offline">
-                <Bell className="h-5 w-5" /> Inbox
+              <Button variant="ghost" disabled className="flex items-center whitespace-nowrap shrink-0 md:px-2.5 lg:px-3.5 md:gap-1.5 lg:gap-2 md:text-xs lg:text-sm opacity-40 cursor-not-allowed" title="Unavailable offline">
+                <Bell className="md:h-4 md:w-4 lg:h-[18px] lg:w-[18px]" /> Inbox
               </Button>
             )}
           </div>

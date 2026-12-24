@@ -71,10 +71,10 @@ export default function HideoutLoungePage() {
   }
 
   return (
-    <div className="min-h-screen w-full min-w-0 bg-background pb-32 animate-in fade-in duration-700">
+    <div className="min-h-screen w-full min-w-0 bg-background pb-32 md:pb-14 animate-in fade-in duration-700">
       <Header />
 
-      <main className="w-full min-w-0 max-w-6xl mx-auto px-3.5 sm:px-6 pt-6 sm:pt-8 space-y-8 sm:space-y-10">
+      <main className="w-full min-w-0 max-w-6xl lg:max-w-7xl mx-auto px-3.5 sm:px-6 lg:px-8 pt-6 sm:pt-8 space-y-8 sm:space-y-10">
         {/* Elite Lounge Hero */}
         <div className="relative rounded-3xl sm:rounded-[2.5rem] overflow-hidden p-5 sm:p-12 bg-gradient-to-br from-primary/25 via-accent/15 to-background border border-primary/20 shadow-2xl">
           <div className="static sm:absolute sm:top-6 sm:right-6 mb-4 sm:mb-0 w-fit flex items-center gap-2">

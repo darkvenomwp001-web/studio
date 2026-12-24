@@ -65,7 +65,7 @@ export default function ReaderSettingsPage() {
   }
 
   return (
-    <div className="w-full min-w-0 max-w-2xl mx-auto space-y-6 sm:space-y-8 py-5 sm:py-10 px-4 sm:px-6 pb-28 overflow-x-clip animate-in fade-in duration-500">
+    <div className="w-full min-w-0 max-w-2xl lg:max-w-4xl mx-auto space-y-6 sm:space-y-8 py-5 sm:py-10 px-4 sm:px-6 pb-28 md:pb-14 overflow-x-clip animate-in fade-in duration-500">
       <header className="w-full min-w-0">
         <Button variant="ghost" onClick={() => router.push('/settings')} className="mb-2 -ml-2 text-muted-foreground hover:text-foreground">
             <ArrowLeft className="mr-2 h-4 w-4" /> Back to Settings

@@ -221,7 +221,7 @@ export default function MessagingSettingsPage() {
   ];
 
   return (
-    <div className="w-full min-w-0 max-w-3xl mx-auto px-4 sm:px-6 py-6 sm:py-10 pb-28 space-y-6 animate-in fade-in duration-500">
+    <div className="w-full min-w-0 max-w-3xl lg:max-w-4xl mx-auto px-4 sm:px-6 py-6 sm:py-10 pb-28 md:pb-14 space-y-6 animate-in fade-in duration-500">
       <div className="flex justify-start">
         <Button
           variant="ghost"

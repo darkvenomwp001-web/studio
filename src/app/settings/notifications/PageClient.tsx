@@ -371,7 +371,7 @@ export default function NotificationsSettingsPage() {
           : 'Not enabled';
 
   return (
-    <div className="w-full min-w-0 max-w-2xl mx-auto space-y-6 sm:space-y-8 py-6 sm:py-8 px-3.5 sm:px-6 pb-28">
+    <div className="w-full min-w-0 max-w-2xl lg:max-w-4xl mx-auto space-y-6 sm:space-y-8 py-6 sm:py-8 px-3.5 sm:px-6 pb-28 md:pb-14">
       <header className="min-w-0">
         <Button variant="ghost" onClick={() => router.push('/settings')} className="mb-2 -ml-2">
           <ArrowLeft className="mr-2 h-4 w-4" /> Back to Settings

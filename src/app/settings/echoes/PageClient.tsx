@@ -227,7 +227,7 @@ export default function WriterStatsPage() {
   ];
 
   return (
-    <div className="w-full min-w-0 max-w-4xl mx-auto px-4 sm:px-6 py-6 sm:py-10 pb-28 space-y-6 animate-in fade-in duration-500">
+    <div className="w-full min-w-0 max-w-4xl lg:max-w-5xl mx-auto px-4 sm:px-6 py-6 sm:py-10 pb-28 md:pb-14 space-y-6 animate-in fade-in duration-500">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <Button
           variant="ghost"

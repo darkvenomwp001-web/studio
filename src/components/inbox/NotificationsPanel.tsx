@@ -203,7 +203,7 @@ export default function NotificationsPanel() {
   ];
 
   return (
-    <div className="max-w-3xl mx-auto w-full min-w-0 px-0 sm:px-4 pb-24 space-y-5 sm:space-y-6">
+    <div className="max-w-3xl lg:max-w-4xl mx-auto w-full min-w-0 px-0 sm:px-4 pb-24 md:pb-8 space-y-5 sm:space-y-6">
       {/* Editorial Glassmorphic Header */}
       <div
         className="rounded-2xl sm:rounded-[2rem] border border-border/50 bg-card/70 p-4 sm:p-6 shadow-xl space-y-4 sm:space-y-5 w-full min-w-0"

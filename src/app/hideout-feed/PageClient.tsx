@@ -118,7 +118,7 @@ export default function HideoutFeedPage() {
   }
 
   return (
-    <div className="min-h-screen w-full min-w-0 overflow-x-clip bg-black text-white pb-32 animate-in fade-in duration-700 selection:bg-primary selection:text-white">
+    <div className="min-h-screen w-full min-w-0 overflow-x-clip bg-black text-white pb-32 md:pb-14 animate-in fade-in duration-700 selection:bg-primary selection:text-white">
       {/* Top OLED Navigation */}
       <header className="sticky top-0 z-40 bg-black/80 backdrop-blur-2xl border-b border-white/10 px-3 sm:px-8 py-3 sm:py-4 flex items-center justify-between gap-2 min-w-0">
         <div className="flex items-center gap-2 sm:gap-4 min-w-0">
@@ -141,7 +141,7 @@ export default function HideoutFeedPage() {
       </header>
 
       {/* Main OLED Feed Stage */}
-      <main className="w-full min-w-0 max-w-3xl mx-auto px-3 sm:px-6 pt-6 sm:pt-8 space-y-6 sm:space-y-8">
+      <main className="w-full min-w-0 max-w-3xl lg:max-w-5xl mx-auto px-3 sm:px-6 pt-6 sm:pt-8 space-y-6 sm:space-y-8">
         {/* Elite Banner */}
         <div className="relative rounded-3xl sm:rounded-[2.5rem] overflow-hidden p-5 sm:p-8 bg-gradient-to-br from-zinc-900 via-zinc-950 to-black border border-white/15 shadow-[0_20px_60px_rgba(0,0,0,0.8)]">
           <div className="absolute top-0 right-0 w-96 h-96 bg-primary/10 rounded-full blur-[100px] pointer-events-none" />
@@ -179,19 +179,19 @@ export default function HideoutFeedPage() {
         )}
 
         {/* Feed Stream */}
-        <div className="space-y-4">
-          {isFeedLoading ? (
-            <div className="flex justify-center py-20">
-              <Loader2 className="h-8 w-8 animate-spin text-primary" />
-            </div>
-          ) : feedItems.length === 0 ? (
-            <div className="text-center py-20 rounded-[2.5rem] bg-zinc-900/40 border border-white/10">
-              <Radio className="h-12 w-12 text-zinc-700 mx-auto mb-4 animate-pulse" />
-              <h3 className="font-headline font-bold text-lg text-zinc-300">No active transmissions</h3>
-              <p className="text-xs text-zinc-500 mt-1">Be the first elite member to broadcast a log.</p>
-            </div>
-          ) : (
-            feedItems.map((item) => (
+        {isFeedLoading ? (
+          <div className="flex justify-center py-20">
+            <Loader2 className="h-8 w-8 animate-spin text-primary" />
+          </div>
+        ) : feedItems.length === 0 ? (
+          <div className="text-center py-20 rounded-[2.5rem] bg-zinc-900/40 border border-white/10">
+            <Radio className="h-12 w-12 text-zinc-700 mx-auto mb-4 animate-pulse" />
+            <h3 className="font-headline font-bold text-lg text-zinc-300">No active transmissions</h3>
+            <p className="text-xs text-zinc-500 mt-1">Be the first elite member to broadcast a log.</p>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 md:gap-5 items-start">
+            {feedItems.map((item) => (
               <div key={item.id} className="p-6 rounded-[2rem] bg-zinc-900/70 border border-white/10 hover:border-primary/40 transition-all shadow-xl space-y-3">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-3">
@@ -221,9 +221,9 @@ export default function HideoutFeedPage() {
                   </button>
                 </div>
               </div>
-            ))
-          )}
-        </div>
+            ))}
+          </div>
+        )}
       </main>
     </div>
   );

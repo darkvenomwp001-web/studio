@@ -1436,7 +1436,7 @@ export default function MessagesWorkspace() {
 
   return (
     <div
-      className="flex w-full min-w-0 max-w-7xl mx-auto h-[calc(100dvh-13rem)] min-h-[420px] md:h-[760px] border border-border/50 rounded-2xl sm:rounded-[2rem] bg-card/75 shadow-2xl overflow-hidden"
+      className="flex w-full min-w-0 max-w-[1440px] mx-auto h-[calc(100dvh-13rem)] min-h-[420px] md:h-[calc(100dvh-10.5rem)] md:min-h-[540px] md:max-h-[840px] border border-border/50 rounded-2xl sm:rounded-[2rem] bg-card/75 shadow-2xl overflow-hidden"
       style={{
         backdropFilter: 'blur(22px) saturate(155%)',
         WebkitBackdropFilter: 'blur(22px) saturate(155%)',
@@ -1445,7 +1445,7 @@ export default function MessagesWorkspace() {
       {/* Left Sidebar: Conversations & Active Strip */}
       <aside
         className={cn(
-          'w-full min-w-0 overflow-hidden md:w-[340px] lg:w-[360px] md:border-r border-border/40 flex flex-col bg-background/50',
+          'w-full min-w-0 overflow-hidden md:w-[320px] lg:w-[360px] xl:w-[380px] md:border-r border-border/40 flex flex-col bg-background/50',
           mobileView === 'chat' ? 'hidden md:flex' : 'flex'
         )}
       >

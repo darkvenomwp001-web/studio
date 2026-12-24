@@ -113,11 +113,11 @@ export function getAspectRatioCss(ratio: HomepageDisplayConfig['cardAspectRatio'
 export function getBannerAspectClass(height: HomepageDisplayConfig['bannerHeight']): string {
   switch (height) {
     case 'compact':
-      return 'aspect-[21/9] md:aspect-[4/1]';
+      return 'aspect-[21/9] md:aspect-[4/1] lg:max-h-[340px] xl:max-h-[380px]';
     case 'tall':
-      return 'aspect-[4/3] md:aspect-[12/5]';
+      return 'aspect-[4/3] md:aspect-[12/5] lg:max-h-[460px] xl:max-h-[520px]';
     case 'standard':
     default:
-      return 'aspect-[16/9] md:aspect-[3/1]';
+      return 'aspect-[16/9] md:aspect-[3/1] lg:max-h-[390px] xl:max-h-[440px]';
   }
 }

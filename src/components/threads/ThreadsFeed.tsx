@@ -128,12 +128,12 @@ export default function ThreadsFeed() {
   ];
 
   return (
-    <div className="w-full min-w-0 max-w-2xl mx-auto space-y-5 pb-20">
+    <div className="w-full min-w-0 max-w-2xl lg:max-w-3xl xl:max-w-[820px] mx-auto space-y-5 pb-20 md:pb-8">
       {user && <CreatePostForm />}
 
       {/* Filter & Search Bar */}
-      <div className="space-y-3 min-w-0">
-        <div className="flex w-full max-w-full items-center gap-1.5 overflow-x-auto pb-1 scrollbar-none">
+      <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3 min-w-0">
+        <div className="flex w-full md:w-auto max-w-full items-center gap-1.5 overflow-x-auto pb-1 md:pb-0 scrollbar-none shrink-0">
           {filterTabs.map((tab) => (
             <button
               type="button"
@@ -151,7 +151,7 @@ export default function ThreadsFeed() {
           ))}
         </div>
 
-        <div className="relative">
+        <div className="relative md:flex-1 md:max-w-xs lg:max-w-sm">
           <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
           <Input
             placeholder="Filter threads by keyword, book, or @handle..."

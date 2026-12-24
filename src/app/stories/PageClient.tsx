@@ -102,7 +102,7 @@ export default function StoriesPage() {
   }
 
   return (
-    <div className="min-h-screen w-full min-w-0 bg-background pb-24">
+    <div className="min-h-screen w-full min-w-0 bg-background pb-24 md:pb-12">
       <main className="w-full min-w-0 max-w-[1600px] mx-auto px-3 sm:px-6 lg:px-8 pt-6 sm:pt-12">
         {/* Refined Filter Bar */}
         <div className="sticky top-14 md:top-16 z-30 bg-background/85 backdrop-blur-xl py-3.5 sm:py-4 mb-8 sm:mb-12 border-b border-border/40">

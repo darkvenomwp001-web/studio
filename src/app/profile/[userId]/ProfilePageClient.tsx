@@ -1047,8 +1047,8 @@ export default function ProfilePageClient({ userId }: { userId: string }) {
 
   return (
     <>
-    <div className="pb-28 animate-in fade-in duration-500">
-      <div className="relative w-full aspect-[21/9] md:aspect-[4/1] bg-muted overflow-hidden">
+    <div className="pb-28 md:pb-12 animate-in fade-in duration-500">
+      <div className="relative w-full aspect-[21/9] md:aspect-[4/1] lg:max-h-[320px] bg-muted overflow-hidden">
         {profileUser.coverImageUrl ? (
             <NextImage 
                 src={profileUser.coverImageUrl} 
@@ -1068,7 +1068,7 @@ export default function ProfilePageClient({ userId }: { userId: string }) {
                   {canSeeFullProfile && (
                     <ProfileNoteBubble profileUserId={profileUser.id} isOwnProfile={isOwnProfile} />
                   )}
-                  <Avatar className="relative z-10 h-20 w-20 sm:h-36 sm:w-36 md:h-48 md:w-48 border-[3px] sm:border-[4px] md:border-[6px] border-background shadow-2xl">
+                  <Avatar className="relative z-10 h-20 w-20 sm:h-36 sm:w-36 md:h-36 md:w-36 lg:h-44 lg:w-44 border-[3px] sm:border-[4px] md:border-[5px] border-background shadow-2xl">
                       <AvatarImage src={profileUser.avatarUrl} />
                       <AvatarFallback className="text-xl sm:text-3xl md:text-4xl bg-muted text-primary">{displayName.substring(0, 1).toUpperCase()}</AvatarFallback>
                   </Avatar>
@@ -1086,7 +1086,7 @@ export default function ProfilePageClient({ userId }: { userId: string }) {
                       </div>
                   )}
                   <div className="space-y-0.5 sm:space-y-1 mb-1 sm:mb-2 pr-11 sm:pr-0 min-w-0">
-                      <h1 className="text-xl sm:text-3xl md:text-5xl font-headline font-bold flex items-center gap-1.5 sm:gap-2 tracking-tight min-w-0">
+                      <h1 className="text-xl sm:text-3xl md:text-4xl lg:text-5xl font-headline font-bold flex items-center gap-1.5 sm:gap-2 tracking-tight min-w-0">
                         <span className="truncate">{displayName}</span>
                         {profileUser.isVerified && <VerifiedBadge className="h-5 w-5 md:h-6 md:w-6 shrink-0" />}
                       </h1>

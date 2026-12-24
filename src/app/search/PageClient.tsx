@@ -701,7 +701,7 @@ function SearchResults() {
 
       <Header />
 
-      <main className="w-full min-w-0 max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 pt-4 pb-28 space-y-6">
+      <main className="w-full min-w-0 max-w-[1440px] mx-auto px-3 sm:px-6 lg:px-8 pt-4 pb-28 md:pb-14 space-y-6">
         {/* Offline Mode Notice */}
         {!isOnline && (
           <div
@@ -724,7 +724,7 @@ function SearchResults() {
         {/* Sticky Frosted Glass Command Bar (Compact to respect <=15% mobile sticky cap) */}
         <div className="sticky top-[3.75rem] md:top-[4.25rem] z-30">
           <div
-            className="mx-auto max-w-5xl rounded-2xl bg-white/75 dark:bg-zinc-900/70 border border-white/80 dark:border-white/[0.14] shadow-[inset_0_1px_0_rgba(255,255,255,0.9),0_12px_36px_rgba(15,23,42,0.08)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.16),0_18px_44px_rgba(0,0,0,0.45)] p-2 flex items-center gap-2"
+            className="mx-auto max-w-5xl xl:max-w-6xl rounded-2xl bg-white/75 dark:bg-zinc-900/70 border border-white/80 dark:border-white/[0.14] shadow-[inset_0_1px_0_rgba(255,255,255,0.9),0_12px_36px_rgba(15,23,42,0.08)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.16),0_18px_44px_rgba(0,0,0,0.45)] p-2 flex items-center gap-2"
             style={glassSurfaceStyle}
           >
             <div className="relative flex-1 min-w-0 flex items-center">
@@ -889,7 +889,7 @@ function SearchResults() {
         </div>
 
         {/* Interactive Genre Filter Ribbon & All-Genres Glass Popover */}
-        <section aria-label="Story categories" className="max-w-5xl mx-auto flex items-center gap-2">
+        <section aria-label="Story categories" className="max-w-5xl xl:max-w-6xl mx-auto flex items-center gap-2">
           <div className="flex-1 flex items-center gap-2 overflow-x-auto scrollbar-hide py-1">
             <button
               type="button"
@@ -976,7 +976,7 @@ function SearchResults() {
 
         {/* Quick Discovery: Recent Searches & Popular Tags */}
         {isBrowsing && (recentSearches.length > 0 || popularTags.length > 0) && (
-          <section className="max-w-5xl mx-auto grid grid-cols-1 md:grid-cols-2 gap-4">
+          <section className="max-w-5xl xl:max-w-6xl mx-auto grid grid-cols-1 md:grid-cols-2 gap-4">
             {recentSearches.length > 0 && (
               <div
                 className="p-4 sm:p-5 rounded-3xl bg-white/60 dark:bg-white/[0.05] border border-white/75 dark:border-white/[0.12] shadow-[inset_0_1px_0_rgba(255,255,255,0.8),0_10px_28px_rgba(15,23,42,0.05)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.12),0_14px_34px_rgba(0,0,0,0.3)] space-y-3"

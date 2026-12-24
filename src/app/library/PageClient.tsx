@@ -1002,7 +1002,7 @@ export default function LibraryPage() {
 
             {/* Sticky Liquid-Glass Library Section Switcher (matches Home/Library/Search dock) */}
             <div className="sticky top-[62px] md:top-[72px] z-30 pb-1.5">
-              <div className="w-full max-w-2xl">
+              <div className="w-full max-w-2xl md:max-w-3xl md:mx-auto">
                 <LiquidGlassToolbarTrack
                   items={libraryDockItems}
                   activeIndex={activeTabIndex}
