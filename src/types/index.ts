@@ -217,6 +217,8 @@ export interface Comment {
   parentId?: string | null;
   likes?: number;
   quote?: string;
+  imageUrl?: string;
+  gifUrl?: string;
   isSpoiler?: boolean;
 }
 

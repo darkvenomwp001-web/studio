@@ -101,7 +101,7 @@ function CommentsContent() {
         </div>
       </header>
 
-      <main className="w-full min-w-0 max-w-2xl mx-auto px-3.5 sm:px-5 pt-4 pb-24 space-y-5">
+      <main className="w-full min-w-0 max-w-2xl mx-auto px-3.5 sm:px-5 pt-4 pb-36 space-y-4">
         {quote && !commentsPaused && (
           <section className="rounded-2xl bg-muted/40 border border-border/60 p-4 sm:p-5 space-y-2">
             {chapter && (
@@ -116,8 +116,8 @@ function CommentsContent() {
         )}
 
         {!quote && chapter && !commentsPaused && (
-          <section className="pt-1 pb-1">
-            <h2 className="text-xl sm:text-2xl font-headline font-bold tracking-tight text-foreground text-balance">
+          <section className="pt-0.5 pb-1">
+            <h2 className="text-lg sm:text-xl font-headline font-bold tracking-tight text-foreground text-balance">
               {chapter.title || `Part ${chapter.order}`}
             </h2>
             <p className="text-xs text-muted-foreground mt-0.5">
@@ -143,6 +143,10 @@ function CommentsContent() {
             chapterId={chapterId}
             quote={quote || undefined}
             storyAuthorId={story?.author?.id}
+            storyAuthor={story?.author}
+            chapterContent={chapter?.content}
+            chapterTitle={chapter?.title}
+            chapterOrder={chapter?.order}
           />
         )}
       </main>

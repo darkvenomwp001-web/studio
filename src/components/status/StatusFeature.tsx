@@ -13,7 +13,7 @@ import {
   orderBy,
   limit,
   Timestamp,
-  addDoc,
+  setDoc,
   updateDoc,
   deleteDoc,
   doc,
@@ -109,6 +109,46 @@ function saveLocalStickers(userId: string, stickers: CustomNoteSticker[]) {
 
 function isProfileNoteEntry(s: StatusUpdate): boolean {
   return Boolean(s.isProfileNote);
+}
+
+function getProfileNoteDocId(userId: string): string {
+  return `profile_note_${userId}`;
+}
+
+function toNoteMillis(ts: any): number {
+  if (!ts) return 0;
+  if (typeof ts.toMillis === 'function') return ts.toMillis();
+  if (typeof ts.seconds === 'number') return ts.seconds * 1000;
+  const parsed = new Date(ts).getTime();
+  return Number.isNaN(parsed) ? 0 : parsed;
+}
+
+function pickActiveProfileNote(
+  items: StatusUpdate[],
+  userId?: string
+): StatusUpdate | null {
+  const nowMs = Date.now();
+  const canonicalId = userId ? getProfileNoteDocId(userId) : '';
+  const active = items
+    .filter(
+      (d) =>
+        Boolean(d.isProfileNote) &&
+        d.status === 'published' &&
+        !d.isHidden &&
+        toNoteMillis(d.expiresAt) > nowMs
+    )
+    .sort((a, b) => {
+      const timeDiff =
+        Math.max(toNoteMillis(b.updatedAt), toNoteMillis(b.expiresAt)) -
+        Math.max(toNoteMillis(a.updatedAt), toNoteMillis(a.expiresAt));
+      if (timeDiff !== 0) return timeDiff;
+      if (canonicalId) {
+        if (a.id === canonicalId && b.id !== canonicalId) return -1;
+        if (b.id === canonicalId && a.id !== canonicalId) return 1;
+      }
+      return 0;
+    });
+  return active[0] || null;
 }
 
 function buildSongMetaFromSong(song: Song): SongMeta {
@@ -517,28 +557,33 @@ export function NoteComposerDialog({
         updatedAt: serverTimestamp(),
       };
 
-      if (existingNote?.id) {
-        await updateDoc(doc(db, 'statusUpdates', existingNote.id), payload);
-        onSaved?.({ ...existingNote, ...payload } as StatusUpdate);
-        showIsland({
-          title: 'Note updated',
-          description: 'Visible on your profile frame for 24 hours.',
-          type: 'success',
-          image: user.avatarUrl,
-        });
-      } else {
-        const ref = await addDoc(collection(db, 'statusUpdates'), {
-          ...payload,
-          createdAt: serverTimestamp(),
-        });
-        onSaved?.({ id: ref.id, ...payload, createdAt: Timestamp.now() } as StatusUpdate);
-        showIsland({
-          title: 'Note posted',
-          description: 'Shared on your profile frame!',
-          type: 'success',
-          image: user.avatarUrl,
-        });
+      const canonicalId = getProfileNoteDocId(user.id);
+      const isUpdatingExisting = Boolean(existingNote?.id);
+
+      await setDoc(doc(db, 'statusUpdates', canonicalId), {
+        ...payload,
+        createdAt: existingNote?.createdAt || serverTimestamp(),
+      });
+
+      if (existingNote?.id && existingNote.id !== canonicalId) {
+        await deleteDoc(doc(db, 'statusUpdates', existingNote.id)).catch(() => {});
       }
+
+      onSaved?.({
+        id: canonicalId,
+        ...payload,
+        createdAt: existingNote?.createdAt || Timestamp.now(),
+        updatedAt: Timestamp.now(),
+      } as StatusUpdate);
+
+      showIsland({
+        title: isUpdatingExisting ? 'Note updated' : 'Note posted',
+        description: isUpdatingExisting
+          ? 'Synced across Home and your Profile for 24 hours.'
+          : 'Shared on your profile frame!',
+        type: 'success',
+        image: user.avatarUrl,
+      });
 
       onOpenChange(false);
     } catch (err: any) {
@@ -557,6 +602,12 @@ export function NoteComposerDialog({
     setIsDeleting(true);
     try {
       await deleteDoc(doc(db, 'statusUpdates', existingNote.id));
+      if (user?.id) {
+        const canonicalId = getProfileNoteDocId(user.id);
+        if (canonicalId !== existingNote.id) {
+          await deleteDoc(doc(db, 'statusUpdates', canonicalId)).catch(() => {});
+        }
+      }
       onSaved?.(null);
       showIsland({ title: 'Note removed', type: 'info' });
       onOpenChange(false);
@@ -1125,38 +1176,18 @@ export function ProfileNoteBubble({
   useEffect(() => {
     const activeDb = db;
     if (!activeDb || !profileUserId) return;
-    // Query only on single-field authorId so no composite Firestore index is required.
+    // True single-field query on authorId so no composite Firestore index is required.
     const q = query(
       collection(activeDb, 'statusUpdates'),
       where('authorId', '==', profileUserId),
-      where('status', '==', 'published'),
-      where('isHidden', '==', false),
-      limit(20)
+      limit(50)
     );
-
-    const toMillis = (ts: any): number => {
-      if (!ts) return 0;
-      if (typeof ts.toMillis === 'function') return ts.toMillis();
-      if (typeof ts.seconds === 'number') return ts.seconds * 1000;
-      const parsed = new Date(ts).getTime();
-      return Number.isNaN(parsed) ? 0 : parsed;
-    };
 
     const unsub = onSnapshot(
       q,
       (snap) => {
-        const nowMs = Date.now();
-        const docs = snap.docs
-          .map((d) => ({ id: d.id, ...d.data() } as StatusUpdate))
-          .filter(
-            (d) =>
-              Boolean(d.isProfileNote) &&
-              d.status === 'published' &&
-              !d.isHidden &&
-              toMillis(d.expiresAt) > nowMs
-          )
-          .sort((a, b) => toMillis(b.expiresAt) - toMillis(a.expiresAt));
-        setNote(docs[0] || null);
+        const docs = snap.docs.map((d) => ({ id: d.id, ...d.data() } as StatusUpdate));
+        setNote(pickActiveProfileNote(docs, profileUserId));
       },
       (err) => {
         console.warn('Could not load profile note:', err?.code || err?.message);
@@ -1276,6 +1307,7 @@ export default function StatusFeature() {
 
   const [noteComposerOpen, setNoteComposerOpen] = useState(false);
   const [viewingNote, setViewingNote] = useState<StatusUpdate | null>(null);
+  const [ownNoteFromSub, setOwnNoteFromSub] = useState<StatusUpdate | null | undefined>(undefined);
   const [optimisticOwnNote, setOptimisticOwnNote] = useState<StatusUpdate | null | undefined>(
     undefined
   );
@@ -1354,6 +1386,35 @@ export default function StatusFeature() {
     };
   }, [user?.id, user?.isAnonymous, authLoading]);
 
+  // Direct single-field subscription for the signed-in user's own note so Home and Profile stay synced 1:1.
+  useEffect(() => {
+    const activeDb = db;
+    if (authLoading || !user?.id || user.isAnonymous || !activeDb || !auth?.currentUser) {
+      setOwnNoteFromSub(undefined);
+      return;
+    }
+
+    const ownQ = query(
+      collection(activeDb, 'statusUpdates'),
+      where('authorId', '==', user.id),
+      limit(50)
+    );
+
+    const unsubOwn = onSnapshot(
+      ownQ,
+      (snap) => {
+        const docs = snap.docs.map((d) => ({ id: d.id, ...d.data() } as StatusUpdate));
+        setOwnNoteFromSub(pickActiveProfileNote(docs, user.id));
+        setOptimisticOwnNote(undefined);
+      },
+      (err) => {
+        console.warn('Could not sync own profile note:', err?.code || err?.message);
+      }
+    );
+
+    return () => unsubOwn();
+  }, [user?.id, user?.isAnonymous, authLoading]);
+
   const { groupedStatuses, notesByUser, bubbleOrder, ownNote } = useMemo(() => {
     const groups = new Map<string, { user: User; statuses: StatusUpdate[] }>();
     const notes = new Map<string, StatusUpdate>();
@@ -1367,8 +1428,12 @@ export default function StatusFeature() {
         users.set(item.authorId, author);
       }
       if (isProfileNoteEntry(item)) {
-        if (!notes.has(item.authorId)) {
+        const existing = notes.get(item.authorId);
+        if (!existing) {
           notes.set(item.authorId, item);
+        } else {
+          const picked = pickActiveProfileNote([existing, item], item.authorId);
+          if (picked) notes.set(item.authorId, picked);
         }
       } else {
         if (!groups.has(item.authorId)) {
@@ -1385,9 +1450,11 @@ export default function StatusFeature() {
     const computedOwnNote =
       optimisticOwnNote !== undefined
         ? optimisticOwnNote
-        : user?.id
-          ? notes.get(user.id) || null
-          : null;
+        : ownNoteFromSub !== undefined
+          ? ownNoteFromSub
+          : user?.id
+            ? notes.get(user.id) || null
+            : null;
 
     return {
       groupedStatuses: groups,
@@ -1396,7 +1463,7 @@ export default function StatusFeature() {
       ownNote: computedOwnNote,
       usersById: users,
     };
-  }, [allItems, user?.id, user?.blockedUserIds, optimisticOwnNote]);
+  }, [allItems, user?.id, user?.blockedUserIds, optimisticOwnNote, ownNoteFromSub]);
 
   const statusOrder = useMemo(
     () =>

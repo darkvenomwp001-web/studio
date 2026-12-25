@@ -893,6 +893,7 @@ export default function ProfilePageClient({ userId }: { userId: string }) {
 
   const [profileUser, setProfileUser] = useState<AppUser | null>(null);
   const [isLoadingData, setIsLoadingData] = useState(true);
+  const [profileLoadError, setProfileLoadError] = useState<string | null>(null);
   const [liveFollowersCount, setLiveFollowersCount] = useState<number | null>(null);
   const [liveFollowerIds, setLiveFollowerIds] = useState<string[]>([]);
   const [announcementCount, setAnnouncementCount] = useState(0);
@@ -914,10 +915,12 @@ export default function ProfilePageClient({ userId }: { userId: string }) {
     }
 
     setIsLoadingData(true);
+    setProfileLoadError(null);
     const userDocRef = doc(db, 'users', userId);
     const unsubscribeUser = onSnapshot(
       userDocRef,
       (docSnap) => {
+        setProfileLoadError(null);
         if (docSnap.exists()) {
           const u = { id: docSnap.id, ...docSnap.data() } as AppUser;
           setProfileUser(u);
@@ -927,7 +930,9 @@ export default function ProfilePageClient({ userId }: { userId: string }) {
         }
         setIsLoadingData(false);
       },
-      () => {
+      (err) => {
+        console.warn('Could not load profile document:', err?.code || err?.message);
+        setProfileLoadError(err?.code || 'unavailable');
         setIsLoadingData(false);
       }
     );
@@ -1009,6 +1014,25 @@ export default function ProfilePageClient({ userId }: { userId: string }) {
       <>
         <div className="flex justify-center items-center min-h-[calc(100vh-12rem)] pb-28">
           <Loader2 className="h-12 w-12 animate-spin text-primary" />
+        </div>
+        <BottomNavigationBar />
+      </>
+    );
+  }
+
+  if (profileLoadError && !profileUser) {
+    return (
+      <>
+        <div className="text-center py-20 pb-28 px-4 max-w-md mx-auto space-y-3">
+            <ShieldAlert className="mx-auto h-14 w-14 text-amber-500 mb-2" />
+            <h2 className="text-xl font-headline font-bold">Could Not Load Profile</h2>
+            <p className="text-sm text-muted-foreground">
+              The connection to the database was blocked or timed out. Please refresh and try again.
+            </p>
+            <div className="flex items-center justify-center gap-3 pt-4">
+              <Button onClick={() => window.location.reload()} className="rounded-full px-6">Retry</Button>
+              <Button onClick={() => router.push('/')} variant="outline" className="rounded-full px-6">Go Home</Button>
+            </div>
         </div>
         <BottomNavigationBar />
       </>

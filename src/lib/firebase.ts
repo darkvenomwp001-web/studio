@@ -1,5 +1,9 @@
 import { initializeApp, getApps, getApp, type FirebaseApp, type FirebaseOptions } from 'firebase/app';
-import { initializeAppCheck, ReCaptchaV3Provider } from 'firebase/app-check';
+import {
+  initializeAppCheck,
+  ReCaptchaEnterpriseProvider,
+  ReCaptchaV3Provider,
+} from 'firebase/app-check';
 import { getAuth } from 'firebase/auth';
 import {
   getFirestore,
@@ -48,10 +52,15 @@ const app = getFirebaseApp();
 
 // Initialize Firebase App Check synchronously BEFORE Auth/Firestore/RTDB so initial requests carry the token.
 const appCheckSiteKey = process.env.NEXT_PUBLIC_FIREBASE_APP_CHECK_SITE_KEY?.trim();
+const appCheckProviderType = process.env.NEXT_PUBLIC_FIREBASE_APP_CHECK_PROVIDER?.trim().toLowerCase();
 if (typeof window !== 'undefined' && appCheckSiteKey) {
   try {
+    const provider =
+      appCheckProviderType === 'v3'
+        ? new ReCaptchaV3Provider(appCheckSiteKey)
+        : new ReCaptchaEnterpriseProvider(appCheckSiteKey);
     initializeAppCheck(app, {
-      provider: new ReCaptchaV3Provider(appCheckSiteKey),
+      provider,
       isTokenAutoRefreshEnabled: true,
     });
   } catch {

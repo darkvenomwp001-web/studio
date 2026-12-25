@@ -38,10 +38,20 @@ import {
 } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
 import Image from 'next/image';
+import dynamic from 'next/dynamic';
 import { cn } from '@/lib/utils';
-import EmojiPicker, { type EmojiClickData } from 'emoji-picker-react';
+import type { EmojiClickData } from 'emoji-picker-react';
 import SongSearch from '@/components/status/SongSearch';
 import { uploadToCloudinary } from '@/lib/cloudinary';
+
+const EmojiPicker = dynamic(() => import('emoji-picker-react'), {
+    ssr: false,
+    loading: () => (
+        <div className="w-[300px] h-[340px] flex items-center justify-center bg-popover">
+            <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
+        </div>
+    ),
+});
 
 const gradientBackgrounds = [
   'bg-gradient-to-br from-gray-700 via-gray-900 to-black',

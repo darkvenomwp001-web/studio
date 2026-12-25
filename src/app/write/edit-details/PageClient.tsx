@@ -43,8 +43,7 @@ import {
   Save,
   BookMarked,
   ShieldAlert,
-  Highlighter,
-  Layers
+  Highlighter
 } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth';
 import { useToast } from '@/hooks/use-toast';
@@ -72,6 +71,7 @@ import { formatDate } from '@/lib/placeholder-data';
 import { errorEmitter } from '@/firebase/error-emitter';
 import { FirestorePermissionError, type SecurityRuleContext } from '@/firebase/errors';
 import StoryCompendium from '@/components/writing/StoryCompendium';
+import BookSeriesManager from '@/components/writing/BookSeriesManager';
 
 const GENRES = [
     'Fantasy', 'Romance', 'Mystery', 'Thriller', 'Horror', 'Sci-Fi', 
@@ -1047,135 +1047,31 @@ function StoryDetailsInner() {
                               />
                           </div>
 
-                          <div className="space-y-3 pt-2 border-t border-border/50">
-                              <div className="flex items-center justify-between gap-2">
-                                  <Label htmlFor="seriesName" className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
-                                      <Layers className="h-3.5 w-3.5 text-primary" />
-                                      Book Series (Optional)
-                                  </Label>
-                                  {seriesName.trim() && (
-                                      <button
-                                        type="button"
-                                        onClick={() => {
-                                          setSeriesName('');
-                                          setSeriesOrder('');
-                                          setSeriesLabel('');
-                                          handleUpdateField('seriesName', '');
-                                          handleUpdateField('seriesOrder', null);
-                                          handleUpdateField('seriesLabel', '');
-                                        }}
-                                        className="text-[11px] font-semibold text-muted-foreground hover:text-destructive transition-colors"
-                                      >
-                                          Clear Series
-                                      </button>
-                                  )}
-                              </div>
-                              <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
-                                  <div className="sm:col-span-6 space-y-1.5">
-                                      <Input
-                                        id="seriesName"
-                                        list="author-series-suggestions"
-                                        value={seriesName}
-                                        onFocus={() => { focusedFieldRef.current = 'seriesName'; }}
-                                        onChange={e => setSeriesName(e.target.value)}
-                                        onBlur={() => {
-                                          focusedFieldRef.current = null;
-                                          const cleanName = seriesName.trim();
-                                          handleUpdateField('seriesName', cleanName);
-                                          if (!cleanName) {
-                                            setSeriesOrder('');
-                                            setSeriesLabel('');
-                                            handleUpdateField('seriesOrder', null);
-                                            handleUpdateField('seriesLabel', '');
-                                          }
-                                        }}
-                                        placeholder="Series title (e.g., Highschool Detectives)..."
-                                        className="h-11 rounded-xl bg-muted/30 border border-border/70 text-sm"
-                                      />
-                                      <datalist id="author-series-suggestions">
-                                          {Array.from(
-                                            new Set(
-                                              authorStoriesList
-                                                .map((s) => s.seriesName?.trim())
-                                                .filter((v): v is string => Boolean(v))
-                                            )
-                                          ).map((name) => (
-                                            <option key={name} value={name} />
-                                          ))}
-                                      </datalist>
-                                  </div>
-                                  <div className="sm:col-span-3 space-y-1.5">
-                                      <Input
-                                        id="seriesOrder"
-                                        type="number"
-                                        min={1}
-                                        max={999}
-                                        disabled={!seriesName.trim()}
-                                        value={seriesOrder}
-                                        onFocus={() => { focusedFieldRef.current = 'seriesOrder'; }}
-                                        onChange={e => setSeriesOrder(e.target.value)}
-                                        onBlur={() => {
-                                          focusedFieldRef.current = null;
-                                          const parsed = parseInt(seriesOrder, 10);
-                                          const cleanOrder = Number.isFinite(parsed) && parsed > 0 ? parsed : null;
-                                          setSeriesOrder(cleanOrder ? String(cleanOrder) : '');
-                                          handleUpdateField('seriesOrder', cleanOrder);
-                                        }}
-                                        placeholder="Order # (1)"
-                                        className="h-11 rounded-xl bg-muted/30 border border-border/70 text-sm tabular-nums"
-                                      />
-                                  </div>
-                                  <div className="sm:col-span-3 space-y-1.5">
-                                      <Input
-                                        id="seriesLabel"
-                                        disabled={!seriesName.trim()}
-                                        value={seriesLabel}
-                                        onFocus={() => { focusedFieldRef.current = 'seriesLabel'; }}
-                                        onChange={e => setSeriesLabel(e.target.value)}
-                                        onBlur={() => {
-                                          focusedFieldRef.current = null;
-                                          handleUpdateField('seriesLabel', seriesLabel.trim());
-                                        }}
-                                        placeholder="Label (Season 1)"
-                                        className="h-11 rounded-xl bg-muted/30 border border-border/70 text-sm"
-                                      />
-                                  </div>
-                              </div>
-                              {seriesName.trim() && (
-                                  <div className="text-xs text-muted-foreground space-y-1">
-                                      <p>
-                                          Readers will see <span className="font-semibold text-foreground">{seriesName.trim()}</span> under Series below your description once published.
-                                      </p>
-                                      {(() => {
-                                        const key = seriesName.trim().toLowerCase();
-                                        const linked = authorStoriesList
-                                          .filter((s) => s.id !== story.id && s.seriesName?.trim().toLowerCase() === key)
-                                          .sort((a, b) => (a.seriesOrder || 999) - (b.seriesOrder || 999));
-                                        if (linked.length === 0) return null;
-                                        return (
-                                          <div className="flex flex-wrap items-center gap-x-3 gap-y-1 pt-0.5 text-[11px]">
-                                            <span className="font-medium text-foreground/80">In this series:</span>
-                                            {linked.map((b) => (
-                                              <Link
-                                                key={b.id}
-                                                href={`/write/edit-details?storyId=${b.id}`}
-                                                className="text-primary hover:underline tabular-nums"
-                                              >
-                                                {b.seriesLabel?.trim()
-                                                  ? `${b.seriesLabel.trim()}: `
-                                                  : b.seriesOrder
-                                                    ? `Book ${b.seriesOrder}: `
-                                                    : ''}
-                                                {b.title}
-                                                {b.visibility !== 'Public' || b.status === 'Draft' ? ' (Draft)' : ''}
-                                              </Link>
-                                            ))}
-                                          </div>
-                                        );
-                                      })()}
-                                  </div>
-                              )}
-                          </div>
+                          <BookSeriesManager
+                            story={story}
+                            author={
+                              user
+                                ? {
+                                    id: user.id,
+                                    username: user.username,
+                                    displayName: user.displayName || user.username,
+                                    avatarUrl: user.avatarUrl,
+                                  }
+                                : story.author
+                            }
+                            authorStoriesList={authorStoriesList}
+                            seriesName={seriesName}
+                            seriesOrder={seriesOrder}
+                            seriesLabel={seriesLabel}
+                            onSeriesNameChange={setSeriesName}
+                            onSeriesOrderChange={setSeriesOrder}
+                            onSeriesLabelChange={setSeriesLabel}
+                            onFieldFocus={(field) => {
+                              focusedFieldRef.current = field;
+                            }}
+                            onUpdateField={handleUpdateField}
+                            onStoriesMutated={setAuthorStoriesList}
+                          />
 
                           <div className="space-y-3 pt-2 border-t border-border/50">
                               <div className="flex justify-between items-center">

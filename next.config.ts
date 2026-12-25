@@ -4,6 +4,13 @@ const nextConfig: NextConfig = {
   /* Dynamic deployment config optimized for Vercel */
   output: 'standalone',
   poweredByHeader: false,
+  onDemandEntries: {
+    maxInactiveAge: 1000 * 60 * 10,
+    pagesBufferLength: 12,
+  },
+  experimental: {
+    optimizePackageImports: ['lucide-react', 'date-fns'],
+  },
   async headers() {
     const reportOnlyCsp = [
       "default-src 'self'",
