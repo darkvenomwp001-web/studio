@@ -46,6 +46,7 @@ import { useRouter } from 'next/navigation';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { parseSafeTimestamp } from '@/lib/offline-db';
 import { isAppOwner } from '@/lib/ownership';
+import { getStatusMediaFilterClass } from '@/lib/statusFilters';
 
 type StatusReactionKey = 'love' | 'like' | 'haha' | 'wow' | 'sad' | 'angry';
 
@@ -226,7 +227,14 @@ export default function StatusViewer({
       return;
     }
 
-    const isVideo = currentStatus.mediaType === 'video';
+    const isVideo =
+      currentStatus.mediaType === 'video' ||
+      Boolean(
+        currentStatus.images &&
+          currentStatus.images.length > 0 &&
+          (currentStatus.collageLayout || 'single') === 'single' &&
+          currentStatus.images[0]?.mediaType === 'video'
+      );
     let duration = 5000;
 
     const setupTimeout = (videoDuration: number | null) => {
@@ -444,6 +452,8 @@ export default function StatusViewer({
       };
 
       if (currentStatus.images) repostData.images = currentStatus.images;
+      if (currentStatus.mediaFilter) repostData.mediaFilter = currentStatus.mediaFilter;
+      if (currentStatus.mediaFit) repostData.mediaFit = currentStatus.mediaFit;
       if (currentStatus.mediaUrl) {
         repostData.mediaUrl = currentStatus.mediaUrl;
         repostData.mediaType = currentStatus.mediaType;
@@ -622,8 +632,11 @@ export default function StatusViewer({
     user && (isAppOwner(user) || user.id === selectedUser.id)
   );
   const isNoteStatus = !!currentStatus.note || !!currentStatus.songUrl;
-  const isVideo = currentStatus.mediaType === 'video';
+  const hasCollageVideo = Boolean(currentStatus.images?.some((img) => img.mediaType === 'video'));
+  const isVideo = currentStatus.mediaType === 'video' || hasCollageVideo;
   const totalReactionsCount = Math.max(reactions.length, currentStatus.reactionsCount || 0);
+  const activeFilterClass = getStatusMediaFilterClass(currentStatus.mediaFilter);
+  const fitClass = currentStatus.mediaFit === 'contain' ? 'object-contain' : 'object-cover';
 
   const textStyle = {
     fontFamily:
@@ -636,16 +649,18 @@ export default function StatusViewer({
     textAlign: currentStatus.textOverlayStyle?.alignment || 'center',
     textShadow:
       currentStatus.textOverlayStyle?.background === 'none'
-        ? '0 2px 10px rgba(0,0,0,0.8)'
+        ? '0 2px 10px rgba(0,0,0,0.85)'
         : 'none',
     backgroundColor:
       currentStatus.textOverlayStyle?.background === 'solid'
-        ? 'rgba(0,0,0,0.85)'
+        ? 'rgba(0,0,0,0.88)'
         : currentStatus.textOverlayStyle?.background === 'translucent'
         ? 'rgba(0,0,0,0.5)'
         : 'transparent',
-    padding: currentStatus.textOverlayStyle?.background !== 'none' ? '0.5rem 1rem' : '0',
-    borderRadius: currentStatus.textOverlayStyle?.background !== 'none' ? '0.75rem' : '0',
+    backdropFilter:
+      currentStatus.textOverlayStyle?.background === 'translucent' ? 'blur(12px)' : undefined,
+    padding: currentStatus.textOverlayStyle?.background !== 'none' ? '0.55rem 1rem' : '0',
+    borderRadius: currentStatus.textOverlayStyle?.background !== 'none' ? '0.9rem' : '0',
   };
 
   const renderCollage = () => {
@@ -660,28 +675,79 @@ export default function StatusViewer({
     };
 
     const layout = currentStatus.collageLayout || 'single';
+    const firstItem = currentStatus.images[0];
+    const showAmbientBackdrop =
+      layout === 'single' &&
+      firstItem &&
+      (currentStatus.mediaFit === 'contain' ||
+        (currentStatus.mediaTransform?.scale ?? 1) < 1 ||
+        ((currentStatus.mediaTransform?.rotation ?? 0) % 180) !== 0);
 
     return (
-      <div className={cn('grid w-full h-full gap-0.5 bg-black', gridStyles[layout])}>
-        {currentStatus.images.map((img, i) => (
-          <div
-            key={i}
-            className={cn(
-              'relative overflow-hidden bg-zinc-900',
-              layout === '3-t' && i === 0 && 'col-span-2 row-span-1',
-              layout === 'single' && 'h-full'
+      <div className="relative w-full h-full overflow-hidden bg-zinc-950">
+        {showAmbientBackdrop && (
+          <div className="absolute inset-0 pointer-events-none overflow-hidden opacity-55 scale-110 blur-3xl">
+            {firstItem.mediaType === 'video' ? (
+              <video
+                src={firstItem.url}
+                muted
+                playsInline
+                autoPlay
+                loop
+                className="w-full h-full object-cover"
+              />
+            ) : (
+              <NextImage src={firstItem.url} alt="" fill className="object-cover" />
             )}
-            style={
-              layout === 'single' && currentStatus.mediaTransform
-                ? {
-                    transform: `translate(${currentStatus.mediaTransform.x}px, ${currentStatus.mediaTransform.y}px) scale(${currentStatus.mediaTransform.scale}) rotate(${currentStatus.mediaTransform.rotation}deg)`,
-                  }
-                : {}
-            }
-          >
-            <NextImage src={img.url} alt="" fill className="object-cover" />
+            <div className="absolute inset-0 bg-black/35" />
           </div>
-        ))}
+        )}
+        <div className={cn('relative grid w-full h-full gap-1 bg-transparent', gridStyles[layout])}>
+          {currentStatus.images.map((img, i) => {
+            const isSingleVideo = layout === 'single' && img.mediaType === 'video';
+            return (
+              <div
+                key={i}
+                className={cn(
+                  'relative overflow-hidden',
+                  layout === '3-t' && i === 0 && 'col-span-2 row-span-1',
+                  layout === 'single' ? 'h-full' : 'bg-zinc-900'
+                )}
+                style={
+                  layout === 'single' && currentStatus.mediaTransform
+                    ? {
+                        transform: `translate(${currentStatus.mediaTransform.x}px, ${currentStatus.mediaTransform.y}px) scale(${currentStatus.mediaTransform.scale}) rotate(${currentStatus.mediaTransform.rotation}deg)`,
+                      }
+                    : {}
+                }
+              >
+                {img.mediaType === 'video' ? (
+                  <video
+                    key={`${currentStatus.id}-${i}`}
+                    ref={isSingleVideo ? videoRef : undefined}
+                    src={img.url}
+                    autoPlay
+                    playsInline
+                    muted={isMuted}
+                    loop
+                    className={cn(
+                      'w-full h-full',
+                      layout === 'single' ? fitClass : 'object-cover',
+                      activeFilterClass
+                    )}
+                  />
+                ) : (
+                  <NextImage
+                    src={img.url}
+                    alt=""
+                    fill
+                    className={cn(layout === 'single' ? fitClass : 'object-cover', activeFilterClass)}
+                  />
+                )}
+              </div>
+            );
+          })}
+        </div>
       </div>
     );
   };
@@ -845,11 +911,14 @@ export default function StatusViewer({
               <Button
                 variant="ghost"
                 size="icon"
-                className="text-white hover:bg-white/15 rounded-full h-9 w-9"
-                onClick={() => onOpenChange(false)}
+                className="text-white hover:bg-white/15 rounded-full h-8 w-8"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onOpenChange(false);
+                }}
                 title="Close"
               >
-                <X className="h-5 w-5" />
+                <X className="h-4 w-4" />
               </Button>
             </div>
           </div>
@@ -915,7 +984,7 @@ export default function StatusViewer({
                 playsInline
                 muted={isMuted}
                 loop
-                className="w-full h-full object-contain"
+                className={cn('w-full h-full', fitClass, activeFilterClass)}
               />
             ) : (
               <div
@@ -932,7 +1001,7 @@ export default function StatusViewer({
                   src={currentStatus.mediaUrl}
                   alt="Status Update"
                   fill
-                  className="object-contain"
+                  className={cn(fitClass, activeFilterClass)}
                   priority
                 />
               </div>
@@ -960,14 +1029,14 @@ export default function StatusViewer({
 
           {currentStatus.textOverlay && (
             <div
-              className="absolute p-4 pointer-events-none"
+              className="absolute p-2 min-w-[140px] max-w-[85%] pointer-events-none"
               style={{
                 left: `${currentStatus.textOverlayPosition?.x ?? 50}%`,
                 top: `${currentStatus.textOverlayPosition?.y ?? 50}%`,
                 transform: `translate(-50%, -50%) scale(${currentStatus.textOverlayTransform?.scale ?? 1}) rotate(${currentStatus.textOverlayTransform?.rotation ?? 0}deg)`,
               }}
             >
-              <p style={textStyle} className="whitespace-pre-line text-lg font-bold">
+              <p style={textStyle} className="whitespace-pre-line text-xl font-bold break-words">
                 {currentStatus.textOverlay}
               </p>
             </div>

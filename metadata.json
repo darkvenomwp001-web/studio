@@ -3,5 +3,9 @@
   "description": "A community reading and writing platform with AI assistance, real-time messaging, stories, and custom themes.",
   "capabilities": [
     "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ],
+  "requestFramePermissions": [
+    "camera",
+    "microphone"
   ]
 }

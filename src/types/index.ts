@@ -464,6 +464,8 @@ export interface StatusUpdate {
     visibility: 'public' | 'close-friends';
     isHidden?: boolean;
     mediaTransform?: { scale: number; rotation: number; x: number; y: number };
+    mediaFilter?: string;
+    mediaFit?: 'cover' | 'contain';
     reactionsCount?: number;
     reactionCounts?: Record<string, number>;
     repostsCount?: number;
