@@ -2,6 +2,7 @@
 
 import { useState, useMemo, useEffect, useCallback } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { doc, getDoc, updateDoc } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
 import { useAuth } from '@/hooks/useAuth';
@@ -130,6 +131,7 @@ function sanitizeForFirestore<T>(val: T): T {
 }
 
 export default function LibraryPage() {
+  const router = useRouter();
   const { user, loading } = useAuth();
   const { toast } = useToast();
   const isOnline = useOnlineStatus();
@@ -229,7 +231,6 @@ export default function LibraryPage() {
   // Cross-tab quick actions
   const [addToListStory, setAddToListStory] = useState<ReadingListItem | OfflineStory | null>(null);
   const [quickListName, setQuickListName] = useState('');
-  const [shelfNoteEditStory, setShelfNoteEditStory] = useState<ReadingListItem | OfflineStory | null>(null);
 
   const readingList = user?.readingList || [];
 
@@ -626,14 +627,6 @@ export default function LibraryPage() {
     toast({ title: 'Created & added', description: `Added to "${trimmed}".` });
   }, [quickListName, addToListStory, meta.customReadingLists, persistMetaPatch, toast]);
 
-  const handleSaveShelfNote = useCallback(
-    async (note: ShelfNote) => {
-      const others = meta.shelfNotes.filter((n) => n.storyId !== note.storyId);
-      await persistMetaPatch({ shelfNotes: [note, ...others] });
-    },
-    [meta.shelfNotes, persistMetaPatch]
-  );
-
   const handleDeleteShelfNote = useCallback(
     async (storyId: string) => {
       const next = meta.shelfNotes.filter((n) => n.storyId !== storyId);
@@ -642,10 +635,12 @@ export default function LibraryPage() {
     [meta.shelfNotes, persistMetaPatch]
   );
 
-  const handleOpenShelfNoteForStory = useCallback((story: ReadingListItem | OfflineStory) => {
-    setShelfNoteEditStory(story);
-    setActiveTab('shelf-notes');
-  }, []);
+  const handleOpenShelfNoteForStory = useCallback(
+    (story: ReadingListItem | OfflineStory) => {
+      router.push(`/library/notes?storyId=${encodeURIComponent(story.id)}`);
+    },
+    [router]
+  );
 
   const handleSyncAll = async () => {
     if (combinedLibraryStories.length === 0 || isOffline || isSyncingAll) return;
@@ -1233,9 +1228,6 @@ export default function LibraryPage() {
                   shelfNotes={meta.shelfNotes}
                   stories={combinedLibraryStories}
                   isOffline={isOffline}
-                  externalEditStory={shelfNoteEditStory}
-                  onClearExternalEdit={() => setShelfNoteEditStory(null)}
-                  onSaveShelfNote={handleSaveShelfNote}
                   onDeleteShelfNote={handleDeleteShelfNote}
                 />
               )}

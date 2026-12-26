@@ -1,6 +1,7 @@
 'use client';
 
-import { useState, useMemo, useEffect } from 'react';
+import { useState, useMemo } from 'react';
+import Link from 'next/link';
 import { addDoc, collection, serverTimestamp, Timestamp } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
 import type { ReadingListItem, ShelfNote, User } from '@/types';
@@ -11,9 +12,14 @@ import { useDynamicIsland } from '@/context/DynamicIslandContext';
 import { useHomepageDisplay } from '@/context/HomepageDisplayProvider';
 import BookCoverImage from '@/components/shared/BookCoverImage';
 import {
+  READING_STATE_OPTIONS,
+  SHELF_STATUS_GRADIENTS,
+  buildShelfNoteShareDraft,
+  formatShelfRatingNumber,
+} from '@/lib/shelf-notes';
+import {
   Star,
   Plus,
-  BookOpen,
   NotebookPen,
   Pencil,
   Trash2,
@@ -22,10 +28,10 @@ import {
   Loader2,
   Globe,
   Lock,
-  Search,
+  EyeOff,
+  Eye,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import {
   Dialog,
@@ -46,51 +52,11 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
 
-const MOOD_OPTIONS = [
-  'Masterpiece',
-  'Page-Turner',
-  'Emotional',
-  'Comfort Read',
-  'Dark & Gripping',
-  'Mind-Bending',
-  'Cozy',
-  'Unfinished Thoughts',
-];
-
-const STATUS_GRADIENTS = [
-  { label: 'Obsidian', className: 'bg-gradient-to-br from-gray-700 via-gray-900 to-black' },
-  { label: 'Twilight', className: 'bg-gradient-to-br from-rose-400 via-fuchsia-500 to-indigo-500' },
-  { label: 'Aurora', className: 'bg-gradient-to-br from-green-300 via-blue-500 to-purple-600' },
-  { label: 'Ember', className: 'bg-gradient-to-br from-amber-500 via-orange-600 to-rose-700' },
-];
-
-function buildStarsText(rating: number) {
-  const filled = Math.max(0, Math.min(5, Math.round(rating)));
-  return `${'★'.repeat(filled)}${'☆'.repeat(5 - filled)}`;
-}
-
-function buildShareDraft(note: ShelfNote) {
-  const lines = [
-    `My Shelf Note on "${note.storyTitle}"`,
-    `${buildStarsText(note.rating)} (${note.rating}/5)${note.mood ? ` · ${note.mood}` : ''}`,
-  ];
-  if (note.favoriteLine?.trim()) {
-    lines.push(`"${note.favoriteLine.trim()}"`);
-  }
-  if (note.note.trim()) {
-    lines.push(note.note.trim());
-  }
-  return lines.join('\n\n');
-}
-
 interface ShelfNotesTabProps {
   user: User | null;
   shelfNotes: ShelfNote[];
   stories: (ReadingListItem | OfflineStory)[];
   isOffline: boolean;
-  externalEditStory?: ReadingListItem | OfflineStory | null;
-  onClearExternalEdit?: () => void;
-  onSaveShelfNote: (note: ShelfNote) => Promise<void>;
   onDeleteShelfNote: (storyId: string) => Promise<void>;
 }
 
@@ -99,24 +65,13 @@ export default function ShelfNotesTab({
   shelfNotes,
   stories,
   isOffline,
-  externalEditStory,
-  onClearExternalEdit,
-  onSaveShelfNote,
   onDeleteShelfNote,
 }: ShelfNotesTabProps) {
   const { toast } = useToast();
   const { showIsland } = useDynamicIsland();
   const { config: cfg, aspectRatioCss } = useHomepageDisplay();
 
-  const [isEditorOpen, setIsEditorOpen] = useState(false);
-  const [selectedStory, setSelectedStory] = useState<ReadingListItem | OfflineStory | null>(null);
-  const [storySearch, setStorySearch] = useState('');
-  const [rating, setRating] = useState(5);
-  const [noteText, setNoteText] = useState('');
-  const [mood, setMood] = useState('');
-  const [favoriteLine, setFavoriteLine] = useState('');
-  const [isSaving, setIsSaving] = useState(false);
-
+  const [revealedSpoilers, setRevealedSpoilers] = useState<Set<string>>(new Set());
   const [deleteTarget, setDeleteTarget] = useState<ShelfNote | null>(null);
 
   const [shareState, setShareState] = useState<{
@@ -142,87 +97,37 @@ export default function ShelfNotesTab({
     [shelfNotes]
   );
 
-  useEffect(() => {
-    if (!externalEditStory) return;
-    const existing = shelfNotes.find((n) => n.storyId === externalEditStory.id);
-    setSelectedStory(externalEditStory);
-    setRating(existing?.rating || 5);
-    setNoteText(existing?.note || '');
-    setMood(existing?.mood || '');
-    setFavoriteLine(existing?.favoriteLine || '');
-    setStorySearch('');
-    setIsEditorOpen(true);
-    onClearExternalEdit?.();
-  }, [externalEditStory, shelfNotes, onClearExternalEdit]);
-
-  const openNewEditor = () => {
-    setSelectedStory(null);
-    setRating(5);
-    setNoteText('');
-    setMood('');
-    setFavoriteLine('');
-    setStorySearch('');
-    setIsEditorOpen(true);
-  };
-
-  const openEditNote = (existing: ShelfNote) => {
-    const matched = storyMap.get(existing.storyId) || ({
-      id: existing.storyId,
-      title: existing.storyTitle,
-      coverImageUrl: existing.coverImageUrl,
-      author: existing.authorUsername ? { username: existing.authorUsername } : undefined,
-    } as ReadingListItem);
-    setSelectedStory(matched);
-    setRating(existing.rating || 5);
-    setNoteText(existing.note || '');
-    setMood(existing.mood || '');
-    setFavoriteLine(existing.favoriteLine || '');
-    setIsEditorOpen(true);
-  };
-
-  const handleSave = async () => {
-    if (!selectedStory) {
-      toast({ title: 'Choose a book first', variant: 'destructive' });
-      return;
-    }
-    if (!noteText.trim() && !favoriteLine.trim()) {
-      toast({ title: 'Add a quick note or favorite line', variant: 'destructive' });
-      return;
-    }
-    setIsSaving(true);
-    try {
-      await onSaveShelfNote({
-        storyId: selectedStory.id,
-        storyTitle: selectedStory.title,
-        coverImageUrl: selectedStory.coverImageUrl || '',
-        authorUsername: selectedStory.author?.username || '',
-        rating,
-        note: noteText.trim(),
-        mood: mood || undefined,
-        favoriteLine: favoriteLine.trim() || undefined,
-        updatedAt: new Date().toISOString(),
-      });
-      setIsEditorOpen(false);
-      toast({ title: 'Shelf note saved', description: `Saved your review for "${selectedStory.title}".` });
-    } finally {
-      setIsSaving(false);
-    }
+  const toggleRevealSpoiler = (storyId: string) => {
+    setRevealedSpoilers((prev) => {
+      const next = new Set(prev);
+      if (next.has(storyId)) next.delete(storyId);
+      else next.add(storyId);
+      return next;
+    });
   };
 
   const handleOpenShare = (note: ShelfNote, mode: 'status' | 'feed') => {
     if (!user) {
-      toast({ title: 'Sign in required', description: 'Sign in to post your shelf note.', variant: 'destructive' });
+      toast({
+        title: 'Sign in required',
+        description: 'Sign in to post your shelf note.',
+        variant: 'destructive',
+      });
       return;
     }
     if (isOffline) {
-      toast({ title: 'You are offline', description: 'Reconnect to post to Status Updates or Feed.', variant: 'destructive' });
+      toast({
+        title: 'You are offline',
+        description: 'Reconnect to post to Status Updates or Feed.',
+        variant: 'destructive',
+      });
       return;
     }
     setShareState({
       mode,
       note,
-      draft: buildShareDraft(note),
-      gradient: STATUS_GRADIENTS[0].className,
+      draft: buildShelfNoteShareDraft(note),
+      gradient: SHELF_STATUS_GRADIENTS[0].className,
       visibility: 'public',
     });
   };
@@ -257,7 +162,10 @@ export default function ShelfNotesTab({
           collageLayout: 'single',
         });
         showIsland({ title: 'Posted to Status', type: 'success', image: user.avatarUrl });
-        toast({ title: 'Shared to Status Updates', description: 'Your shelf note is now live for 24 hours.' });
+        toast({
+          title: 'Shared to Status Updates',
+          description: 'Your shelf note is now live for 24 hours.',
+        });
       } else {
         await addDoc(collection(db, 'feedPosts'), {
           author: {
@@ -278,7 +186,10 @@ export default function ShelfNotesTab({
           timestamp: serverTimestamp(),
         });
         showIsland({ title: 'Posted to Feed', type: 'success', image: user.avatarUrl });
-        toast({ title: 'Shared to Feed', description: 'Readers can now see your shelf note on the Feed.' });
+        toast({
+          title: 'Shared to Feed',
+          description: 'Readers can now see your shelf note on the Feed.',
+        });
       }
       setShareState(null);
     } catch {
@@ -292,33 +203,34 @@ export default function ShelfNotesTab({
     }
   };
 
-  const pickerStories = useMemo(() => {
-    const q = storySearch.trim().toLowerCase();
-    if (!q) return stories;
-    return stories.filter(
-      (s) =>
-        s.title.toLowerCase().includes(q) ||
-        s.author?.username?.toLowerCase().includes(q)
-    );
-  }, [stories, storySearch]);
-
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between py-2 gap-3">
         <div className="min-w-0">
           <p className="text-sm text-muted-foreground tabular-nums">
-            {sortedNotes.length} {sortedNotes.length === 1 ? 'note' : 'notes'} · rate books &amp; share to Status or Feed
+            {sortedNotes.length} {sortedNotes.length === 1 ? 'note' : 'notes'} · reviews, chapter thoughts &amp; ratings
           </p>
         </div>
-        <Button
-          onClick={openNewEditor}
-          size="sm"
-          disabled={stories.length === 0}
-          className="rounded-full h-9 px-4 gap-1.5 font-medium shrink-0"
-        >
-          <Plus className="h-4 w-4" />
-          <span>New Note</span>
-        </Button>
+        {stories.length > 0 ? (
+          <Link href="/library/notes">
+            <Button
+              size="sm"
+              className="rounded-full h-10 px-4 gap-1.5 font-medium shrink-0"
+            >
+              <Plus className="h-4 w-4" />
+              <span>New Note</span>
+            </Button>
+          </Link>
+        ) : (
+          <Button
+            size="sm"
+            disabled
+            className="rounded-full h-10 px-4 gap-1.5 font-medium shrink-0"
+          >
+            <Plus className="h-4 w-4" />
+            <span>New Note</span>
+          </Button>
+        )}
       </div>
 
       {sortedNotes.length > 0 ? (
@@ -326,14 +238,25 @@ export default function ShelfNotesTab({
           {sortedNotes.map((item) => {
             const liveStory = storyMap.get(item.storyId);
             const cover = liveStory?.coverImageUrl || item.coverImageUrl;
+            const statusLabel = item.readingState
+              ? READING_STATE_OPTIONS.find((r) => r.id === item.readingState)?.label
+              : undefined;
+            const moodSummary =
+              item.moods && item.moods.length > 0
+                ? item.moods.slice(0, 2).join(' · ')
+                : item.mood;
+            const extraCount = item.extraNotes?.length || 0;
+            const isSpoilerHidden = Boolean(item.containsSpoilers) && !revealedSpoilers.has(item.storyId);
+            const editHref = `/library/notes?storyId=${encodeURIComponent(item.storyId)}`;
 
             return (
               <article
                 key={item.storyId}
-                className="flex flex-col justify-between gap-4 p-4 rounded-2xl bg-card/70 border border-border/50"
+                className="flex flex-col justify-between gap-4 p-4 sm:p-5 rounded-2xl bg-card/70 border border-border/50"
               >
                 <div className="flex gap-3.5 items-start">
-                  <div
+                  <Link
+                    href={editHref}
                     style={{
                       aspectRatio: aspectRatioCss,
                       borderRadius: `${cfg.cardRadius}px`,
@@ -344,49 +267,121 @@ export default function ShelfNotesTab({
                     )}
                   >
                     <BookCoverImage src={cover} alt={item.storyTitle} iconClassName="h-5 w-5" />
-                  </div>
+                  </Link>
 
                   <div className="min-w-0 flex-1 space-y-1.5">
-                    <h3 className="font-headline font-bold text-base leading-snug text-foreground line-clamp-2">
-                      {item.storyTitle}
-                    </h3>
+                    <Link href={editHref} className="block group">
+                      <h3 className="font-headline font-bold text-base leading-snug text-foreground line-clamp-2 group-hover:text-primary transition-colors">
+                        {item.storyTitle}
+                      </h3>
+                    </Link>
+
                     <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
-                      <span className="inline-flex items-center gap-0.5" aria-label={`${item.rating} out of 5 stars`}>
-                        {[1, 2, 3, 4, 5].map((n) => (
-                          <Star
-                            key={n}
-                            className={cn(
-                              'h-3.5 w-3.5',
-                              n <= item.rating
-                                ? 'fill-amber-400 text-amber-400'
-                                : 'text-muted-foreground/30'
-                            )}
-                          />
-                        ))}
+                      <span
+                        className="inline-flex items-center gap-0.5"
+                        aria-label={`${item.rating} out of 5 stars`}
+                      >
+                        {[1, 2, 3, 4, 5].map((n) => {
+                          const isFull = item.rating >= n;
+                          const isHalf = !isFull && item.rating >= n - 0.5;
+                          return (
+                            <Star
+                              key={n}
+                              className={cn(
+                                'h-3.5 w-3.5',
+                                isFull
+                                  ? 'fill-amber-400 text-amber-400'
+                                  : isHalf
+                                  ? 'fill-amber-400/50 text-amber-400'
+                                  : 'text-muted-foreground/30'
+                              )}
+                            />
+                          );
+                        })}
+                        <span className="ml-1 font-semibold text-foreground/85 tabular-nums">
+                          {formatShelfRatingNumber(item.rating)}
+                        </span>
                       </span>
-                      {item.mood && (
+
+                      {statusLabel && (
                         <>
                           <span aria-hidden="true">·</span>
-                          <span className="font-medium text-foreground/80">{item.mood}</span>
+                          <span>{statusLabel}</span>
                         </>
                       )}
+
+                      {moodSummary && (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span className="font-medium text-foreground/80">{moodSummary}</span>
+                        </>
+                      )}
+
                       {item.authorUsername && (
                         <>
                           <span aria-hidden="true">·</span>
                           <span>@{item.authorUsername}</span>
                         </>
                       )}
+
+                      {extraCount > 0 && (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span className="tabular-nums">
+                            {extraCount} {extraCount === 1 ? 'log note' : 'log notes'}
+                          </span>
+                        </>
+                      )}
                     </div>
 
-                    {item.favoriteLine && (
-                      <blockquote className="text-xs sm:text-sm italic text-muted-foreground leading-relaxed pt-1 line-clamp-3">
-                        &ldquo;{item.favoriteLine}&rdquo;
-                      </blockquote>
-                    )}
-                    {item.note && (
-                      <p className="text-sm text-foreground/90 leading-relaxed whitespace-pre-line pt-0.5">
-                        {item.note}
-                      </p>
+                    {isSpoilerHidden ? (
+                      <div className="pt-2">
+                        <button
+                          type="button"
+                          onClick={() => toggleRevealSpoiler(item.storyId)}
+                          className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground hover:text-foreground py-1.5 px-3 rounded-xl border border-border/60 bg-muted/40 transition-colors"
+                        >
+                          <EyeOff className="h-3.5 w-3.5" />
+                          <span>Contains spoilers · Tap to reveal</span>
+                        </button>
+                      </div>
+                    ) : (
+                      <div className="space-y-1.5 pt-1">
+                        {item.containsSpoilers && (
+                          <button
+                            type="button"
+                            onClick={() => toggleRevealSpoiler(item.storyId)}
+                            className="inline-flex items-center gap-1 text-[11px] font-medium text-muted-foreground hover:text-foreground"
+                          >
+                            <Eye className="h-3 w-3" />
+                            <span>Hide spoilers</span>
+                          </button>
+                        )}
+
+                        {item.headline && (
+                          <p className="text-sm font-semibold text-foreground leading-snug">
+                            {item.headline}
+                          </p>
+                        )}
+
+                        {item.favoriteLine && (
+                          <blockquote className="text-xs sm:text-sm italic text-muted-foreground leading-relaxed line-clamp-2">
+                            &ldquo;{item.favoriteLine}&rdquo;
+                          </blockquote>
+                        )}
+
+                        {item.note && (
+                          <p className="text-sm text-foreground/90 leading-relaxed whitespace-pre-line line-clamp-4">
+                            {item.note}
+                          </p>
+                        )}
+
+                        {item.lovedMost && item.lovedMost.length > 0 && (
+                          <p className="text-xs text-muted-foreground pt-0.5 truncate">
+                            Standouts: {item.lovedMost.slice(0, 3).join(', ')}
+                          </p>
+                        )}
+                      </div>
                     )}
                   </div>
                 </div>
@@ -412,14 +407,13 @@ export default function ShelfNotesTab({
                   </div>
 
                   <div className="flex items-center gap-1">
-                    <button
-                      type="button"
-                      onClick={() => openEditNote(item)}
-                      className="flex flex-col items-center justify-center min-w-[48px] px-2 py-1.5 rounded-xl text-muted-foreground hover:text-foreground hover:bg-muted/60 transition-colors"
+                    <Link
+                      href={editHref}
+                      className="flex flex-col items-center justify-center min-w-[54px] px-2.5 py-1.5 rounded-xl text-muted-foreground hover:text-foreground hover:bg-muted/60 transition-colors"
                     >
                       <Pencil className="h-4 w-4" />
-                      <span className="text-[10px] font-medium mt-0.5">Edit</span>
-                    </button>
+                      <span className="text-[10px] font-medium mt-0.5">Open</span>
+                    </Link>
                     <button
                       type="button"
                       onClick={() => setDeleteTarget(item)}
@@ -443,202 +437,23 @@ export default function ShelfNotesTab({
             Your Shelf Notes
           </h3>
           <p className="text-sm text-muted-foreground max-w-sm mx-auto mb-5 leading-relaxed">
-            Pick a book from your library to rate it with stars, save favorite lines, write your personal review, and share it straight to Status Updates or Feed.
+            Pick a book from your library to open a full writing workspace for reviews, chapter logs, aspect ratings, favorite quotes, and sharing.
           </p>
-          <Button
-            onClick={openNewEditor}
-            disabled={stories.length === 0}
-            className="rounded-xl h-10 px-6 gap-1.5"
-          >
-            <Plus className="h-4 w-4" />
-            <span>Write Your First Note</span>
-          </Button>
+          {stories.length > 0 ? (
+            <Link href="/library/notes">
+              <Button className="rounded-xl h-10 px-6 gap-1.5">
+                <Plus className="h-4 w-4" />
+                <span>Write Your First Note</span>
+              </Button>
+            </Link>
+          ) : (
+            <Button disabled className="rounded-xl h-10 px-6 gap-1.5">
+              <Plus className="h-4 w-4" />
+              <span>Write Your First Note</span>
+            </Button>
+          )}
         </div>
       )}
-
-      <Dialog open={isEditorOpen} onOpenChange={setIsEditorOpen}>
-        <DialogContent className="rounded-2xl max-w-lg max-h-[88vh] flex flex-col">
-          <DialogHeader>
-            <DialogTitle className="font-headline">
-              {selectedStory ? 'Shelf Note' : 'Choose a Book'}
-            </DialogTitle>
-            <DialogDescription>
-              {selectedStory
-                ? `Customize your rating and personal notes for "${selectedStory.title}".`
-                : 'Select any story from your library to rate and review.'}
-            </DialogDescription>
-          </DialogHeader>
-
-          {!selectedStory ? (
-            <div className="space-y-3 flex-1 overflow-hidden flex flex-col">
-              <div className="relative">
-                <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground pointer-events-none" />
-                <Input
-                  value={storySearch}
-                  onChange={(e) => setStorySearch(e.target.value)}
-                  placeholder="Search library stories..."
-                  className="pl-9 rounded-xl h-10"
-                />
-              </div>
-              <div className="flex-1 overflow-y-auto space-y-1.5 min-h-[200px] max-h-[340px] pr-1">
-                {pickerStories.map((story) => {
-                  const alreadyNoted = shelfNotes.some((n) => n.storyId === story.id);
-                  return (
-                    <button
-                      key={story.id}
-                      type="button"
-                      onClick={() => {
-                        const existing = shelfNotes.find((n) => n.storyId === story.id);
-                        setSelectedStory(story);
-                        setRating(existing?.rating || 5);
-                        setNoteText(existing?.note || '');
-                        setMood(existing?.mood || '');
-                        setFavoriteLine(existing?.favoriteLine || '');
-                      }}
-                      className="w-full flex items-center gap-3 p-2 rounded-xl text-left hover:bg-muted/60 transition-colors"
-                    >
-                      <div
-                        style={{
-                          aspectRatio: aspectRatioCss,
-                          borderRadius: `${Math.min(cfg.cardRadius, 10)}px`,
-                        }}
-                        className="w-10 overflow-hidden bg-muted shrink-0"
-                      >
-                        <BookCoverImage src={story.coverImageUrl} alt={story.title} iconClassName="h-4 w-4" />
-                      </div>
-                      <div className="min-w-0 flex-1">
-                        <p className="text-sm font-medium text-foreground line-clamp-1">{story.title}</p>
-                        <p className="text-xs text-muted-foreground line-clamp-1">
-                          {story.author?.username ? `@${story.author.username}` : 'Library story'}
-                          {alreadyNoted ? ' · Has note' : ''}
-                        </p>
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          ) : (
-            <div className="space-y-4 overflow-y-auto pr-1 py-1">
-              <div className="flex items-center gap-3 p-2.5 rounded-xl bg-muted/40">
-                <div
-                  style={{
-                    aspectRatio: aspectRatioCss,
-                    borderRadius: `${Math.min(cfg.cardRadius, 12)}px`,
-                  }}
-                  className="w-11 overflow-hidden bg-muted shrink-0"
-                >
-                  <BookCoverImage src={selectedStory.coverImageUrl} alt={selectedStory.title} iconClassName="h-4 w-4" />
-                </div>
-                <div className="min-w-0 flex-1">
-                  <p className="text-sm font-semibold text-foreground line-clamp-1">{selectedStory.title}</p>
-                  {selectedStory.author?.username && (
-                    <p className="text-xs text-muted-foreground">@{selectedStory.author.username}</p>
-                  )}
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setSelectedStory(null)}
-                  className="text-xs font-medium text-primary hover:underline px-2 py-1"
-                >
-                  Change
-                </button>
-              </div>
-
-              <div className="space-y-1.5">
-                <label className="text-sm font-medium text-foreground">Your Rating</label>
-                <div className="flex items-center gap-1.5">
-                  {[1, 2, 3, 4, 5].map((star) => (
-                    <button
-                      key={star}
-                      type="button"
-                      onClick={() => setRating(star)}
-                      aria-label={`Rate ${star} out of 5`}
-                      className="h-11 w-11 rounded-xl flex items-center justify-center hover:bg-muted transition-colors"
-                    >
-                      <Star
-                        className={cn(
-                          'h-7 w-7 transition-transform active:scale-90',
-                          star <= rating
-                            ? 'fill-amber-400 text-amber-400'
-                            : 'text-muted-foreground/40'
-                        )}
-                      />
-                    </button>
-                  ))}
-                  <span className="ml-1 text-sm font-semibold tabular-nums text-muted-foreground">
-                    {rating}/5
-                  </span>
-                </div>
-              </div>
-
-              <div className="space-y-1.5">
-                <label className="text-sm font-medium text-foreground">Reading Vibe (optional)</label>
-                <div className="flex flex-wrap gap-1.5">
-                  {MOOD_OPTIONS.map((option) => {
-                    const active = mood === option;
-                    return (
-                      <button
-                        key={option}
-                        type="button"
-                        onClick={() => setMood(active ? '' : option)}
-                        className={cn(
-                          'px-3 h-8 rounded-lg text-xs font-medium transition-colors border',
-                          active
-                            ? 'bg-primary text-primary-foreground border-primary'
-                            : 'bg-background text-muted-foreground border-border/60 hover:text-foreground hover:bg-muted/50'
-                        )}
-                      >
-                        {option}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <div className="space-y-1.5">
-                <label className="text-sm font-medium text-foreground">Favorite Line / Quote (optional)</label>
-                <Input
-                  value={favoriteLine}
-                  onChange={(e) => setFavoriteLine(e.target.value)}
-                  placeholder="A line that stuck with you..."
-                  maxLength={240}
-                  className="rounded-xl h-10"
-                />
-              </div>
-
-              <div className="space-y-1.5">
-                <div className="flex items-center justify-between">
-                  <label className="text-sm font-medium text-foreground">Personal Note / Review</label>
-                  <span className="text-[11px] text-muted-foreground tabular-nums">
-                    {noteText.length}/1000
-                  </span>
-                </div>
-                <Textarea
-                  value={noteText}
-                  onChange={(e) => setNoteText(e.target.value)}
-                  placeholder="What did you feel about the plot, characters, or ending?"
-                  maxLength={1000}
-                  rows={4}
-                  className="rounded-xl resize-none"
-                />
-              </div>
-            </div>
-          )}
-
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setIsEditorOpen(false)} className="rounded-xl">
-              Cancel
-            </Button>
-            {selectedStory && (
-              <Button onClick={handleSave} disabled={isSaving} className="rounded-xl">
-                {isSaving ? <Loader2 className="h-4 w-4 animate-spin mr-1.5" /> : null}
-                Save Note
-              </Button>
-            )}
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
 
       <Dialog open={Boolean(shareState)} onOpenChange={(o) => !o && setShareState(null)}>
         <DialogContent className="rounded-2xl max-w-md">
@@ -667,7 +482,7 @@ export default function ShelfNotesTab({
                   </div>
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2">
-                      {STATUS_GRADIENTS.map((g) => (
+                      {SHELF_STATUS_GRADIENTS.map((g) => (
                         <button
                           key={g.label}
                           type="button"
@@ -676,7 +491,8 @@ export default function ShelfNotesTab({
                           className={cn(
                             'h-7 w-7 rounded-full transition-transform',
                             g.className,
-                            shareState.gradient === g.className && 'ring-2 ring-primary ring-offset-2 ring-offset-background scale-105'
+                            shareState.gradient === g.className &&
+                              'ring-2 ring-primary ring-offset-2 ring-offset-background scale-105'
                           )}
                         />
                       ))}
@@ -686,7 +502,8 @@ export default function ShelfNotesTab({
                       onClick={() =>
                         setShareState({
                           ...shareState,
-                          visibility: shareState.visibility === 'public' ? 'close-friends' : 'public',
+                          visibility:
+                            shareState.visibility === 'public' ? 'close-friends' : 'public',
                         })
                       }
                       className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground hover:text-foreground px-2.5 py-1.5 rounded-lg border border-border/60"
@@ -744,7 +561,8 @@ export default function ShelfNotesTab({
           <AlertDialogHeader>
             <AlertDialogTitle>Delete shelf note?</AlertDialogTitle>
             <AlertDialogDescription>
-              This removes your rating and personal notes for &ldquo;{deleteTarget?.storyTitle}&rdquo;.
+              This removes your rating and personal notes for &ldquo;{deleteTarget?.storyTitle}
+              &rdquo;.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

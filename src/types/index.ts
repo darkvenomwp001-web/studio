@@ -608,15 +608,40 @@ export interface CustomReadingList {
   updatedAt: string;
 }
 
+export interface ShelfNoteEntry {
+  id: string;
+  chapterLabel?: string;
+  category: 'thought' | 'quote' | 'theory' | 'character';
+  content: string;
+  createdAt: string;
+}
+
 export interface ShelfNote {
   storyId: string;
   storyTitle: string;
   coverImageUrl?: string;
   authorUsername?: string;
-  rating: number; // 1 to 5
+  rating: number; // 0.5 to 5
+  readingState?: 'reading' | 'completed' | 'paused' | 'dnf' | 'rereading';
+  startedAt?: string;
+  finishedAt?: string;
+  recommend?: 'yes' | 'maybe' | 'no';
+  containsSpoilers?: boolean;
+  headline?: string;
   note: string;
   mood?: string;
+  moods?: string[];
   favoriteLine?: string;
+  favoriteMoment?: string;
+  lovedMost?: string[];
+  critiqueNotes?: string;
+  subRatings?: {
+    plot?: number;
+    characters?: number;
+    writing?: number;
+    pacing?: number;
+  };
+  extraNotes?: ShelfNoteEntry[];
   updatedAt: string;
 }
 

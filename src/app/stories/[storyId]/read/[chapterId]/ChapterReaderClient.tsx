@@ -70,8 +70,6 @@ import {
   MousePointer2,
   RotateCcw,
   FileText,
-  Highlighter,
-  Quote,
   ShieldCheck,
   Eye,
   Volume2,
@@ -94,7 +92,9 @@ import {
   CloudLightning,
   Hash,
   Info,
-  WifiOff
+  WifiOff,
+  Check,
+  Globe
 } from 'lucide-react';
 import { useTheme } from 'next-themes';
 import { ScrollArea, ScrollBar } from '@/components/ui/scroll-area';
@@ -152,6 +152,146 @@ const HIGHLIGHT_COLORS = [
     { name: 'Blue', value: '#60a5fa' },
     { name: 'Purple', value: '#c084fc' },
 ];
+
+function hexToRgba(hex: string, alpha: number): string {
+  const clean = hex.replace('#', '').trim();
+  if (clean.length !== 6) return `rgba(253, 224, 71, ${alpha})`;
+  const r = parseInt(clean.slice(0, 2), 16);
+  const g = parseInt(clean.slice(2, 4), 16);
+  const b = parseInt(clean.slice(4, 6), 16);
+  if ([r, g, b].some((v) => Number.isNaN(v))) return `rgba(253, 224, 71, ${alpha})`;
+  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+}
+
+type HighlightRect = { left: number; top: number; width: number; height: number };
+
+function mergeClientRectsIntoContainer(
+  rawRects: DOMRect[],
+  container: HTMLElement
+): HighlightRect[] {
+  const mergedViewportRects: Array<{ left: number; top: number; right: number; bottom: number }> = [];
+  for (const r of rawRects) {
+    if (r.width <= 0.5 || r.height <= 1) continue;
+    const cy = r.top + r.height / 2;
+    const last = mergedViewportRects[mergedViewportRects.length - 1];
+    if (last) {
+      const lastHeight = last.bottom - last.top;
+      const lastCy = last.top + lastHeight / 2;
+      const sameLineThreshold = Math.max(8, Math.min(r.height, lastHeight) * 0.65);
+      if (Math.abs(cy - lastCy) <= sameLineThreshold) {
+        last.left = Math.min(last.left, r.left);
+        last.right = Math.max(last.right, r.right);
+        last.top = Math.min(last.top, r.top);
+        last.bottom = Math.max(last.bottom, r.bottom);
+        continue;
+      }
+    }
+    mergedViewportRects.push({
+      left: r.left,
+      top: r.top,
+      right: r.right,
+      bottom: r.bottom,
+    });
+  }
+  const containerRect = container.getBoundingClientRect();
+  return mergedViewportRects.map((r) => ({
+    left: r.left - containerRect.left,
+    top: r.top - containerRect.top,
+    width: Math.max(2, r.right - r.left),
+    height: Math.max(12, r.bottom - r.top),
+  }));
+}
+
+function findQuoteRectsInProse(
+  proseRoot: HTMLElement,
+  container: HTMLElement,
+  quoteText: string,
+  skipIfAlreadyMarked: boolean
+): HighlightRect[] {
+  const target = quoteText.replace(/\s+/g, ' ').trim();
+  if (!target || target.length < 2) return [];
+
+  const walker = document.createTreeWalker(proseRoot, NodeFilter.SHOW_TEXT, {
+    acceptNode(n) {
+      const parent = n.parentElement;
+      if (!parent || parent.closest('.discussion-node')) {
+        return NodeFilter.FILTER_REJECT;
+      }
+      if (!n.nodeValue) return NodeFilter.FILTER_REJECT;
+      return NodeFilter.FILTER_ACCEPT;
+    },
+  });
+
+  const segments: Array<{ node: Text; start: number; end: number; rawOffsets: number[] }> = [];
+  let normalized = '';
+  let lastWasSpace = true;
+  let cur: Node | null;
+
+  while ((cur = walker.nextNode())) {
+    const txt = cur as Text;
+    const raw = txt.nodeValue || '';
+    const start = normalized.length;
+    const rawOffsets: number[] = [];
+    for (let i = 0; i < raw.length; i++) {
+      const ch = raw[i];
+      if (/\s/.test(ch)) {
+        if (!lastWasSpace) {
+          normalized += ' ';
+          rawOffsets.push(i);
+          lastWasSpace = true;
+        }
+      } else {
+        normalized += ch;
+        rawOffsets.push(i);
+        lastWasSpace = false;
+      }
+    }
+    const end = normalized.length;
+    if (end > start) {
+      segments.push({ node: txt, start, end, rawOffsets });
+    }
+  }
+
+  const matchIdx = normalized.indexOf(target);
+  if (matchIdx === -1) return [];
+  const matchEnd = matchIdx + target.length;
+
+  let loNode: Text | null = null;
+  let loOffset = 0;
+  let hiNode: Text | null = null;
+  let hiOffset = 0;
+
+  for (const seg of segments) {
+    if (!loNode && matchIdx >= seg.start && matchIdx < seg.end) {
+      loNode = seg.node;
+      loOffset = seg.rawOffsets[matchIdx - seg.start] ?? 0;
+    }
+    if (matchEnd > seg.start && matchEnd <= seg.end) {
+      hiNode = seg.node;
+      const idxInSeg = matchEnd - seg.start - 1;
+      hiOffset = (seg.rawOffsets[idxInSeg] ?? 0) + 1;
+      break;
+    }
+  }
+
+  if (!loNode || !hiNode || !loNode.isConnected || !hiNode.isConnected) return [];
+  if (
+    skipIfAlreadyMarked &&
+    loNode.parentElement?.closest('mark') &&
+    hiNode.parentElement?.closest('mark')
+  ) {
+    return [];
+  }
+
+  try {
+    const range = document.createRange();
+    range.setStart(loNode, Math.max(0, Math.min(loOffset, loNode.length)));
+    range.setEnd(hiNode, Math.max(0, Math.min(hiOffset, hiNode.length)));
+    return mergeClientRectsIntoContainer(Array.from(range.getClientRects()), container);
+  } catch {
+    return [];
+  }
+}
 
 const AMBIENT_SOUNDS = [
     { id: 'none', icon: VolumeX, label: 'Silent', url: '' },
@@ -291,7 +431,23 @@ export default function ChapterReaderClient({ storyId, chapterId }: { storyId: s
   const pendingDragPointRef = useRef<{ x: number; y: number } | null>(null);
   const [annotationNote, setAnnotationNote] = useState('');
   const [selectedColor, setSelectedColor] = useState(HIGHLIGHT_COLORS[0].value);
+  const [annotationVisibility, setAnnotationVisibility] = useState<'public' | 'private'>('public');
   const [isSavingAnnotation, setIsSavingAnnotation] = useState(false);
+  const [activePreviewHighlight, setActivePreviewHighlight] = useState<{
+    text: string;
+    color: string;
+    rects: HighlightRect[];
+    lo?: { node: Text; offset: number } | null;
+    hi?: { node: Text; offset: number } | null;
+  } | null>(null);
+  const [savedChapterHighlights, setSavedChapterHighlights] = useState<
+    Array<{ id: string; text: string; color: string }>
+  >([]);
+  const [savedOverlayRects, setSavedOverlayRects] = useState<
+    Array<{ id: string; color: string; rects: HighlightRect[] }>
+  >([]);
+  const pendingEditorRangeRef = useRef<{ from: number; to: number } | null>(null);
+  const highlightSavedRef = useRef(false);
 
   // Style States
   const [fontSize, setFontSize] = useState<FontSize>('base');
@@ -1212,7 +1368,11 @@ export default function ChapterReaderClient({ storyId, chapterId }: { storyId: s
       minTop > 124
         ? minTop - 56
         : Math.min(window.innerHeight - 110, maxBottom + 16);
-    const pillLeft = Math.max(84, Math.min(window.innerWidth - 84, (minLeft + maxRight) / 2));
+    const halfBarClamp = Math.min(168, Math.max(84, window.innerWidth / 2 - 10));
+    const pillLeft = Math.max(
+      halfBarClamp,
+      Math.min(window.innerWidth - halfBarClamp, (minLeft + maxRight) / 2)
+    );
 
     shieldOrderedRangeRef.current = { lo, hi };
     setInAppSelection({
@@ -1577,6 +1737,218 @@ export default function ChapterReaderClient({ storyId, chapterId }: { storyId: s
     };
   }, [inAppSelection, syncShieldOverlay, scheduleShieldMove]);
 
+  useEffect(() => {
+    const activeDb = db;
+    if (isOffline || !activeDb || !currentUser?.id || !activeStoryId || !activeChapterId) {
+      setSavedChapterHighlights([]);
+      return;
+    }
+
+    const q = query(collection(activeDb, 'annotations'), where('userId', '==', currentUser.id));
+    const unsubscribe = onSnapshot(
+      q,
+      (snapshot) => {
+        const items: Array<{ id: string; text: string; color: string }> = [];
+        snapshot.forEach((docSnap) => {
+          const data = docSnap.data() as Annotation;
+          if (
+            data.storyId === activeStoryId &&
+            data.chapterId === activeChapterId &&
+            data.highlightedText
+          ) {
+            items.push({
+              id: docSnap.id,
+              text: data.highlightedText,
+              color: data.highlightColor || HIGHLIGHT_COLORS[0].value,
+            });
+          }
+        });
+        setSavedChapterHighlights(items);
+      },
+      () => {
+        // Ignore transient highlight listener errors
+      }
+    );
+
+    return () => unsubscribe();
+  }, [isOffline, currentUser?.id, activeStoryId, activeChapterId]);
+
+  const recomputeHighlightOverlays = useCallback(() => {
+    const container = proseOverlayRef.current;
+    const proseRoot = container?.querySelector('.ProseMirror') as HTMLElement | null;
+    if (!container || !proseRoot) return;
+
+    const nextSaved: Array<{ id: string; color: string; rects: HighlightRect[] }> = [];
+    for (const item of savedChapterHighlights) {
+      const rects = findQuoteRectsInProse(proseRoot, container, item.text, !isCopyProtected);
+      if (rects.length > 0) {
+        nextSaved.push({ id: item.id, color: item.color, rects });
+      }
+    }
+    setSavedOverlayRects(nextSaved);
+
+    setActivePreviewHighlight((prev) => {
+      if (!prev) return prev;
+      if (prev.lo && prev.hi && prev.lo.node.isConnected && prev.hi.node.isConnected) {
+        try {
+          const range = document.createRange();
+          range.setStart(prev.lo.node, Math.max(0, Math.min(prev.lo.offset, prev.lo.node.length)));
+          range.setEnd(prev.hi.node, Math.max(0, Math.min(prev.hi.offset, prev.hi.node.length)));
+          const rects = mergeClientRectsIntoContainer(Array.from(range.getClientRects()), container);
+          if (rects.length > 0) return { ...prev, rects };
+        } catch {
+          // Fall back to text search
+        }
+      }
+      const fallbackRects = findQuoteRectsInProse(proseRoot, container, prev.text, false);
+      return fallbackRects.length > 0 ? { ...prev, rects: fallbackRects } : prev;
+    });
+  }, [savedChapterHighlights, isCopyProtected]);
+
+  useEffect(() => {
+    if (isLoading || !currentChapter?.id) return;
+    const rafId = requestAnimationFrame(() => {
+      recomputeHighlightOverlays();
+    });
+    const onResize = () => recomputeHighlightOverlays();
+    window.addEventListener('resize', onResize, { passive: true });
+    return () => {
+      cancelAnimationFrame(rafId);
+      window.removeEventListener('resize', onResize);
+    };
+  }, [
+    isLoading,
+    currentChapter?.id,
+    currentChapter?.content,
+    fontSize,
+    fontFamily,
+    lineHeight,
+    layoutWidth,
+    letterSpacing,
+    customFontName,
+    recomputeHighlightOverlays,
+  ]);
+
+  const handleQuickHighlightColor = useCallback(
+    (colorValue: string, explicitText?: string) => {
+      if (isOffline) {
+        toast({
+          title: 'Unavailable Offline',
+          description: 'Highlighting and commenting require an internet connection.',
+          variant: 'destructive',
+        });
+        return;
+      }
+      if (!highlightsEnabled) {
+        toast({
+          title: 'Highlights Disabled',
+          description: 'The author has turned off quote highlights for this story.',
+        });
+        return;
+      }
+
+      let text = (explicitText || '').trim();
+      let editorRange: { from: number; to: number } | null = null;
+      if (!isCopyProtected && editor) {
+        const { from, to } = editor.state.selection;
+        if (from !== to) {
+          editorRange = { from, to };
+          if (!text) {
+            text = editor.state.doc.textBetween(from, to, ' ').trim();
+          }
+        }
+      }
+      if (!text && typeof window !== 'undefined') {
+        text = (window.getSelection()?.toString() || '').trim();
+      }
+      if (!text) return;
+
+      highlightSavedRef.current = false;
+      setSelectedColor(colorValue);
+      setSelectedText(text);
+      setAnnotationNote('');
+      setAnnotationVisibility('public');
+
+      if (isCopyProtected) {
+        const ordered = shieldOrderedRangeRef.current;
+        const previewRects = inAppSelection?.rects || [];
+        setActivePreviewHighlight({
+          text,
+          color: colorValue,
+          rects: previewRects,
+          lo: ordered?.lo || null,
+          hi: ordered?.hi || null,
+        });
+        pendingEditorRangeRef.current = null;
+        clearInAppSelection();
+      } else if (editor && editorRange) {
+        pendingEditorRangeRef.current = editorRange;
+        editor
+          .chain()
+          .setTextSelection(editorRange)
+          .setHighlight({ color: colorValue })
+          .setTextSelection(editorRange.to)
+          .run();
+        if (typeof window !== 'undefined') {
+          window.getSelection()?.removeAllRanges();
+        }
+      }
+
+      setIsAnnotationDialogOpen(true);
+    },
+    [
+      isOffline,
+      highlightsEnabled,
+      isCopyProtected,
+      editor,
+      inAppSelection,
+      toast,
+      clearInAppSelection,
+    ]
+  );
+
+  const handleChangeDialogColor = useCallback(
+    (colorValue: string) => {
+      setSelectedColor(colorValue);
+      if (isCopyProtected) {
+        setActivePreviewHighlight((prev) => (prev ? { ...prev, color: colorValue } : prev));
+      } else if (editor && pendingEditorRangeRef.current) {
+        const range = pendingEditorRangeRef.current;
+        editor
+          .chain()
+          .setTextSelection(range)
+          .setHighlight({ color: colorValue })
+          .setTextSelection(range.to)
+          .run();
+      }
+    },
+    [isCopyProtected, editor]
+  );
+
+  const handleAnnotationDialogOpenChange = useCallback(
+    (open: boolean) => {
+      if (!open) {
+        if (!highlightSavedRef.current) {
+          if (!isCopyProtected && editor && pendingEditorRangeRef.current) {
+            const range = pendingEditorRangeRef.current;
+            editor
+              .chain()
+              .setTextSelection(range)
+              .unsetHighlight()
+              .setTextSelection(range.to)
+              .run();
+          }
+          setActivePreviewHighlight(null);
+        } else {
+          setActivePreviewHighlight(null);
+        }
+        pendingEditorRangeRef.current = null;
+      }
+      setIsAnnotationDialogOpen(open);
+    },
+    [isCopyProtected, editor]
+  );
+
   const handleAnnotationAction = useCallback((type: 'highlight' | 'comment', explicitText?: string) => {
     if (isOffline) {
       toast({ title: "Unavailable Offline", description: "Highlighting and commenting require an internet connection.", variant: "destructive" });
@@ -1588,6 +1960,10 @@ export default function ChapterReaderClient({ storyId, chapterId }: { storyId: s
     }
     if (type === 'comment' && !commentsEnabled) {
       toast({ title: "Comments Paused", description: "The author has turned off comments for this story." });
+      return;
+    }
+    if (type === 'highlight') {
+      handleQuickHighlightColor(selectedColor, explicitText);
       return;
     }
     let text = (explicitText || '').trim();
@@ -1604,18 +1980,22 @@ export default function ChapterReaderClient({ storyId, chapterId }: { storyId: s
     setSelectedText(text);
     setAnnotationNote('');
     clearInAppSelection();
-    if (type === 'highlight') {
-        setIsAnnotationDialogOpen(true);
-    } else {
-        const targetStoryId = story?.id || activeStoryId;
-        const targetChapterId = currentChapter?.id || activeChapterId;
-        router.push(`/stories/${targetStoryId}/read/${targetChapterId}/comments?quote=${encodeURIComponent(text)}`);
-    }
-  }, [editor, story?.id, currentChapter?.id, activeStoryId, activeChapterId, router, isOffline, highlightsEnabled, commentsEnabled, toast, clearInAppSelection]);
+    const targetStoryId = story?.id || activeStoryId;
+    const targetChapterId = currentChapter?.id || activeChapterId;
+    router.push(`/stories/${targetStoryId}/read/${targetChapterId}/comments?quote=${encodeURIComponent(text)}`);
+  }, [editor, story?.id, currentChapter?.id, activeStoryId, activeChapterId, router, isOffline, highlightsEnabled, commentsEnabled, toast, clearInAppSelection, handleQuickHighlightColor, selectedColor]);
 
   const saveAnnotation = async () => {
-    if (!currentUser || !story || !currentChapter || !selectedText.trim() || isOffline || !highlightsEnabled) return;
+    if (isOffline || !highlightsEnabled || !story || !currentChapter || !selectedText.trim()) return;
+    if (!currentUser) {
+      toast({
+        title: 'Sign in required',
+        description: 'Please sign in to save highlights to your collection.',
+      });
+      return;
+    }
     setIsSavingAnnotation(true);
+    const trimmedQuote = selectedText.trim();
     const annotationData: Omit<Annotation, 'id'> = {
         userId: currentUser.id,
         authorInfo: {
@@ -1628,21 +2008,36 @@ export default function ChapterReaderClient({ storyId, chapterId }: { storyId: s
         chapterId: currentChapter.id,
         storyTitle: story.title,
         chapterTitle: currentChapter.title,
-        highlightedText: selectedText.trim(),
+        highlightedText: trimmedQuote,
         highlightColor: selectedColor,
         note: annotationNote.trim(),
         timestamp: serverTimestamp(),
-        visibility: 'public',
+        visibility: annotationVisibility,
         reactionsCount: 0,
         commentsCount: 0
     };
     try {
-        await addDoc(collection(db, 'annotations'), annotationData);
-        if (!isCopyProtected) {
-          editor?.chain().focus().setHighlight({ color: selectedColor }).run();
+        const docRef = await addDoc(collection(db, 'annotations'), annotationData);
+        highlightSavedRef.current = true;
+        if (!isCopyProtected && editor && pendingEditorRangeRef.current) {
+          const range = pendingEditorRangeRef.current;
+          editor
+            .chain()
+            .setTextSelection(range)
+            .setHighlight({ color: selectedColor })
+            .setTextSelection(range.to)
+            .run();
         }
+        setSavedChapterHighlights((prev) =>
+          prev.some((item) => item.id === docRef.id)
+            ? prev
+            : [...prev, { id: docRef.id, text: trimmedQuote, color: selectedColor }]
+        );
+        pendingEditorRangeRef.current = null;
+        setActivePreviewHighlight(null);
         clearInAppSelection();
         setIsAnnotationDialogOpen(false);
+        showIsland('Highlight Saved', 'success');
     } catch {
       toast({ title: "Failed to save highlight", variant: "destructive" });
     } finally {
@@ -2506,30 +2901,39 @@ export default function ChapterReaderClient({ storyId, chapterId }: { storyId: s
                 }
               }}
             >
-                {/* Compact floating Highlight + Comment pill over continuous chapter selection (no OS bar, no popup) */}
+                {/* Compact floating color-first Highlight + Comment pill over continuous chapter selection */}
                 {isCopyProtected && inAppSelection && !isOffline && (highlightsEnabled || commentsEnabled) && (
                   <div
                     data-in-app-action-bar="true"
                     style={{ top: `${inAppSelection.top}px`, left: `${inAppSelection.left}px` }}
                     onClick={(e) => e.stopPropagation()}
                     onPointerDown={(e) => e.stopPropagation()}
-                    className="fixed z-[60] -translate-x-1/2 flex flex-nowrap items-center gap-1.5 p-1.5 bg-card text-foreground backdrop-blur-xl border border-border rounded-full shadow-2xl animate-in zoom-in-95 fade-in duration-150 select-none"
+                    className="fixed z-[60] -translate-x-1/2 max-w-[calc(100vw-16px)] flex flex-nowrap items-center gap-1 px-2 py-1.5 bg-card/95 text-foreground backdrop-blur-xl border border-border rounded-full shadow-2xl animate-in zoom-in-95 fade-in duration-150 select-none"
                   >
                     {highlightsEnabled && (
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon"
-                        title="Highlight"
-                        aria-label="Highlight selected text"
-                        onClick={() => handleAnnotationAction('highlight', inAppSelectedText)}
-                        className="h-10 w-10 shrink-0 rounded-full text-foreground hover:text-primary hover:bg-primary/10 transition-all"
-                      >
-                        <Highlighter className="h-5 w-5" />
-                      </Button>
+                      <div className="flex items-center gap-0.5 shrink-0" role="group" aria-label="Pick highlight color">
+                        {HIGHLIGHT_COLORS.map((color) => (
+                          <button
+                            key={color.value}
+                            type="button"
+                            title={`Highlight ${color.name}`}
+                            aria-label={`Highlight in ${color.name}`}
+                            onClick={() => handleQuickHighlightColor(color.value, inAppSelectedText)}
+                            className="h-8 w-8 rounded-full flex items-center justify-center hover:bg-muted/60 active:scale-90 transition-transform"
+                          >
+                            <span
+                              className={cn(
+                                "h-5 w-5 rounded-full ring-1 ring-black/15 dark:ring-white/25 transition-transform",
+                                selectedColor === color.value && "ring-2 ring-foreground scale-110"
+                              )}
+                              style={{ backgroundColor: color.value }}
+                            />
+                          </button>
+                        ))}
+                      </div>
                     )}
                     {highlightsEnabled && commentsEnabled && (
-                      <div className="w-px h-6 shrink-0 bg-border mx-0.5" />
+                      <div className="w-px h-5 shrink-0 bg-border mx-0.5" />
                     )}
                     {commentsEnabled && (
                       <Button
@@ -2539,12 +2943,12 @@ export default function ChapterReaderClient({ storyId, chapterId }: { storyId: s
                         title="Comment on text"
                         aria-label="Comment on selected text"
                         onClick={() => handleAnnotationAction('comment', inAppSelectedText)}
-                        className="h-10 w-10 shrink-0 rounded-full text-foreground hover:text-primary hover:bg-primary/10 transition-all"
+                        className="h-8 w-8 shrink-0 rounded-full text-foreground hover:text-primary hover:bg-primary/10 transition-all"
                       >
-                        <MessageSquare className="h-5 w-5" />
+                        <MessageSquare className="h-4 w-4" />
                       </Button>
                     )}
-                    <div className="w-px h-6 shrink-0 bg-border mx-0.5" />
+                    <div className="w-px h-5 shrink-0 bg-border mx-0.5" />
                     <Button
                       type="button"
                       variant="ghost"
@@ -2552,7 +2956,7 @@ export default function ChapterReaderClient({ storyId, chapterId }: { storyId: s
                       title="Close"
                       aria-label="Clear selection"
                       onClick={clearInAppSelection}
-                      className="h-9 w-9 shrink-0 rounded-full text-muted-foreground hover:text-foreground hover:bg-muted transition-all"
+                      className="h-8 w-8 shrink-0 rounded-full text-muted-foreground hover:text-foreground hover:bg-muted transition-all"
                     >
                       <X className="h-4 w-4" />
                     </Button>
@@ -2568,35 +2972,46 @@ export default function ChapterReaderClient({ storyId, chapterId }: { storyId: s
                         zIndex: 60,
                         placement: 'top',
                         interactive: true,
+                        maxWidth: 'calc(100vw - 16px)',
                         appendTo: () => document.body,
                       }}
                       shouldShow={({ editor: activeEditor }) =>
                         Boolean(
+                          !isAnnotationDialogOpen &&
                           activeEditor &&
                           !activeEditor.state.selection.empty &&
                           (highlightsEnabled || commentsEnabled)
                         )
                       }
-                      className="flex flex-nowrap items-center gap-1.5 p-1.5 bg-card text-foreground backdrop-blur-xl border border-border rounded-full shadow-2xl transform-gpu"
+                      className="max-w-[calc(100vw-16px)] flex flex-nowrap items-center gap-1 px-2 py-1.5 bg-card/95 text-foreground backdrop-blur-xl border border-border rounded-full shadow-2xl transform-gpu"
                     >
                         {highlightsEnabled && (
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="icon"
-                            title="Highlight"
-                            aria-label="Highlight selected line"
-                            onMouseDown={(e) => e.preventDefault()}
-                            onTouchStart={(e) => e.stopPropagation()}
-                            onPointerDown={(e) => e.stopPropagation()}
-                            onClick={() => handleAnnotationAction('highlight')}
-                            className="h-10 w-10 shrink-0 rounded-full text-foreground hover:text-primary hover:bg-primary/10 transition-all"
-                          >
-                            <Highlighter className="h-5 w-5" />
-                          </Button>
+                          <div className="flex items-center gap-0.5 shrink-0" role="group" aria-label="Pick highlight color">
+                            {HIGHLIGHT_COLORS.map((color) => (
+                              <button
+                                key={color.value}
+                                type="button"
+                                title={`Highlight ${color.name}`}
+                                aria-label={`Highlight in ${color.name}`}
+                                onMouseDown={(e) => e.preventDefault()}
+                                onTouchStart={(e) => e.stopPropagation()}
+                                onPointerDown={(e) => e.stopPropagation()}
+                                onClick={() => handleQuickHighlightColor(color.value)}
+                                className="h-8 w-8 rounded-full flex items-center justify-center hover:bg-muted/60 active:scale-90 transition-transform"
+                              >
+                                <span
+                                  className={cn(
+                                    "h-5 w-5 rounded-full ring-1 ring-black/15 dark:ring-white/25 transition-transform",
+                                    selectedColor === color.value && "ring-2 ring-foreground scale-110"
+                                  )}
+                                  style={{ backgroundColor: color.value }}
+                                />
+                              </button>
+                            ))}
+                          </div>
                         )}
                         {highlightsEnabled && commentsEnabled && (
-                          <div className="w-px h-6 shrink-0 bg-border mx-0.5" />
+                          <div className="w-px h-5 shrink-0 bg-border mx-0.5" />
                         )}
                         {commentsEnabled && (
                           <Button
@@ -2609,9 +3024,9 @@ export default function ChapterReaderClient({ storyId, chapterId }: { storyId: s
                             onTouchStart={(e) => e.stopPropagation()}
                             onPointerDown={(e) => e.stopPropagation()}
                             onClick={() => handleAnnotationAction('comment')}
-                            className="h-10 w-10 shrink-0 rounded-full text-foreground hover:text-primary hover:bg-primary/10 transition-all"
+                            className="h-8 w-8 shrink-0 rounded-full text-foreground hover:text-primary hover:bg-primary/10 transition-all"
                           >
-                            <MessageSquare className="h-5 w-5" />
+                            <MessageSquare className="h-4 w-4" />
                           </Button>
                         )}
                     </BubbleMenu>
@@ -2627,6 +3042,44 @@ export default function ChapterReaderClient({ storyId, chapterId }: { storyId: s
                         </div>
                     </div>
                     <div ref={proseOverlayRef} className="relative w-full min-w-0">
+                        {savedOverlayRects.map((item) =>
+                          item.rects.map((r, idx) => (
+                            <div
+                              key={`${item.id}-${idx}`}
+                              aria-hidden="true"
+                              style={{
+                                left: `${r.left}px`,
+                                top: `${r.top}px`,
+                                width: `${r.width}px`,
+                                height: `${r.height}px`,
+                                backgroundColor: hexToRgba(
+                                  item.color,
+                                  pageTheme === 'dark' || pageTheme === 'black' ? 0.24 : 0.4
+                                ),
+                                borderBottom: `2px solid ${hexToRgba(item.color, 0.85)}`,
+                              }}
+                              className="pointer-events-none absolute z-[12] rounded-[3px]"
+                            />
+                          ))
+                        )}
+                        {isCopyProtected && activePreviewHighlight && activePreviewHighlight.rects.map((r, idx) => (
+                          <div
+                            key={`preview-${idx}`}
+                            aria-hidden="true"
+                            style={{
+                              left: `${r.left}px`,
+                              top: `${r.top}px`,
+                              width: `${r.width}px`,
+                              height: `${r.height}px`,
+                              backgroundColor: hexToRgba(
+                                activePreviewHighlight.color,
+                                pageTheme === 'dark' || pageTheme === 'black' ? 0.3 : 0.48
+                              ),
+                              borderBottom: `2px solid ${activePreviewHighlight.color}`,
+                            }}
+                            className="pointer-events-none absolute z-[14] rounded-[3px] transition-colors duration-150"
+                          />
+                        ))}
                         {isCopyProtected && inAppSelection && inAppSelection.rects.map((r, idx) => (
                           <div
                             key={idx}
@@ -2637,7 +3090,7 @@ export default function ChapterReaderClient({ storyId, chapterId }: { storyId: s
                               width: `${r.width}px`,
                               height: `${r.height}px`,
                             }}
-                            className="pointer-events-none absolute z-[15] bg-primary/25"
+                            className="pointer-events-none absolute z-[15] bg-primary/25 rounded-[3px]"
                           />
                         ))}
                         {isCopyProtected && inAppSelection && (
@@ -2852,15 +3305,141 @@ export default function ChapterReaderClient({ storyId, chapterId }: { storyId: s
         </div>
       </footer>
       
-      <Sheet open={isAnnotationDialogOpen} onOpenChange={setIsAnnotationDialogOpen}>
-          <SheetContent side="bottom" className="h-auto max-h-[85vh] rounded-t-[3rem] border-none shadow-3xl bg-background/95 backdrop-blur-3xl">
-              <div className="mx-auto w-16 h-1.5 rounded-full bg-muted/40 mb-8" />
-              <SheetHeader className="text-left mb-8"><SheetTitle className="font-headline text-3xl font-bold">Save Highlight</SheetTitle><SheetDescription className="text-[10px] font-black uppercase tracking-widest text-muted-foreground/60">Save this line to your collection</SheetDescription></SheetHeader>
-              <div className="space-y-8 pb-12">
-                  <div className="p-8 rounded-[2rem] bg-primary/5 border border-primary/10 shadow-inner relative overflow-hidden"><Quote className="absolute -top-4 -right-4 h-24 w-24 text-primary/5 -scale-x-100" /><p className="italic text-lg md:text-xl text-foreground/90 font-serif relative z-10">"{selectedText}"</p></div>
-                  <div className="space-y-3"><Label className="text-[10px] font-black uppercase tracking-widest text-muted-foreground/60 ml-2">Note (Optional)</Label><Textarea value={annotationNote} onChange={e => setAnnotationNote(e.target.value)} placeholder="Add a thought..." className="bg-muted/20 border-none rounded-2xl text-base p-6 min-h-[120px] shadow-inner focus-visible:ring-primary/20" /></div>
-                  <div className="space-y-4"><Label className="text-[10px] font-black uppercase tracking-widest text-muted-foreground/60 ml-2">Highlight Color</Label><div className="flex gap-4 px-2">{HIGHLIGHT_COLORS.map(color => (<button key={color.value} onClick={() => setSelectedColor(color.value)} className={cn("w-12 h-12 rounded-full border-[3px] transition-all", selectedColor === color.value ? "border-primary scale-110 shadow-primary/20" : "border-transparent opacity-60")} style={{ backgroundColor: color.value }} />))}</div></div>
-                  <Button onClick={saveAnnotation} disabled={isSavingAnnotation || isOffline} className="w-full h-16 rounded-[2rem] bg-primary text-white font-black uppercase text-xs tracking-widest shadow-2xl">{isSavingAnnotation ? <Loader2 className="h-5 w-5 animate-spin mr-3" /> : <Sparkles className="h-5 w-5 mr-3" />}Save to Collection</Button>
+      <Sheet open={isAnnotationDialogOpen} onOpenChange={handleAnnotationDialogOpenChange}>
+          <SheetContent
+            side="bottom"
+            className="max-h-[78dvh] flex flex-col p-0 gap-0 rounded-t-3xl border-t border-border/60 border-x-0 border-b-0 shadow-2xl bg-background/95 backdrop-blur-2xl overflow-hidden"
+          >
+              <div className="shrink-0 px-4 pt-2.5 pb-2.5 border-b border-border/40">
+                <div className="mx-auto w-10 h-1 rounded-full bg-muted-foreground/25 mb-2.5" />
+                <SheetHeader className="text-left space-y-0 pr-9">
+                  <div className="flex items-center gap-2">
+                    <span
+                      className="h-3.5 w-3.5 rounded-full shrink-0 ring-1 ring-black/15 dark:ring-white/25"
+                      style={{ backgroundColor: selectedColor }}
+                    />
+                    <SheetTitle className="font-headline text-base font-bold leading-tight">
+                      Save Highlight
+                    </SheetTitle>
+                    <span className="text-xs font-medium text-muted-foreground">
+                      · {HIGHLIGHT_COLORS.find((c) => c.value === selectedColor)?.name || 'Custom'}
+                    </span>
+                  </div>
+                  <SheetDescription className="sr-only">
+                    Add a note or adjust color and visibility for your saved highlight
+                  </SheetDescription>
+                </SheetHeader>
+              </div>
+
+              <div className="flex-1 min-h-0 overflow-y-auto px-4 py-3 space-y-3">
+                  <div className="rounded-2xl px-3.5 py-2.5 bg-muted/25 border border-border/50 max-h-24 overflow-y-auto">
+                    <p className="italic text-sm leading-relaxed font-serif text-foreground">
+                      <span
+                        className="px-1 py-0.5 rounded-sm [box-decoration-break:clone] [-webkit-box-decoration-break:clone]"
+                        style={{
+                          backgroundColor: hexToRgba(selectedColor, 0.38),
+                          borderBottom: `2px solid ${selectedColor}`,
+                        }}
+                      >
+                        &ldquo;{selectedText}&rdquo;
+                      </span>
+                    </p>
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-2.5">
+                    <div className="flex items-center gap-1.5" role="group" aria-label="Change highlight color">
+                      {HIGHLIGHT_COLORS.map((color) => {
+                        const isActive = selectedColor === color.value;
+                        return (
+                          <button
+                            key={color.value}
+                            type="button"
+                            title={color.name}
+                            aria-label={`Use ${color.name} highlight`}
+                            aria-pressed={isActive}
+                            onClick={() => handleChangeDialogColor(color.value)}
+                            className={cn(
+                              "h-9 w-9 rounded-full flex items-center justify-center border-2 transition-all",
+                              isActive
+                                ? "border-foreground scale-105 shadow-sm"
+                                : "border-transparent opacity-75 hover:opacity-100"
+                            )}
+                            style={{ backgroundColor: color.value }}
+                          >
+                            {isActive && <Check className="h-4 w-4 text-zinc-900 stroke-[2.75]" />}
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    <div className="inline-flex items-center rounded-xl bg-muted/50 p-1 border border-border/50" role="group" aria-label="Highlight visibility">
+                      <button
+                        type="button"
+                        onClick={() => setAnnotationVisibility('public')}
+                        aria-pressed={annotationVisibility === 'public'}
+                        className={cn(
+                          "h-8 px-2.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-all",
+                          annotationVisibility === 'public'
+                            ? "bg-background text-foreground shadow-sm"
+                            : "text-muted-foreground hover:text-foreground"
+                        )}
+                      >
+                        <Globe className="h-3.5 w-3.5" />
+                        Public
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setAnnotationVisibility('private')}
+                        aria-pressed={annotationVisibility === 'private'}
+                        className={cn(
+                          "h-8 px-2.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-all",
+                          annotationVisibility === 'private'
+                            ? "bg-background text-foreground shadow-sm"
+                            : "text-muted-foreground hover:text-foreground"
+                        )}
+                      >
+                        <Lock className="h-3.5 w-3.5" />
+                        Private
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <Label htmlFor="highlight-note-input" className="text-xs font-semibold text-muted-foreground">
+                      Note (optional)
+                    </Label>
+                    <Textarea
+                      id="highlight-note-input"
+                      value={annotationNote}
+                      onChange={(e) => setAnnotationNote(e.target.value)}
+                      placeholder="Add a thought about this passage..."
+                      className="bg-muted/30 border border-border/50 rounded-xl text-sm p-3 min-h-[70px] max-h-[120px] resize-none focus-visible:ring-primary/25"
+                    />
+                  </div>
+              </div>
+
+              <div className="shrink-0 px-4 py-3 pb-[max(0.85rem,env(safe-area-inset-bottom))] border-t border-border/50 bg-background/95 flex items-center gap-2.5">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => handleAnnotationDialogOpenChange(false)}
+                  className="h-11 rounded-xl px-4 text-sm font-semibold"
+                >
+                  Cancel
+                </Button>
+                <Button
+                  type="button"
+                  onClick={saveAnnotation}
+                  disabled={isSavingAnnotation || isOffline}
+                  className="h-11 flex-1 rounded-xl bg-primary text-primary-foreground font-semibold text-sm shadow-md gap-2"
+                >
+                  {isSavingAnnotation ? (
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                  ) : (
+                    <Sparkles className="h-4 w-4" />
+                  )}
+                  Save Highlight
+                </Button>
               </div>
           </SheetContent>
       </Sheet>
@@ -2869,6 +3448,13 @@ export default function ChapterReaderClient({ storyId, chapterId }: { storyId: s
         /* Remove any trailing blank spacing at the end of chapter text */
         .ProseMirror { margin-bottom: 0 !important; padding-bottom: 0 !important; }
         .ProseMirror > *:last-child { margin-bottom: 0 !important; padding-bottom: 0 !important; }
+        .ProseMirror mark {
+            color: #18181b !important;
+            border-radius: 0.25rem;
+            padding: 0.04em 0.14em;
+            box-decoration-break: clone;
+            -webkit-box-decoration-break: clone;
+        }
         /* Dynamic Discussion Node Visibility */
         .ProseMirror p { cursor: pointer; }
         .discussion-node {
