@@ -109,9 +109,13 @@ export interface User {
     immersiveFocus?: boolean;
     fontSizeMultiplier?: string;
     hapticFeedback?: boolean;
-    toolbarStyle?: 'obsidian' | 'crystal' | 'classic';
+    toolbarStyle?: 'obsidian' | 'crystal' | 'clear-tint' | 'azure-frost' | 'aurora-glass' | 'classic';
     toolbarTintColor?: string;
     toolbarSurfaceColor?: string;
+    toolbarIconStyle?: 'solid-glass' | 'outlined' | 'duotone-glass';
+    toolbarLayout?: 'capsule' | 'split-search' | 'compact-pill';
+    toolbarShowLabels?: boolean;
+    toolbarGlassIntensity?: 'subtle' | 'balanced' | 'vivid';
   };
   readerSettings?: {
     swipeToNavigate: boolean;

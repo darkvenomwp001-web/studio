@@ -1,11 +1,25 @@
 import type { CSSProperties } from 'react';
 
-export type ToolbarStyle = 'obsidian' | 'crystal' | 'classic';
+export type ToolbarStyle =
+  | 'obsidian'
+  | 'crystal'
+  | 'clear-tint'
+  | 'azure-frost'
+  | 'aurora-glass'
+  | 'classic';
+
+export type ToolbarIconStyle = 'solid-glass' | 'outlined' | 'duotone-glass';
+export type ToolbarLayout = 'capsule' | 'split-search' | 'compact-pill';
+export type ToolbarGlassIntensity = 'subtle' | 'balanced' | 'vivid';
 
 export interface ToolbarAppearanceConfig {
   toolbarStyle: ToolbarStyle;
   toolbarTintColor: string;
   toolbarSurfaceColor: string;
+  toolbarIconStyle: ToolbarIconStyle;
+  toolbarLayout: ToolbarLayout;
+  toolbarShowLabels: boolean;
+  toolbarGlassIntensity: ToolbarGlassIntensity;
 }
 
 export const TOOLBAR_STORAGE_KEY = 'dvhideout_toolbar_appearance';
@@ -15,7 +29,24 @@ export const DEFAULT_TOOLBAR_APPEARANCE: ToolbarAppearanceConfig = {
   toolbarStyle: 'obsidian',
   toolbarTintColor: '',
   toolbarSurfaceColor: '',
+  toolbarIconStyle: 'solid-glass',
+  toolbarLayout: 'capsule',
+  toolbarShowLabels: true,
+  toolbarGlassIntensity: 'vivid',
 };
+
+const VALID_STYLES: ToolbarStyle[] = [
+  'obsidian',
+  'crystal',
+  'clear-tint',
+  'azure-frost',
+  'aurora-glass',
+  'classic',
+];
+
+const VALID_ICON_STYLES: ToolbarIconStyle[] = ['solid-glass', 'outlined', 'duotone-glass'];
+const VALID_LAYOUTS: ToolbarLayout[] = ['capsule', 'split-search', 'compact-pill'];
+const VALID_INTENSITIES: ToolbarGlassIntensity[] = ['subtle', 'balanced', 'vivid'];
 
 export interface ColorSwatchOption {
   id: string;
@@ -91,23 +122,75 @@ export function isLightColor(hex: string): boolean {
   return getRelativeLuminance(hex) > 0.45;
 }
 
+export function isLightToolbarStyle(style: ToolbarStyle): boolean {
+  return style === 'crystal' || style === 'azure-frost';
+}
+
+export function isToolbarConfigEqual(a: ToolbarAppearanceConfig, b: ToolbarAppearanceConfig): boolean {
+  return (
+    a.toolbarStyle === b.toolbarStyle &&
+    a.toolbarTintColor === b.toolbarTintColor &&
+    a.toolbarSurfaceColor === b.toolbarSurfaceColor &&
+    a.toolbarIconStyle === b.toolbarIconStyle &&
+    a.toolbarLayout === b.toolbarLayout &&
+    a.toolbarShowLabels === b.toolbarShowLabels &&
+    a.toolbarGlassIntensity === b.toolbarGlassIntensity
+  );
+}
+
+export function sanitizeToolbarPatch(
+  raw: Partial<ToolbarAppearanceConfig>,
+  fallback: ToolbarAppearanceConfig = DEFAULT_TOOLBAR_APPEARANCE
+): ToolbarAppearanceConfig {
+  const toolbarStyle: ToolbarStyle =
+    raw.toolbarStyle && VALID_STYLES.includes(raw.toolbarStyle)
+      ? raw.toolbarStyle
+      : fallback.toolbarStyle;
+
+  const toolbarIconStyle: ToolbarIconStyle =
+    raw.toolbarIconStyle && VALID_ICON_STYLES.includes(raw.toolbarIconStyle)
+      ? raw.toolbarIconStyle
+      : fallback.toolbarIconStyle;
+
+  const toolbarLayout: ToolbarLayout =
+    raw.toolbarLayout && VALID_LAYOUTS.includes(raw.toolbarLayout)
+      ? raw.toolbarLayout
+      : fallback.toolbarLayout;
+
+  const toolbarGlassIntensity: ToolbarGlassIntensity =
+    raw.toolbarGlassIntensity && VALID_INTENSITIES.includes(raw.toolbarGlassIntensity)
+      ? raw.toolbarGlassIntensity
+      : fallback.toolbarGlassIntensity;
+
+  const toolbarShowLabels =
+    typeof raw.toolbarShowLabels === 'boolean'
+      ? raw.toolbarShowLabels
+      : fallback.toolbarShowLabels;
+
+  return {
+    toolbarStyle,
+    toolbarTintColor:
+      raw.toolbarTintColor !== undefined
+        ? normalizeHexColor(raw.toolbarTintColor)
+        : fallback.toolbarTintColor,
+    toolbarSurfaceColor:
+      raw.toolbarSurfaceColor !== undefined
+        ? normalizeHexColor(raw.toolbarSurfaceColor)
+        : fallback.toolbarSurfaceColor,
+    toolbarIconStyle,
+    toolbarLayout,
+    toolbarShowLabels,
+    toolbarGlassIntensity,
+  };
+}
+
 export function loadToolbarAppearance(): ToolbarAppearanceConfig {
   if (typeof window === 'undefined') return DEFAULT_TOOLBAR_APPEARANCE;
   try {
     const raw = window.localStorage.getItem(TOOLBAR_STORAGE_KEY);
     if (!raw) return DEFAULT_TOOLBAR_APPEARANCE;
     const parsed = JSON.parse(raw) as Partial<ToolbarAppearanceConfig>;
-    const validStyle: ToolbarStyle =
-      parsed.toolbarStyle === 'obsidian' ||
-      parsed.toolbarStyle === 'crystal' ||
-      parsed.toolbarStyle === 'classic'
-        ? parsed.toolbarStyle
-        : DEFAULT_TOOLBAR_APPEARANCE.toolbarStyle;
-    return {
-      toolbarStyle: validStyle,
-      toolbarTintColor: normalizeHexColor(parsed.toolbarTintColor),
-      toolbarSurfaceColor: normalizeHexColor(parsed.toolbarSurfaceColor),
-    };
+    return sanitizeToolbarPatch(parsed, DEFAULT_TOOLBAR_APPEARANCE);
   } catch {
     return DEFAULT_TOOLBAR_APPEARANCE;
   }
@@ -117,6 +200,8 @@ export function applyToolbarDomAttributes(config: ToolbarAppearanceConfig): void
   if (typeof document === 'undefined') return;
   const root = document.documentElement;
   root.setAttribute('data-toolbar-style', config.toolbarStyle);
+  root.setAttribute('data-toolbar-icons', config.toolbarIconStyle);
+  root.setAttribute('data-toolbar-layout', config.toolbarLayout);
 }
 
 export function saveToolbarAppearance(
@@ -124,24 +209,7 @@ export function saveToolbarAppearance(
   broadcast = true
 ): ToolbarAppearanceConfig {
   const current = loadToolbarAppearance();
-  const validStyle: ToolbarStyle =
-    next.toolbarStyle === 'obsidian' ||
-    next.toolbarStyle === 'crystal' ||
-    next.toolbarStyle === 'classic'
-      ? next.toolbarStyle
-      : current.toolbarStyle;
-
-  const merged: ToolbarAppearanceConfig = {
-    toolbarStyle: validStyle,
-    toolbarTintColor:
-      next.toolbarTintColor !== undefined
-        ? normalizeHexColor(next.toolbarTintColor)
-        : current.toolbarTintColor,
-    toolbarSurfaceColor:
-      next.toolbarSurfaceColor !== undefined
-        ? normalizeHexColor(next.toolbarSurfaceColor)
-        : current.toolbarSurfaceColor,
-  };
+  const merged = sanitizeToolbarPatch(next, current);
 
   if (typeof window !== 'undefined') {
     try {
@@ -162,6 +230,26 @@ export function getToolbarInlineStyle(config: ToolbarAppearanceConfig): CSSPrope
   const style: CSSProperties = {};
   const cssVars = style as Record<string, string>;
 
+  const blurMap: Record<ToolbarGlassIntensity, string> = {
+    subtle: '16px',
+    balanced: '28px',
+    vivid: '40px',
+  };
+  const satMap: Record<ToolbarGlassIntensity, string> = {
+    subtle: '140%',
+    balanced: '185%',
+    vivid: '220%',
+  };
+  const rimMap: Record<ToolbarGlassIntensity, string> = {
+    subtle: '0.65',
+    balanced: '0.9',
+    vivid: '1',
+  };
+
+  cssVars['--tb-blur'] = blurMap[config.toolbarGlassIntensity];
+  cssVars['--tb-sat'] = satMap[config.toolbarGlassIntensity];
+  cssVars['--tb-rim-strength'] = rimMap[config.toolbarGlassIntensity];
+
   const tintRgb = config.toolbarTintColor ? hexToRgb(config.toolbarTintColor) : null;
   if (tintRgb) {
     cssVars['--tb-tint'] = config.toolbarTintColor;
@@ -174,8 +262,8 @@ export function getToolbarInlineStyle(config: ToolbarAppearanceConfig): CSSPrope
     const light = isLightColor(config.toolbarSurfaceColor);
     cssVars['--tb-surface-rgb'] = `${surfaceRgb.r} ${surfaceRgb.g} ${surfaceRgb.b}`;
     cssVars['--tb-ink'] = light ? '#0f172a' : '#f8fafc';
-    cssVars['--tb-ink-muted'] = light ? 'rgba(15, 23, 42, 0.58)' : 'rgba(248, 250, 252, 0.62)';
-    cssVars['--tb-border-custom'] = light ? 'rgba(15, 23, 42, 0.14)' : 'rgba(255, 255, 255, 0.2)';
+    cssVars['--tb-ink-muted'] = light ? 'rgba(15, 23, 42, 0.58)' : 'rgba(248, 250, 252, 0.66)';
+    cssVars['--tb-border-custom'] = light ? 'rgba(15, 23, 42, 0.14)' : 'rgba(255, 255, 255, 0.24)';
   }
 
   return style;

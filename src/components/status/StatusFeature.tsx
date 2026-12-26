@@ -151,6 +151,56 @@ function pickActiveProfileNote(
   return active[0] || null;
 }
 
+function stripUndefinedDeep<T>(value: T): T {
+  if (value === null || value === undefined || typeof value !== 'object') {
+    return value;
+  }
+  if (
+    value instanceof Timestamp ||
+    value instanceof Date ||
+    typeof (value as any).toMillis === 'function' ||
+    typeof (value as any)._methodName === 'string'
+  ) {
+    return value;
+  }
+  if (Array.isArray(value)) {
+    return value
+      .filter((item) => item !== undefined)
+      .map((item) => stripUndefinedDeep(item)) as unknown as T;
+  }
+  const proto = Object.getPrototypeOf(value);
+  if (proto !== Object.prototype && proto !== null) {
+    return value;
+  }
+  const result: Record<string, any> = {};
+  for (const [k, v] of Object.entries(value as Record<string, any>)) {
+    if (v !== undefined) {
+      result[k] = stripUndefinedDeep(v);
+    }
+  }
+  return result as T;
+}
+
+function normalizeNoteMediaUrl(rawUrl: string): string {
+  const trimmed = rawUrl.trim();
+  try {
+    const u = new URL(trimmed);
+    const host = u.hostname.toLowerCase();
+    if (host.includes('giphy.com') && !host.startsWith('media')) {
+      const pathParts = u.pathname.split('/').filter(Boolean);
+      const lastSeg = pathParts[pathParts.length - 1] || '';
+      const dashParts = lastSeg.split('-');
+      const giphyId = dashParts[dashParts.length - 1];
+      if (giphyId && /^[a-zA-Z0-9]+$/.test(giphyId)) {
+        return `https://media.giphy.com/media/${giphyId}/giphy.gif`;
+      }
+    }
+    return u.toString();
+  } catch {
+    return trimmed;
+  }
+}
+
 function buildSongMetaFromSong(song: Song): SongMeta {
   return {
     id: song.id,
@@ -158,7 +208,7 @@ function buildSongMetaFromSong(song: Song): SongMeta {
     artist: song.artist,
     cover: song.cover || null,
     previewUrl: song.previewUrl || null,
-    durationSec: song.durationSec,
+    durationSec: typeof song.durationSec === 'number' && Number.isFinite(song.durationSec) ? song.durationSec : null,
     youtubeVideoId: song.youtubeVideoId || null,
     clipStartSec: 0,
     lyrics: Array.isArray(song.lyrics) ? song.lyrics.slice(0, 120) : [],
@@ -335,6 +385,7 @@ export function NoteComposerDialog({
   const [isDeleting, setIsDeleting] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const wasOpenRef = useRef(false);
 
   // Merge user Firestore stickers + localStorage stickers smoothly
   useEffect(() => {
@@ -354,7 +405,15 @@ export function NoteComposerDialog({
   }, [user?.id, user?.customNoteStickers, open]);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      wasOpenRef.current = false;
+      return;
+    }
+    if (wasOpenRef.current) {
+      return;
+    }
+    wasOpenRef.current = true;
+
     setText(existingNote?.note || '');
     setSelectedSong(existingNote?.songMeta || null);
 
@@ -456,9 +515,10 @@ export function NoteComposerDialog({
   const handleImportUrl = async () => {
     const clean = importUrlValue.trim();
     if (!clean || !user?.id) return;
+    const normalizedUrl = normalizeNoteMediaUrl(clean);
     let parsed: URL;
     try {
-      parsed = new URL(clean);
+      parsed = new URL(normalizedUrl);
       if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
         throw new Error('Invalid URL');
       }
@@ -471,9 +531,10 @@ export function NoteComposerDialog({
       return;
     }
 
+    const finalUrl = parsed.toString();
     const newSticker: CustomNoteSticker = {
       id: `stk-${Date.now()}`,
-      imageUrl: parsed.toString(),
+      imageUrl: finalUrl,
       label: 'Saved Sticker',
       createdAt: new Date().toISOString(),
     };
@@ -506,7 +567,9 @@ export function NoteComposerDialog({
     setSelectedSong(buildSongMetaFromSong(song));
   };
 
-  const canSubmit = Boolean(text.trim() || selectedSong || selectedMediaSticker);
+  const activeSong = mode === 'music' ? selectedSong : null;
+  const activeMediaSticker = mode === 'sticker' ? selectedMediaSticker : null;
+  const canSubmit = Boolean(text.trim() || activeSong || activeMediaSticker);
 
   const handleSave = async () => {
     if (!user || user.isAnonymous || !db) {
@@ -521,41 +584,41 @@ export function NoteComposerDialog({
     setIsSaving(true);
     try {
       const expiresAt = Timestamp.fromDate(new Date(Date.now() + 24 * 60 * 60 * 1000));
-      const noteKind: 'text' | 'music' | 'sticker' | 'gif' = selectedSong
+      const noteKind: 'text' | 'music' | 'sticker' | 'gif' = activeSong
         ? 'music'
-        : selectedMediaSticker
-          ? selectedMediaSticker.isGif
+        : activeMediaSticker
+          ? activeMediaSticker.isGif
             ? 'gif'
             : 'sticker'
           : 'text';
 
-      const payload: Record<string, any> = {
+      const payload: Record<string, any> = stripUndefinedDeep({
         authorId: user.id,
         authorInfo: {
           id: user.id,
-          username: user.username,
-          displayName: user.displayName || user.username,
+          username: user.username || 'user',
+          displayName: user.displayName || user.username || 'User',
           avatarUrl: user.avatarUrl || '',
         },
         note: text.trim().slice(0, MAX_NOTE_LENGTH),
         isProfileNote: true,
         noteKind,
-        noteGifUrl: selectedMediaSticker?.imageUrl || null,
-        noteSticker: selectedMediaSticker
+        noteGifUrl: activeMediaSticker?.imageUrl || null,
+        noteSticker: activeMediaSticker
           ? {
-              id: selectedMediaSticker.id,
-              imageUrl: selectedMediaSticker.imageUrl,
-              label: selectedMediaSticker.label || 'Sticker',
+              id: activeMediaSticker.id,
+              imageUrl: activeMediaSticker.imageUrl,
+              label: activeMediaSticker.label || 'Sticker',
             }
           : null,
-        songMeta: selectedSong || null,
-        songUrl: selectedSong?.previewUrl || null,
+        songMeta: activeSong || null,
+        songUrl: activeSong?.previewUrl || null,
         status: 'published',
         visibility: 'public',
         isHidden: false,
         expiresAt,
         updatedAt: serverTimestamp(),
-      };
+      });
 
       const canonicalId = getProfileNoteDocId(user.id);
       const isUpdatingExisting = Boolean(existingNote?.id);
@@ -659,22 +722,22 @@ export function NoteComposerDialog({
                         authorId: user?.id || '',
                         authorInfo: { id: user?.id || '', username: user?.username || 'you' },
                         note: text.trim(),
-                        noteKind: selectedSong
+                        noteKind: activeSong
                           ? 'music'
-                          : selectedMediaSticker
-                            ? selectedMediaSticker.isGif
+                          : activeMediaSticker
+                            ? activeMediaSticker.isGif
                               ? 'gif'
                               : 'sticker'
                             : 'text',
-                        noteGifUrl: selectedMediaSticker?.imageUrl || null,
-                        noteSticker: selectedMediaSticker
+                        noteGifUrl: activeMediaSticker?.imageUrl || null,
+                        noteSticker: activeMediaSticker
                           ? {
-                              id: selectedMediaSticker.id,
-                              imageUrl: selectedMediaSticker.imageUrl,
-                              label: selectedMediaSticker.label,
+                              id: activeMediaSticker.id,
+                              imageUrl: activeMediaSticker.imageUrl,
+                              label: activeMediaSticker.label,
                             }
                           : null,
-                        songMeta: selectedSong,
+                        songMeta: activeSong,
                         status: 'published',
                         visibility: 'public',
                         createdAt: null,
@@ -875,7 +938,13 @@ export function NoteComposerDialog({
                       <Input
                         value={importUrlValue}
                         onChange={(e) => setImportUrlValue(e.target.value)}
-                        placeholder="Paste GIF or sticker image URL..."
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            void handleImportUrl();
+                          }
+                        }}
+                        placeholder="Paste GIF or sticker image URL (Giphy supported)..."
                         className="h-9 rounded-xl text-xs bg-muted/30"
                       />
                       <Button
@@ -1175,26 +1244,55 @@ export function ProfileNoteBubble({
 
   useEffect(() => {
     const activeDb = db;
-    if (!activeDb || !profileUserId) return;
-    // True single-field query on authorId so no composite Firestore index is required.
+    if (!activeDb || !profileUserId) {
+      setNote(null);
+      return;
+    }
+
+    setNote(null);
+    let canonicalDoc: StatusUpdate | null = null;
+    let legacyDocs: StatusUpdate[] = [];
+
+    const syncPicked = () => {
+      const candidates = canonicalDoc ? [canonicalDoc, ...legacyDocs] : legacyDocs;
+      setNote(pickActiveProfileNote(candidates, profileUserId));
+    };
+
+    const canonicalRef = doc(activeDb, 'statusUpdates', getProfileNoteDocId(profileUserId));
+    const unsubCanonical = onSnapshot(
+      canonicalRef,
+      (snap) => {
+        canonicalDoc = snap.exists()
+          ? ({ id: snap.id, ...snap.data() } as StatusUpdate)
+          : null;
+        syncPicked();
+      },
+      (err) => {
+        console.warn('Could not load canonical profile note:', err?.code || err?.message);
+      }
+    );
+
     const q = query(
       collection(activeDb, 'statusUpdates'),
       where('authorId', '==', profileUserId),
       limit(50)
     );
 
-    const unsub = onSnapshot(
+    const unsubLegacy = onSnapshot(
       q,
       (snap) => {
-        const docs = snap.docs.map((d) => ({ id: d.id, ...d.data() } as StatusUpdate));
-        setNote(pickActiveProfileNote(docs, profileUserId));
+        legacyDocs = snap.docs.map((d) => ({ id: d.id, ...d.data() } as StatusUpdate));
+        syncPicked();
       },
       (err) => {
-        console.warn('Could not load profile note:', err?.code || err?.message);
+        console.warn('Could not load profile note list:', err?.code || err?.message);
       }
     );
 
-    return () => unsub();
+    return () => {
+      unsubCanonical();
+      unsubLegacy();
+    };
   }, [profileUserId]);
 
   if (!note && (!isOwnProfile || !user || user.isAnonymous)) return null;
@@ -1340,7 +1438,6 @@ export default function StatusFeature() {
         )
         .sort((a, b) => toMillis(b.expiresAt) - toMillis(a.expiresAt));
       setAllItems(liveItems);
-      setOptimisticOwnNote(undefined);
       setIsLoading(false);
     };
 
@@ -1353,7 +1450,7 @@ export default function StatusFeature() {
       where('isHidden', '==', false),
       where('expiresAt', '>', now),
       orderBy('expiresAt', 'desc'),
-      limit(80)
+      limit(100)
     );
 
     const unsubPublished = onSnapshot(
@@ -1369,7 +1466,7 @@ export default function StatusFeature() {
               collection(activeDb, 'statusUpdates'),
               where('status', '==', 'published'),
               where('isHidden', '==', false),
-              limit(80)
+              limit(100)
             ),
             (fallbackSnap) => handleDocs(fallbackSnap.docs),
             () => setIsLoading(false)
@@ -1386,13 +1483,38 @@ export default function StatusFeature() {
     };
   }, [user?.id, user?.isAnonymous, authLoading]);
 
-  // Direct single-field subscription for the signed-in user's own note so Home and Profile stay synced 1:1.
+  // Direct subscription for the signed-in user's canonical note doc + legacy fallback so Home and Profile stay synced 1:1.
   useEffect(() => {
     const activeDb = db;
     if (authLoading || !user?.id || user.isAnonymous || !activeDb || !auth?.currentUser) {
       setOwnNoteFromSub(undefined);
       return;
     }
+
+    let canonicalDoc: StatusUpdate | null = null;
+    let legacyDocs: StatusUpdate[] = [];
+
+    const syncOwn = (hasPendingWrites: boolean) => {
+      const candidates = canonicalDoc ? [canonicalDoc, ...legacyDocs] : legacyDocs;
+      setOwnNoteFromSub(pickActiveProfileNote(candidates, user.id));
+      if (!hasPendingWrites) {
+        setOptimisticOwnNote(undefined);
+      }
+    };
+
+    const canonicalRef = doc(activeDb, 'statusUpdates', getProfileNoteDocId(user.id));
+    const unsubCanonical = onSnapshot(
+      canonicalRef,
+      (snap) => {
+        canonicalDoc = snap.exists()
+          ? ({ id: snap.id, ...snap.data() } as StatusUpdate)
+          : null;
+        syncOwn(snap.metadata.hasPendingWrites);
+      },
+      (err) => {
+        console.warn('Could not sync canonical profile note:', err?.code || err?.message);
+      }
+    );
 
     const ownQ = query(
       collection(activeDb, 'statusUpdates'),
@@ -1403,16 +1525,18 @@ export default function StatusFeature() {
     const unsubOwn = onSnapshot(
       ownQ,
       (snap) => {
-        const docs = snap.docs.map((d) => ({ id: d.id, ...d.data() } as StatusUpdate));
-        setOwnNoteFromSub(pickActiveProfileNote(docs, user.id));
-        setOptimisticOwnNote(undefined);
+        legacyDocs = snap.docs.map((d) => ({ id: d.id, ...d.data() } as StatusUpdate));
+        syncOwn(snap.metadata.hasPendingWrites);
       },
       (err) => {
-        console.warn('Could not sync own profile note:', err?.code || err?.message);
+        console.warn('Could not sync own profile note list:', err?.code || err?.message);
       }
     );
 
-    return () => unsubOwn();
+    return () => {
+      unsubCanonical();
+      unsubOwn();
+    };
   }, [user?.id, user?.isAnonymous, authLoading]);
 
   const { groupedStatuses, notesByUser, bubbleOrder, ownNote } = useMemo(() => {

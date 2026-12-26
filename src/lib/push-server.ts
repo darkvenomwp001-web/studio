@@ -74,7 +74,7 @@ function parseServiceAccountJson(raw?: string): Record<string, any> | null {
   return parsed;
 }
 
-function getAdminApp(): App | null {
+export function getAdminApp(): App | null {
   if (adminInitAttempted) return cachedAdminApp;
   try {
     const existing = getApps().find((a) => a.name === 'push-admin');

@@ -17,10 +17,10 @@ import {
   DEFAULT_TOOLBAR_APPEARANCE,
   TOOLBAR_EVENT_NAME,
   TOOLBAR_STORAGE_KEY,
+  isToolbarConfigEqual,
   loadToolbarAppearance,
-  normalizeHexColor,
+  sanitizeToolbarPatch,
   type ToolbarAppearanceConfig,
-  type ToolbarStyle,
 } from '@/lib/toolbarAppearance';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -159,7 +159,7 @@ export default function LibraryPage() {
     const handleToolbarEvent = (event: Event) => {
       const customEvent = event as CustomEvent<ToolbarAppearanceConfig>;
       if (customEvent.detail) {
-        setToolbarConfig(customEvent.detail);
+        setToolbarConfig(sanitizeToolbarPatch(customEvent.detail));
       } else {
         setToolbarConfig(loadToolbarAppearance());
       }
@@ -179,36 +179,44 @@ export default function LibraryPage() {
     };
   }, []);
 
-  const userToolbarStyle = user?.appearanceSettings?.toolbarStyle;
-  const userToolbarTint = user?.appearanceSettings?.toolbarTintColor;
-  const userToolbarSurface = user?.appearanceSettings?.toolbarSurfaceColor;
-
+  const appearancePrefs = user?.appearanceSettings;
   useEffect(() => {
-    if (!userToolbarStyle && userToolbarTint === undefined && userToolbarSurface === undefined) return;
+    if (!appearancePrefs) return;
+    if (
+      !appearancePrefs.toolbarStyle &&
+      appearancePrefs.toolbarTintColor === undefined &&
+      appearancePrefs.toolbarSurfaceColor === undefined &&
+      !appearancePrefs.toolbarIconStyle &&
+      !appearancePrefs.toolbarLayout &&
+      appearancePrefs.toolbarShowLabels === undefined &&
+      !appearancePrefs.toolbarGlassIntensity
+    ) {
+      return;
+    }
     setToolbarConfig((prev) => {
-      const nextStyle: ToolbarStyle =
-        userToolbarStyle === 'obsidian' || userToolbarStyle === 'crystal' || userToolbarStyle === 'classic'
-          ? userToolbarStyle
-          : prev.toolbarStyle;
-      const nextTint = userToolbarTint !== undefined ? normalizeHexColor(userToolbarTint) : prev.toolbarTintColor;
-      const nextSurface =
-        userToolbarSurface !== undefined ? normalizeHexColor(userToolbarSurface) : prev.toolbarSurfaceColor;
-
-      if (
-        prev.toolbarStyle === nextStyle &&
-        prev.toolbarTintColor === nextTint &&
-        prev.toolbarSurfaceColor === nextSurface
-      ) {
-        return prev;
-      }
-
-      return {
-        toolbarStyle: nextStyle,
-        toolbarTintColor: nextTint,
-        toolbarSurfaceColor: nextSurface,
-      };
+      const next = sanitizeToolbarPatch(
+        {
+          toolbarStyle: appearancePrefs.toolbarStyle,
+          toolbarTintColor: appearancePrefs.toolbarTintColor,
+          toolbarSurfaceColor: appearancePrefs.toolbarSurfaceColor,
+          toolbarIconStyle: appearancePrefs.toolbarIconStyle,
+          toolbarLayout: appearancePrefs.toolbarLayout,
+          toolbarShowLabels: appearancePrefs.toolbarShowLabels,
+          toolbarGlassIntensity: appearancePrefs.toolbarGlassIntensity,
+        },
+        prev
+      );
+      return isToolbarConfigEqual(prev, next) ? prev : next;
     });
-  }, [userToolbarStyle, userToolbarTint, userToolbarSurface]);
+  }, [
+    appearancePrefs?.toolbarStyle,
+    appearancePrefs?.toolbarTintColor,
+    appearancePrefs?.toolbarSurfaceColor,
+    appearancePrefs?.toolbarIconStyle,
+    appearancePrefs?.toolbarLayout,
+    appearancePrefs?.toolbarShowLabels,
+    appearancePrefs?.toolbarGlassIntensity,
+  ]);
 
   // Custom library organization metadata (Archive, Starred, Reading Lists, Shelf Notes)
   const [meta, setMeta] = useState<LibraryMeta>({

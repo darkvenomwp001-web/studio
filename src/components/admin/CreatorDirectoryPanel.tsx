@@ -7,30 +7,41 @@ import { useAuth } from '@/hooks/useAuth';
 import {
   addDoc,
   collection,
+  deleteDoc,
   doc,
+  getDocs,
   limit,
   onSnapshot,
   query,
   serverTimestamp,
   updateDoc,
+  where,
+  writeBatch,
+  type Query,
 } from 'firebase/firestore';
 import type { User as AppUser } from '@/types';
 import {
   AlertCircle,
   Ban,
   CheckCircle2,
+  CheckSquare,
   Download,
   ExternalLink,
+  Info,
   Loader2,
+  RefreshCw,
   Search,
   Send,
   ShieldCheck,
+  Trash2,
   UserCog,
+  X,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Label } from '@/components/ui/label';
+import { Checkbox } from '@/components/ui/checkbox';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import {
   Select,
@@ -54,6 +65,13 @@ import { cn } from '@/lib/utils';
 
 type DirectoryFilter = 'all' | 'reader' | 'writer' | 'moderator' | 'verified' | 'banned';
 
+interface SyncOrphanAccount {
+  id: string;
+  username: string;
+  displayName: string;
+  email?: string;
+}
+
 function sanitizeCsvCell(val: unknown): string {
   const str = String(val ?? '').replace(/"/g, '""');
   const safe = /^[=+\-@\t\r]/.test(str) ? `'${str}` : str;
@@ -66,6 +84,68 @@ function describeDirectoryError(err: unknown): string {
     return 'Permission denied. Sign in with the owner UID and ensure firestore.rules are deployed.';
   }
   return (err as { message?: string })?.message || code || 'Unexpected Firestore error.';
+}
+
+async function deleteFirestoreQueryMatches(q: Query): Promise<number> {
+  if (!db) return 0;
+  try {
+    const snap = await getDocs(q);
+    if (snap.empty) return 0;
+    let deleted = 0;
+    for (let i = 0; i < snap.docs.length; i += 350) {
+      const batch = writeBatch(db);
+      const chunk = snap.docs.slice(i, i + 350);
+      for (const d of chunk) {
+        batch.delete(d.ref);
+        deleted++;
+      }
+      await batch.commit();
+    }
+    return deleted;
+  } catch {
+    return 0;
+  }
+}
+
+async function purgeUserRecordEverywhere(uid: string, removeContent: boolean): Promise<void> {
+  if (!db) throw new Error('Firestore unavailable');
+
+  await deleteDoc(doc(db, 'users', uid));
+  await deleteDoc(doc(db, 'writerRequests', uid)).catch(() => {});
+  await deleteDoc(doc(db, 'statusUpdates', `profile_note_${uid}`)).catch(() => {});
+
+  await deleteFirestoreQueryMatches(
+    query(collection(db, 'statusUpdates'), where('authorId', '==', uid), limit(200))
+  );
+
+  if (removeContent) {
+    await Promise.all([
+      deleteFirestoreQueryMatches(
+        query(collection(db, 'stories'), where('author.id', '==', uid), limit(200))
+      ),
+      deleteFirestoreQueryMatches(
+        query(collection(db, 'feedPosts'), where('author.id', '==', uid), limit(300))
+      ),
+      deleteFirestoreQueryMatches(
+        query(collection(db, 'comments'), where('user.id', '==', uid), limit(300))
+      ),
+      deleteFirestoreQueryMatches(
+        query(collection(db, 'annotations'), where('userId', '==', uid), limit(300))
+      ),
+      deleteFirestoreQueryMatches(
+        query(collection(db, 'notifications'), where('userId', '==', uid), limit(300))
+      ),
+      deleteFirestoreQueryMatches(
+        query(collection(db, 'notifications'), where('actor.id', '==', uid), limit(300))
+      ),
+      deleteFirestoreQueryMatches(
+        query(collection(db, 'announcements'), where('author.id', '==', uid), limit(150))
+      ),
+      deleteFirestoreQueryMatches(
+        query(collection(db, 'globalChatMessages'), where('author.id', '==', uid), limit(300))
+      ),
+    ]);
+  }
 }
 
 interface CreatorDirectoryPanelProps {
@@ -94,6 +174,18 @@ export default function CreatorDirectoryPanel({
   const [bioDraft, setBioDraft] = useState('');
   const [noticeDraft, setNoticeDraft] = useState('');
   const [savingInspector, setSavingInspector] = useState(false);
+
+  // Cleanup & Auth Sync state
+  const [cleanupMode, setCleanupMode] = useState(false);
+  const [selectedUids, setSelectedUids] = useState<Record<string, boolean>>({});
+  const [pendingDeleteTargets, setPendingDeleteTargets] = useState<AppUser[]>([]);
+  const [removeUserContent, setRemoveUserContent] = useState(true);
+  const [isPurging, setIsPurging] = useState(false);
+
+  const [isSyncingAuth, setIsSyncingAuth] = useState(false);
+  const [syncNotice, setSyncNotice] = useState<string | null>(null);
+  const [syncOrphans, setSyncOrphans] = useState<SyncOrphanAccount[] | null>(null);
+  const [isPurgingOrphans, setIsPurgingOrphans] = useState(false);
 
   const usingExternal = externalUsers !== undefined;
   const users = usingExternal ? externalUsers : internalUsers;
@@ -155,6 +247,43 @@ export default function CreatorDirectoryPanel({
       );
     });
   }, [users, filter, searchQuery]);
+
+  const selectableFilteredUsers = useMemo(
+    () => filteredUsers.filter((u) => !isAppOwner(u)),
+    [filteredUsers]
+  );
+
+  const selectedAccounts = useMemo(
+    () => users.filter((u) => !isAppOwner(u) && selectedUids[u.id]),
+    [users, selectedUids]
+  );
+
+  const toggleSelectUser = (uid: string) => {
+    setSelectedUids((prev) => ({ ...prev, [uid]: !prev[uid] }));
+  };
+
+  const handleSelectAllFiltered = () => {
+    const allSelected =
+      selectableFilteredUsers.length > 0 &&
+      selectableFilteredUsers.every((u) => Boolean(selectedUids[u.id]));
+    if (allSelected) {
+      setSelectedUids((prev) => {
+        const next = { ...prev };
+        selectableFilteredUsers.forEach((u) => {
+          delete next[u.id];
+        });
+        return next;
+      });
+    } else {
+      setSelectedUids((prev) => {
+        const next = { ...prev };
+        selectableFilteredUsers.forEach((u) => {
+          next[u.id] = true;
+        });
+        return next;
+      });
+    }
+  };
 
   const sendAdminNotice = async (targetUserId: string, message: string, link = `/profile/${targetUserId}`) => {
     const activeDb = db;
@@ -275,6 +404,108 @@ export default function CreatorDirectoryPanel({
     }
   };
 
+  const handleConfirmPurgeAccounts = async () => {
+    if (pendingDeleteTargets.length === 0 || !auth?.currentUser) return;
+    setIsPurging(true);
+    let deletedCount = 0;
+    try {
+      for (const account of pendingDeleteTargets) {
+        if (isAppOwner(account)) continue;
+        await purgeUserRecordEverywhere(account.id, removeUserContent);
+        deletedCount++;
+      }
+      setSelectedUids({});
+      setPendingDeleteTargets([]);
+      setCleanupMode(false);
+      toast({
+        title:
+          deletedCount === 1
+            ? 'Deleted account removed across app'
+            : `Removed ${deletedCount} accounts across app`,
+      });
+    } catch (err) {
+      toast({
+        title: 'Cleanup failed',
+        description: describeDirectoryError(err),
+        variant: 'destructive',
+      });
+    } finally {
+      setIsPurging(false);
+    }
+  };
+
+  const handleSyncWithFirebaseAuth = async () => {
+    if (!auth?.currentUser) return;
+    setIsSyncingAuth(true);
+    setSyncNotice(null);
+    try {
+      const token = await auth.currentUser.getIdToken();
+      const res = await fetch('/api/admin/sync-auth-users', {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data?.error || 'Could not scan Firebase Auth accounts.');
+      }
+
+      if (!data.configured) {
+        setSyncNotice(
+          'Deleting a user in Firebase Authentication only removes their login—their old Firestore profile stays visible until removed here. Server auto-sync needs FIREBASE_SERVICE_ACCOUNT_KEY, or you can select and remove those deleted accounts below right now.'
+        );
+        setCleanupMode(true);
+        return;
+      }
+
+      const orphans: SyncOrphanAccount[] = Array.isArray(data.orphans) ? data.orphans : [];
+      if (orphans.length === 0) {
+        toast({ title: 'Everything is in sync', description: 'No orphaned deleted accounts found.' });
+      } else {
+        setSyncOrphans(orphans);
+      }
+    } catch (err: any) {
+      toast({
+        title: 'Sync check failed',
+        description: err?.message || 'Unable to inspect Firebase Auth users.',
+        variant: 'destructive',
+      });
+    } finally {
+      setIsSyncingAuth(false);
+    }
+  };
+
+  const handlePurgeServerOrphans = async () => {
+    if (!auth?.currentUser || !syncOrphans?.length) return;
+    setIsPurgingOrphans(true);
+    try {
+      const token = await auth.currentUser.getIdToken();
+      const res = await fetch('/api/admin/sync-auth-users', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ removeContent: removeUserContent }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data?.error || 'Failed to purge orphaned accounts.');
+      }
+      setSyncOrphans(null);
+      toast({
+        title: `Removed ${data.removedUsers || 0} deleted account(s)`,
+        description: 'Leftover profiles and content are now cleaned across the app.',
+      });
+    } catch (err: any) {
+      toast({
+        title: 'Could not clean up accounts',
+        description: err?.message || 'Please try again.',
+        variant: 'destructive',
+      });
+    } finally {
+      setIsPurgingOrphans(false);
+    }
+  };
+
   const handleExportCsv = () => {
     const headers = ['UID', 'Username', 'DisplayName', 'Role', 'WriterStatus', 'Verified', 'Suspended', 'XP', 'Level', 'Followers'];
     const rows = filteredUsers.map((u) => [
@@ -301,7 +532,7 @@ export default function CreatorDirectoryPanel({
 
   return (
     <div className="space-y-3">
-      {/* Compact Toolbar: Search + Filters + Safe CSV Export */}
+      {/* Compact Toolbar: Search + Cleanup / Auth Sync + Filters + Safe CSV Export */}
       <div className="rounded-xl border border-border/50 bg-card/70 backdrop-blur-md p-3 space-y-2.5">
         <div className="flex flex-col sm:flex-row gap-2">
           <div className="relative flex-1">
@@ -313,15 +544,43 @@ export default function CreatorDirectoryPanel({
               className="pl-9 h-9 rounded-lg text-sm"
             />
           </div>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={handleExportCsv}
-            className="h-9 rounded-lg gap-1.5 text-xs font-semibold shrink-0"
-          >
-            <Download className="h-3.5 w-3.5" /> Export CSV ({filteredUsers.length})
-          </Button>
+          <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={isSyncingAuth}
+              onClick={handleSyncWithFirebaseAuth}
+              className="h-9 rounded-lg gap-1.5 text-xs font-semibold"
+            >
+              {isSyncingAuth ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
+              Sync Auth
+            </Button>
+            <Button
+              type="button"
+              variant={cleanupMode ? 'secondary' : 'outline'}
+              size="sm"
+              onClick={() => {
+                setCleanupMode((prev) => {
+                  if (prev) setSelectedUids({});
+                  return !prev;
+                });
+              }}
+              className="h-9 rounded-lg gap-1.5 text-xs font-semibold"
+            >
+              <CheckSquare className="h-3.5 w-3.5" />
+              {cleanupMode ? 'Done Selecting' : 'Clean Up'}
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={handleExportCsv}
+              className="h-9 rounded-lg gap-1.5 text-xs font-semibold"
+            >
+              <Download className="h-3.5 w-3.5" /> CSV ({filteredUsers.length})
+            </Button>
+          </div>
         </div>
 
         <div className="flex flex-wrap gap-1.5">
@@ -350,6 +609,60 @@ export default function CreatorDirectoryPanel({
             </button>
           ))}
         </div>
+
+        {syncNotice && (
+          <div className="rounded-lg border border-amber-500/35 bg-amber-500/10 px-3 py-2 text-xs text-amber-800 dark:text-amber-300 flex items-start justify-between gap-2">
+            <div className="flex items-start gap-2">
+              <Info className="h-4 w-4 shrink-0 mt-0.5" />
+              <span>{syncNotice}</span>
+            </div>
+            <button
+              type="button"
+              aria-label="Dismiss notice"
+              onClick={() => setSyncNotice(null)}
+              className="shrink-0 opacity-75 hover:opacity-100"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        )}
+
+        {cleanupMode && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-border/60 bg-muted/50 px-3 py-2">
+            <div className="flex items-center gap-2 text-xs">
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={handleSelectAllFiltered}
+                className="h-7 px-2.5 rounded-md text-xs font-medium"
+              >
+                {selectableFilteredUsers.length > 0 &&
+                selectableFilteredUsers.every((u) => Boolean(selectedUids[u.id]))
+                  ? 'Unselect All'
+                  : `Select All (${selectableFilteredUsers.length})`}
+              </Button>
+              <span className="text-muted-foreground tabular-nums">
+                {selectedAccounts.length} selected
+              </span>
+            </div>
+
+            <Button
+              type="button"
+              variant="destructive"
+              size="sm"
+              disabled={selectedAccounts.length === 0}
+              onClick={() => {
+                setRemoveUserContent(true);
+                setPendingDeleteTargets(selectedAccounts);
+              }}
+              className="h-8 px-3 rounded-lg text-xs font-semibold gap-1.5"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              Remove Selected ({selectedAccounts.length})
+            </Button>
+          </div>
+        )}
       </div>
 
       {/* Compact Directory Rows */}
@@ -373,17 +686,30 @@ export default function CreatorDirectoryPanel({
             const ownerAccount = isAppOwner(account);
             const roleLabel = getAccountRoleLabel(account);
             const isBusy = busyUid === account.id;
+            const isSelected = Boolean(selectedUids[account.id]);
 
             return (
               <div
                 key={account.id}
                 className={cn(
                   'p-2.5 sm:px-3.5 sm:py-2.5 flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 transition-colors hover:bg-muted/30',
-                  account.isBanned && 'bg-destructive/[0.04]'
+                  account.isBanned && 'bg-destructive/[0.04]',
+                  isSelected && 'bg-destructive/[0.06]'
                 )}
               >
                 {/* Identity Summary */}
                 <div className="flex items-center gap-2.5 min-w-0">
+                  {cleanupMode && (
+                    <div className="shrink-0 pl-0.5">
+                      <Checkbox
+                        checked={isSelected}
+                        disabled={ownerAccount}
+                        aria-label={`Select @${account.username}`}
+                        onCheckedChange={() => toggleSelectUser(account.id)}
+                      />
+                    </div>
+                  )}
+
                   <Avatar className="h-9 w-9 border border-border/40 shrink-0">
                     <AvatarImage src={account.avatarUrl} alt={account.username} />
                     <AvatarFallback className="text-xs font-bold bg-primary/10 text-primary">
@@ -481,6 +807,24 @@ export default function CreatorDirectoryPanel({
                     </Button>
                   )}
 
+                  {!ownerAccount && (
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      disabled={isBusy}
+                      onClick={() => {
+                        setRemoveUserContent(true);
+                        setPendingDeleteTargets([account]);
+                      }}
+                      title="Remove Deleted Account Record"
+                      aria-label={`Remove @${account.username}`}
+                      className="h-8 px-2 rounded-lg text-xs text-destructive hover:bg-destructive/10 hover:text-destructive"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </Button>
+                  )}
+
                   <Button
                     type="button"
                     variant="ghost"
@@ -556,7 +900,27 @@ export default function CreatorDirectoryPanel({
                 />
               </div>
 
-              <div className="flex items-center justify-end pt-1">
+              <div className="flex items-center justify-between pt-1">
+                {!isAppOwner(inspectedUser) ? (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => {
+                      const target = inspectedUser;
+                      setInspectedUser(null);
+                      setRemoveUserContent(true);
+                      setPendingDeleteTargets([target]);
+                    }}
+                    className="h-8 px-2.5 rounded-lg text-xs text-destructive hover:bg-destructive/10 hover:text-destructive gap-1.5"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    Remove Record
+                  </Button>
+                ) : (
+                  <span />
+                )}
+
                 <Link
                   href={`/profile/${inspectedUser.id}`}
                   className="inline-flex items-center gap-1 text-xs font-semibold text-primary hover:underline"
@@ -580,6 +944,144 @@ export default function CreatorDirectoryPanel({
             >
               {savingInspector ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />}
               Apply & Notify
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Confirm Manual / Batch Removal Dialog */}
+      <Dialog
+        open={pendingDeleteTargets.length > 0}
+        onOpenChange={(open) => {
+          if (!open && !isPurging) setPendingDeleteTargets([]);
+        }}
+      >
+        <DialogContent className="sm:max-w-md rounded-2xl">
+          <DialogHeader>
+            <DialogTitle className="text-lg font-headline font-bold">
+              {pendingDeleteTargets.length === 1
+                ? `Remove @${pendingDeleteTargets[0].username}?`
+                : `Remove ${pendingDeleteTargets.length} accounts?`}
+            </DialogTitle>
+            <DialogDescription className="text-xs leading-relaxed">
+              This removes their leftover Firestore profile, notes, and writer requests so their names stop appearing across the app.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-3">
+            {pendingDeleteTargets.length > 1 && (
+              <div className="max-h-36 overflow-y-auto rounded-xl border border-border/50 bg-muted/30 divide-y divide-border/40 text-xs">
+                {pendingDeleteTargets.map((acc) => (
+                  <div key={acc.id} className="px-3 py-2 flex items-center justify-between gap-2">
+                    <span className="font-medium text-foreground truncate">
+                      {acc.displayName || acc.username}
+                    </span>
+                    <span className="text-muted-foreground shrink-0">@{acc.username}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            <label className="flex items-start gap-2.5 rounded-xl border border-border/60 bg-muted/25 p-3 cursor-pointer">
+              <Checkbox
+                checked={removeUserContent}
+                onCheckedChange={(checked) => setRemoveUserContent(Boolean(checked))}
+                className="mt-0.5"
+              />
+              <span className="text-xs text-foreground leading-relaxed">
+                Also delete their stories, feed posts, comments, highlights, and chat messages across the app
+              </span>
+            </label>
+          </div>
+
+          <DialogFooter className="gap-2">
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              disabled={isPurging}
+              onClick={() => setPendingDeleteTargets([])}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              size="sm"
+              disabled={isPurging}
+              onClick={handleConfirmPurgeAccounts}
+              className="gap-1.5 rounded-lg"
+            >
+              {isPurging ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Trash2 className="h-3.5 w-3.5" />}
+              {isPurging ? 'Removing...' : 'Remove Permanently'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Firebase Auth Orphan Sync Dialog (when Admin SDK is configured) */}
+      <Dialog
+        open={Boolean(syncOrphans)}
+        onOpenChange={(open) => {
+          if (!open && !isPurgingOrphans) setSyncOrphans(null);
+        }}
+      >
+        <DialogContent className="sm:max-w-md rounded-2xl">
+          <DialogHeader>
+            <DialogTitle className="text-lg font-headline font-bold">
+              {syncOrphans?.length || 0} Deleted Auth Account{(syncOrphans?.length || 0) === 1 ? '' : 's'} Found
+            </DialogTitle>
+            <DialogDescription className="text-xs leading-relaxed">
+              These profiles still exist in Firestore even though their login was already deleted in Firebase Authentication.
+            </DialogDescription>
+          </DialogHeader>
+
+          {syncOrphans && (
+            <div className="space-y-3">
+              <div className="max-h-44 overflow-y-auto rounded-xl border border-border/50 bg-muted/30 divide-y divide-border/40 text-xs">
+                {syncOrphans.map((acc) => (
+                  <div key={acc.id} className="px-3 py-2 flex items-center justify-between gap-2">
+                    <span className="font-medium text-foreground truncate">
+                      {acc.displayName}
+                    </span>
+                    <span className="text-muted-foreground shrink-0">@{acc.username}</span>
+                  </div>
+                ))}
+              </div>
+
+              <label className="flex items-start gap-2.5 rounded-xl border border-border/60 bg-muted/25 p-3 cursor-pointer">
+                <Checkbox
+                  checked={removeUserContent}
+                  onCheckedChange={(checked) => setRemoveUserContent(Boolean(checked))}
+                  className="mt-0.5"
+                />
+                <span className="text-xs text-foreground leading-relaxed">
+                  Also remove their stories, feed posts, comments, highlights, and chat messages
+                </span>
+              </label>
+            </div>
+          )}
+
+          <DialogFooter className="gap-2">
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              disabled={isPurgingOrphans}
+              onClick={() => setSyncOrphans(null)}
+            >
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              variant="destructive"
+              size="sm"
+              disabled={isPurgingOrphans}
+              onClick={handlePurgeServerOrphans}
+              className="gap-1.5 rounded-lg"
+            >
+              {isPurgingOrphans ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Trash2 className="h-3.5 w-3.5" />}
+              {isPurgingOrphans ? 'Cleaning up...' : `Remove All (${syncOrphans?.length || 0})`}
             </Button>
           </DialogFooter>
         </DialogContent>

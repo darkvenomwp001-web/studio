@@ -45,7 +45,11 @@ export default function AppearanceManager() {
     if (
       settings.toolbarStyle ||
       settings.toolbarTintColor !== undefined ||
-      settings.toolbarSurfaceColor !== undefined
+      settings.toolbarSurfaceColor !== undefined ||
+      settings.toolbarIconStyle ||
+      settings.toolbarLayout ||
+      settings.toolbarShowLabels !== undefined ||
+      settings.toolbarGlassIntensity
     ) {
       saveToolbarAppearance(
         {
@@ -55,6 +59,14 @@ export default function AppearanceManager() {
             : {}),
           ...(settings.toolbarSurfaceColor !== undefined
             ? { toolbarSurfaceColor: settings.toolbarSurfaceColor }
+            : {}),
+          ...(settings.toolbarIconStyle ? { toolbarIconStyle: settings.toolbarIconStyle } : {}),
+          ...(settings.toolbarLayout ? { toolbarLayout: settings.toolbarLayout } : {}),
+          ...(settings.toolbarShowLabels !== undefined
+            ? { toolbarShowLabels: settings.toolbarShowLabels }
+            : {}),
+          ...(settings.toolbarGlassIntensity
+            ? { toolbarGlassIntensity: settings.toolbarGlassIntensity }
             : {}),
         },
         true

@@ -10,10 +10,10 @@ import {
   DEFAULT_TOOLBAR_APPEARANCE,
   TOOLBAR_EVENT_NAME,
   TOOLBAR_STORAGE_KEY,
+  isToolbarConfigEqual,
   loadToolbarAppearance,
-  normalizeHexColor,
+  sanitizeToolbarPatch,
   type ToolbarAppearanceConfig,
-  type ToolbarStyle,
 } from '@/lib/toolbarAppearance';
 
 export default function BottomNavigationBar() {
@@ -42,7 +42,7 @@ export default function BottomNavigationBar() {
     const handleToolbarEvent = (event: Event) => {
       const customEvent = event as CustomEvent<ToolbarAppearanceConfig>;
       if (customEvent.detail) {
-        setToolbarConfig(customEvent.detail);
+        setToolbarConfig(sanitizeToolbarPatch(customEvent.detail));
       } else {
         setToolbarConfig(loadToolbarAppearance());
       }
@@ -63,36 +63,45 @@ export default function BottomNavigationBar() {
   }, []);
 
   // Sync user Firestore toolbar preferences when available
-  const userToolbarStyle = user?.appearanceSettings?.toolbarStyle;
-  const userToolbarTint = user?.appearanceSettings?.toolbarTintColor;
-  const userToolbarSurface = user?.appearanceSettings?.toolbarSurfaceColor;
-
+  const appearancePrefs = user?.appearanceSettings;
   useEffect(() => {
-    if (!userToolbarStyle && userToolbarTint === undefined && userToolbarSurface === undefined) return;
+    if (!appearancePrefs) return;
+    if (
+      !appearancePrefs.toolbarStyle &&
+      appearancePrefs.toolbarTintColor === undefined &&
+      appearancePrefs.toolbarSurfaceColor === undefined &&
+      !appearancePrefs.toolbarIconStyle &&
+      !appearancePrefs.toolbarLayout &&
+      appearancePrefs.toolbarShowLabels === undefined &&
+      !appearancePrefs.toolbarGlassIntensity
+    ) {
+      return;
+    }
+
     setToolbarConfig((prev) => {
-      const nextStyle: ToolbarStyle =
-        userToolbarStyle === 'obsidian' || userToolbarStyle === 'crystal' || userToolbarStyle === 'classic'
-          ? userToolbarStyle
-          : prev.toolbarStyle;
-      const nextTint = userToolbarTint !== undefined ? normalizeHexColor(userToolbarTint) : prev.toolbarTintColor;
-      const nextSurface =
-        userToolbarSurface !== undefined ? normalizeHexColor(userToolbarSurface) : prev.toolbarSurfaceColor;
-
-      if (
-        prev.toolbarStyle === nextStyle &&
-        prev.toolbarTintColor === nextTint &&
-        prev.toolbarSurfaceColor === nextSurface
-      ) {
-        return prev;
-      }
-
-      return {
-        toolbarStyle: nextStyle,
-        toolbarTintColor: nextTint,
-        toolbarSurfaceColor: nextSurface,
-      };
+      const next = sanitizeToolbarPatch(
+        {
+          toolbarStyle: appearancePrefs.toolbarStyle,
+          toolbarTintColor: appearancePrefs.toolbarTintColor,
+          toolbarSurfaceColor: appearancePrefs.toolbarSurfaceColor,
+          toolbarIconStyle: appearancePrefs.toolbarIconStyle,
+          toolbarLayout: appearancePrefs.toolbarLayout,
+          toolbarShowLabels: appearancePrefs.toolbarShowLabels,
+          toolbarGlassIntensity: appearancePrefs.toolbarGlassIntensity,
+        },
+        prev
+      );
+      return isToolbarConfigEqual(prev, next) ? prev : next;
     });
-  }, [userToolbarStyle, userToolbarTint, userToolbarSurface]);
+  }, [
+    appearancePrefs?.toolbarStyle,
+    appearancePrefs?.toolbarTintColor,
+    appearancePrefs?.toolbarSurfaceColor,
+    appearancePrefs?.toolbarIconStyle,
+    appearancePrefs?.toolbarLayout,
+    appearancePrefs?.toolbarShowLabels,
+    appearancePrefs?.toolbarGlassIntensity,
+  ]);
 
   const unreadNotificationsCount = user ? notifications.filter((n) => !n.isRead).length : 0;
 
@@ -198,13 +207,16 @@ export default function BottomNavigationBar() {
   );
 
   const isClassic = toolbarConfig.toolbarStyle === 'classic';
+  const isCompact = toolbarConfig.toolbarLayout === 'compact-pill';
 
   return (
     <div
       className={
         isClassic
           ? 'fixed bottom-0 inset-x-0 z-[100] px-2.5 pb-2.5 pt-1 md:hidden pointer-events-none safe-area-inset-bottom'
-          : 'fixed bottom-3.5 left-1/2 -translate-x-1/2 z-[100] w-full max-w-md px-3.5 md:hidden pointer-events-none safe-area-inset-bottom'
+          : isCompact
+            ? 'fixed bottom-3.5 left-1/2 -translate-x-1/2 z-[100] w-full max-w-[360px] px-3.5 md:hidden pointer-events-none safe-area-inset-bottom'
+            : 'fixed bottom-3.5 left-1/2 -translate-x-1/2 z-[100] w-full max-w-md px-3.5 md:hidden pointer-events-none safe-area-inset-bottom'
       }
     >
       <LiquidGlassToolbarTrack
@@ -212,6 +224,7 @@ export default function BottomNavigationBar() {
         activeIndex={activeIndex}
         config={toolbarConfig}
         useLinks
+        allowSplitSearch
         onSelectIndex={handleSelectItem}
         hapticsEnabled={user?.appearanceSettings?.hapticFeedback !== false}
       />

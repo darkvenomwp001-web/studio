@@ -39,10 +39,15 @@ import {
     DEFAULT_TOOLBAR_APPEARANCE,
     TOOLBAR_SURFACE_SWATCHES,
     TOOLBAR_TINT_SWATCHES,
+    isLightToolbarStyle,
     loadToolbarAppearance,
     normalizeHexColor,
+    sanitizeToolbarPatch,
     saveToolbarAppearance,
     type ToolbarAppearanceConfig,
+    type ToolbarGlassIntensity,
+    type ToolbarIconStyle,
+    type ToolbarLayout,
     type ToolbarStyle,
 } from '@/lib/toolbarAppearance';
 
@@ -74,11 +79,47 @@ const toolbarStyles: { id: ToolbarStyle; name: string; subtitle: string; swatchC
         swatchClass: 'bg-gradient-to-br from-white via-slate-100 to-slate-200 border-slate-300',
     },
     {
+        id: 'clear-tint',
+        name: 'Clear Smoked Glass',
+        subtitle: 'See-through smoked pill with bright rim',
+        swatchClass: 'bg-gradient-to-br from-zinc-500/60 via-zinc-700/70 to-zinc-900/80 border-white/40',
+    },
+    {
+        id: 'azure-frost',
+        name: 'Porcelain Tint',
+        subtitle: 'Milky glass with tinted active capsule',
+        swatchClass: 'bg-gradient-to-br from-white via-sky-50 to-blue-100 border-blue-200',
+    },
+    {
+        id: 'aurora-glass',
+        name: 'Prism Liquid Glass',
+        subtitle: 'Iridescent refractive edge & deep blur',
+        swatchClass: 'bg-gradient-to-br from-indigo-500/60 via-slate-900 to-fuchsia-600/50 border-white/35',
+    },
+    {
         id: 'classic',
         name: 'Classic',
         subtitle: 'Clean original docked navigation bar',
         swatchClass: 'bg-card border-border',
     },
+];
+
+const iconStyleOptions: { id: ToolbarIconStyle; label: string }[] = [
+    { id: 'solid-glass', label: 'Solid Glass' },
+    { id: 'duotone-glass', label: 'Duotone' },
+    { id: 'outlined', label: 'Outlined' },
+];
+
+const layoutOptions: { id: ToolbarLayout; label: string }[] = [
+    { id: 'capsule', label: 'Floating Pill' },
+    { id: 'split-search', label: 'Split Search' },
+    { id: 'compact-pill', label: 'Compact' },
+];
+
+const intensityOptions: { id: ToolbarGlassIntensity; label: string }[] = [
+    { id: 'subtle', label: 'Subtle' },
+    { id: 'balanced', label: 'Balanced' },
+    { id: 'vivid', label: 'Vivid' },
 ];
 
 export default function AppearanceSettingsPage() {
@@ -110,6 +151,10 @@ export default function AppearanceSettingsPage() {
     toolbarStyle: 'obsidian',
     toolbarTintColor: '',
     toolbarSurfaceColor: '',
+    toolbarIconStyle: 'solid-glass',
+    toolbarLayout: 'capsule',
+    toolbarShowLabels: true,
+    toolbarGlassIntensity: 'vivid',
   });
 
   const [toolbarConfig, setToolbarConfig] = useState<ToolbarAppearanceConfig>(DEFAULT_TOOLBAR_APPEARANCE);
@@ -133,16 +178,28 @@ export default function AppearanceSettingsPage() {
   useEffect(() => {
     if (user?.appearanceSettings) {
       setLocalSettings(user.appearanceSettings);
-      const nextStyle = user.appearanceSettings.toolbarStyle;
-      const nextTint = user.appearanceSettings.toolbarTintColor;
-      const nextSurface = user.appearanceSettings.toolbarSurfaceColor;
-      if (nextStyle || nextTint !== undefined || nextSurface !== undefined) {
-        const merged: ToolbarAppearanceConfig = {
-          toolbarStyle: nextStyle || toolbarConfig.toolbarStyle,
-          toolbarTintColor: nextTint !== undefined ? normalizeHexColor(nextTint) : toolbarConfig.toolbarTintColor,
-          toolbarSurfaceColor:
-            nextSurface !== undefined ? normalizeHexColor(nextSurface) : toolbarConfig.toolbarSurfaceColor,
-        };
+      const s = user.appearanceSettings;
+      if (
+        s.toolbarStyle ||
+        s.toolbarTintColor !== undefined ||
+        s.toolbarSurfaceColor !== undefined ||
+        s.toolbarIconStyle ||
+        s.toolbarLayout ||
+        s.toolbarShowLabels !== undefined ||
+        s.toolbarGlassIntensity
+      ) {
+        const merged = sanitizeToolbarPatch(
+          {
+            toolbarStyle: s.toolbarStyle,
+            toolbarTintColor: s.toolbarTintColor,
+            toolbarSurfaceColor: s.toolbarSurfaceColor,
+            toolbarIconStyle: s.toolbarIconStyle,
+            toolbarLayout: s.toolbarLayout,
+            toolbarShowLabels: s.toolbarShowLabels,
+            toolbarGlassIntensity: s.toolbarGlassIntensity,
+          },
+          toolbarConfig
+        );
         setToolbarConfig(merged);
         setTintHexDraft(merged.toolbarTintColor);
         setSurfaceHexDraft(merged.toolbarSurfaceColor);
@@ -171,11 +228,15 @@ export default function AppearanceSettingsPage() {
     setTintHexDraft(saved.toolbarTintColor);
     setSurfaceHexDraft(saved.toolbarSurfaceColor);
 
-    const updated = {
+    const updated: AppearancePrefs = {
       ...localSettings,
       toolbarStyle: saved.toolbarStyle,
       toolbarTintColor: saved.toolbarTintColor,
       toolbarSurfaceColor: saved.toolbarSurfaceColor,
+      toolbarIconStyle: saved.toolbarIconStyle,
+      toolbarLayout: saved.toolbarLayout,
+      toolbarShowLabels: saved.toolbarShowLabels,
+      toolbarGlassIntensity: saved.toolbarGlassIntensity,
     };
     setLocalSettings(updated);
 
@@ -266,7 +327,7 @@ export default function AppearanceSettingsPage() {
               <span className="min-w-0">Bottom Toolbar Design</span>
             </CardTitle>
             <CardDescription className="text-xs sm:text-sm break-words">
-              Switch between Black Liquid Glass, White Liquid Glass, or Classic — and tint it with any color.
+              Customize glass finishes, definite icon styles, split Search bubble, labels, blur depth, and custom tints.
             </CardDescription>
           </div>
           <Button
@@ -291,20 +352,31 @@ export default function AppearanceSettingsPage() {
             </div>
             <div
               className={cn(
-                'relative w-full min-w-0 rounded-2xl p-3 sm:p-6 flex items-center justify-center overflow-hidden border border-border/50',
-                toolbarConfig.toolbarStyle === 'crystal'
+                'relative w-full min-w-0 rounded-2xl p-4 sm:p-7 flex items-center justify-center overflow-hidden border border-border/50',
+                isLightToolbarStyle(toolbarConfig.toolbarStyle)
                   ? 'bg-gradient-to-br from-sky-200 via-indigo-100 to-rose-100 dark:from-slate-800 dark:via-indigo-950/80 dark:to-sky-950/70'
-                  : 'bg-gradient-to-br from-slate-200 via-blue-100/70 to-indigo-100 dark:from-slate-950 dark:via-slate-900 dark:to-indigo-950/60'
+                  : 'bg-gradient-to-br from-slate-300 via-sky-200/80 to-indigo-200 dark:from-slate-950 dark:via-slate-900 dark:to-indigo-950/70'
               )}
             >
-              {/* Soft optical refractors behind preview dock so blur & refraction read accurately */}
-              <div aria-hidden="true" className="pointer-events-none absolute -left-8 -top-8 h-32 w-32 rounded-full bg-primary/35 blur-2xl" />
-              <div aria-hidden="true" className="pointer-events-none absolute right-6 -bottom-10 h-32 w-40 rounded-full bg-sky-400/30 blur-2xl" />
-              <div className="w-full min-w-0 max-w-md relative z-10">
+              {/* Crisp background typography/refractors behind preview dock so transparency & blur show clearly */}
+              <div aria-hidden="true" className="pointer-events-none absolute -left-8 -top-8 h-32 w-32 rounded-full bg-primary/40 blur-2xl" />
+              <div aria-hidden="true" className="pointer-events-none absolute right-6 -bottom-10 h-32 w-40 rounded-full bg-sky-400/35 blur-2xl" />
+              <div aria-hidden="true" className="pointer-events-none absolute inset-0 flex items-center justify-around opacity-25 text-xs font-semibold tracking-widest uppercase text-foreground/60 select-none">
+                <span>Chapter</span>
+                <span>Stories</span>
+                <span>Library</span>
+              </div>
+              <div
+                className={cn(
+                  'w-full min-w-0 relative z-10 transition-all duration-200',
+                  toolbarConfig.toolbarLayout === 'compact-pill' ? 'max-w-[340px]' : 'max-w-md'
+                )}
+              >
                 <LiquidGlassToolbarTrack
                   items={previewItems}
                   activeIndex={previewActiveIndex}
                   config={toolbarConfig}
+                  allowSplitSearch
                   ariaLabel="Interactive bottom toolbar preview"
                   onSelectIndex={(idx) => setPreviewActiveIndex(idx)}
                 />
@@ -312,12 +384,13 @@ export default function AppearanceSettingsPage() {
             </div>
           </div>
 
-          {/* 3 Style Selector Cards */}
+          {/* 6 Glass Style Selector Cards */}
           <div className="space-y-2.5 w-full min-w-0">
-            <Label className="text-sm font-semibold">Toolbar Style</Label>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 sm:gap-3 w-full min-w-0">
+            <Label className="text-sm font-semibold">Glass Finish</Label>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5 sm:gap-3 w-full min-w-0">
               {toolbarStyles.map((option) => {
                 const selected = toolbarConfig.toolbarStyle === option.id;
+                const lightCardSwatch = isLightToolbarStyle(option.id);
                 return (
                   <button
                     key={option.id}
@@ -341,7 +414,11 @@ export default function AppearanceSettingsPage() {
                         <Check
                           className={cn(
                             'h-4 w-4 stroke-[2.5]',
-                            option.id === 'obsidian' ? 'text-white' : option.id === 'crystal' ? 'text-slate-900' : 'text-primary'
+                            lightCardSwatch
+                              ? 'text-slate-900'
+                              : option.id === 'classic'
+                                ? 'text-primary'
+                                : 'text-white'
                           )}
                         />
                       )}
@@ -353,6 +430,105 @@ export default function AppearanceSettingsPage() {
                   </button>
                 );
               })}
+            </div>
+          </div>
+
+          {/* Icon Design, Layout & Labels Controls */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-5 w-full min-w-0">
+            <div className="space-y-3 rounded-2xl border border-border/50 bg-muted/25 p-3.5 sm:p-4 min-w-0">
+              <div className="space-y-1">
+                <Label className="text-sm font-semibold block">Icon Style</Label>
+                <p className="text-xs text-muted-foreground">Choose solid glass active silhouettes, frosted duotone, or crisp strokes.</p>
+              </div>
+              <div className="grid grid-cols-3 gap-1.5 p-1 rounded-xl bg-background/70 border border-border/50">
+                {iconStyleOptions.map((opt) => {
+                  const active = toolbarConfig.toolbarIconStyle === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => updateToolbarPreference({ toolbarIconStyle: opt.id })}
+                      className={cn(
+                        'min-h-[38px] px-2 py-1.5 rounded-lg text-xs font-semibold transition-all whitespace-nowrap truncate',
+                        active
+                          ? 'bg-primary text-primary-foreground shadow-sm'
+                          : 'text-muted-foreground hover:text-foreground'
+                      )}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="space-y-1 pt-1">
+                <Label className="text-sm font-semibold block">Glass Refraction</Label>
+                <p className="text-xs text-muted-foreground">Adjust backdrop blur &amp; glass edge highlight strength.</p>
+              </div>
+              <div className="grid grid-cols-3 gap-1.5 p-1 rounded-xl bg-background/70 border border-border/50">
+                {intensityOptions.map((opt) => {
+                  const active = toolbarConfig.toolbarGlassIntensity === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => updateToolbarPreference({ toolbarGlassIntensity: opt.id })}
+                      className={cn(
+                        'min-h-[38px] px-2 py-1.5 rounded-lg text-xs font-semibold transition-all whitespace-nowrap truncate',
+                        active
+                          ? 'bg-primary text-primary-foreground shadow-sm'
+                          : 'text-muted-foreground hover:text-foreground'
+                      )}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="space-y-3 rounded-2xl border border-border/50 bg-muted/25 p-3.5 sm:p-4 min-w-0">
+              <div className="space-y-1">
+                <Label className="text-sm font-semibold block">Dock Layout</Label>
+                <p className="text-xs text-muted-foreground">Try a unified capsule, detached Search orb, or compact bar.</p>
+              </div>
+              <div className="grid grid-cols-3 gap-1.5 p-1 rounded-xl bg-background/70 border border-border/50">
+                {layoutOptions.map((opt) => {
+                  const active = toolbarConfig.toolbarLayout === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => updateToolbarPreference({ toolbarLayout: opt.id })}
+                      className={cn(
+                        'min-h-[38px] px-2 py-1.5 rounded-lg text-xs font-semibold transition-all whitespace-nowrap truncate',
+                        active
+                          ? 'bg-primary text-primary-foreground shadow-sm'
+                          : 'text-muted-foreground hover:text-foreground'
+                      )}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="flex items-center justify-between gap-3 pt-2 mt-1 border-t border-border/40">
+                <div className="space-y-0.5 flex-1 min-w-0">
+                  <Label htmlFor="toolbar-show-labels" className="text-sm font-semibold block">
+                    Show Tab Labels
+                  </Label>
+                  <p className="text-xs text-muted-foreground break-words">
+                    Turn off for a minimal icon-only glass pill.
+                  </p>
+                </div>
+                <Switch
+                  id="toolbar-show-labels"
+                  checked={toolbarConfig.toolbarShowLabels}
+                  onCheckedChange={(v) => updateToolbarPreference({ toolbarShowLabels: v })}
+                  className="shrink-0"
+                />
+              </div>
             </div>
           </div>
 
@@ -506,7 +682,7 @@ export default function AppearanceSettingsPage() {
                   <input
                     id="toolbar-surface-picker"
                     type="color"
-                    value={toolbarConfig.toolbarSurfaceColor || (toolbarConfig.toolbarStyle === 'crystal' ? '#f8fafc' : '#0b0e16')}
+                    value={toolbarConfig.toolbarSurfaceColor || (isLightToolbarStyle(toolbarConfig.toolbarStyle) ? '#f8fafc' : '#0b0e16')}
                     onChange={(e) => updateToolbarPreference({ toolbarSurfaceColor: e.target.value })}
                     className="absolute -inset-2 h-14 w-16 cursor-pointer border-0 bg-transparent p-0"
                   />

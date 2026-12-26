@@ -374,7 +374,7 @@ body.parchment-mode::after {
   }
 }
 
-/* Bottom Toolbar Variants: Black Liquid Glass (obsidian), White Liquid Glass (crystal), Classic */
+/* Bottom Toolbar Variants: Obsidian, Crystal, Clear Smoked, Porcelain Mist, Prism Liquid Glass, Classic */
 .liquid-glass-dock {
   --tb-tint-rgb: var(--primary-rgb, 59 130 246);
   --tb-active-color: hsl(var(--primary));
@@ -382,84 +382,88 @@ body.parchment-mode::after {
   --tb-aurora-color: hsl(var(--primary) / 0.4);
   --tb-badge-bg: hsl(var(--primary));
   --tb-badge-fg: #ffffff;
+  --tb-blur: 36px;
+  --tb-sat: 205%;
+  --tb-rim-strength: 1;
   transition:
     background 260ms ease,
     border-color 260ms ease,
-    box-shadow 260ms ease;
+    box-shadow 260ms ease,
+    backdrop-filter 260ms ease;
 }
 
 .liquid-glass-dock[data-has-custom-tint="true"] {
   --tb-active-color: var(--tb-tint);
-  --tb-active-glow: rgb(var(--tb-tint-rgb) / 0.55);
+  --tb-active-glow: rgb(var(--tb-tint-rgb) / 0.56);
   --tb-aurora-color: rgb(var(--tb-tint-rgb) / 0.44);
   --tb-badge-bg: var(--tb-tint);
 }
 
-/* 1. Black Liquid Glass (Obsidian) */
+/* 1. Black Liquid Glass (Obsidian — YouTube / Apple Music Dark Glass) */
 .liquid-glass-dock--obsidian {
   background:
-    radial-gradient(120% 100% at 50% 0%, rgba(255, 255, 255, 0.14) 0%, rgba(255, 255, 255, 0.02) 45%, transparent 72%),
-    linear-gradient(180deg, rgba(24, 28, 38, 0.8) 0%, rgba(11, 14, 22, 0.86) 55%, rgba(6, 8, 14, 0.92) 100%);
-  border: 1px solid rgba(255, 255, 255, 0.18);
+    radial-gradient(120% 100% at 50% 0%, rgba(255, 255, 255, 0.16) 0%, rgba(255, 255, 255, 0.03) 45%, transparent 72%),
+    linear-gradient(180deg, rgba(24, 28, 38, 0.78) 0%, rgba(11, 14, 22, 0.84) 55%, rgba(6, 8, 14, 0.9) 100%);
+  border: 1px solid rgba(255, 255, 255, calc(0.24 * var(--tb-rim-strength)));
   box-shadow:
     0 24px 56px -12px rgba(0, 0, 0, 0.72),
-    0 0 0 0.5px rgba(255, 255, 255, 0.16),
+    0 0 0 0.5px rgba(255, 255, 255, 0.2),
     0 0 32px -10px var(--tb-active-glow),
-    inset 0 1.5px 0 rgba(255, 255, 255, 0.28),
-    inset 0 -1px 0 rgba(255, 255, 255, 0.07);
-  backdrop-filter: blur(30px) saturate(190%);
-  -webkit-backdrop-filter: blur(30px) saturate(190%);
+    inset 0 1.5px 0 rgba(255, 255, 255, calc(0.36 * var(--tb-rim-strength))),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.1);
+  backdrop-filter: blur(var(--tb-blur)) saturate(var(--tb-sat));
+  -webkit-backdrop-filter: blur(var(--tb-blur)) saturate(var(--tb-sat));
 }
 
 .liquid-glass-dock--obsidian[data-has-custom-surface="true"] {
   background:
     radial-gradient(120% 100% at 50% 0%, rgba(255, 255, 255, 0.22) 0%, rgba(255, 255, 255, 0.03) 45%, transparent 72%),
-    linear-gradient(180deg, rgb(var(--tb-surface-rgb) / 0.78) 0%, rgb(var(--tb-surface-rgb) / 0.88) 100%);
-  border-color: var(--tb-border-custom, rgba(255, 255, 255, 0.22));
+    linear-gradient(180deg, rgb(var(--tb-surface-rgb) / 0.76) 0%, rgb(var(--tb-surface-rgb) / 0.86) 100%);
+  border-color: var(--tb-border-custom, rgba(255, 255, 255, 0.24));
 }
 
 .liquid-glass-dock--obsidian .liquid-glass-top-edge {
-  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.52), transparent);
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, calc(0.65 * var(--tb-rim-strength))), transparent);
 }
 
 .liquid-glass-dock--obsidian .liquid-glass-bottom-edge {
-  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.14), transparent);
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.18), transparent);
 }
 
 .liquid-glass-dock--obsidian .liquid-glass-lens {
   background: linear-gradient(
     165deg,
-    rgba(255, 255, 255, 0.22) 0%,
-    rgba(255, 255, 255, 0.09) 48%,
-    rgba(255, 255, 255, 0.04) 100%
+    rgba(255, 255, 255, 0.26) 0%,
+    rgba(255, 255, 255, 0.11) 48%,
+    rgba(255, 255, 255, 0.05) 100%
   );
-  border: 1px solid rgba(255, 255, 255, 0.28);
+  border: 1px solid rgba(255, 255, 255, 0.34);
   box-shadow:
     0 10px 28px -8px rgba(0, 0, 0, 0.65),
     0 0 22px -6px var(--tb-active-glow),
-    inset 0 1.5px 0 rgba(255, 255, 255, 0.38),
-    inset 0 -1px 0 rgba(255, 255, 255, 0.12);
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.44),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.14);
 }
 
 .liquid-glass-dock--obsidian .liquid-glass-caustic {
   background: radial-gradient(
     ellipse 60% 75% at 50% 15%,
-    rgba(255, 255, 255, 0.3) 0%,
+    rgba(255, 255, 255, 0.34) 0%,
     transparent 65%
   );
 }
 
 .liquid-glass-dock--obsidian .liquid-glass-lens-rim-top {
-  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.7), transparent);
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.78), transparent);
 }
 
 .liquid-glass-dock--obsidian .liquid-glass-lens-glow-bottom {
   background: var(--tb-active-color);
-  opacity: 0.72;
+  opacity: 0.75;
 }
 
 .liquid-glass-dock--obsidian .liquid-glass-item {
-  color: var(--tb-ink-muted, rgba(226, 232, 240, 0.68));
+  color: var(--tb-ink-muted, rgba(226, 232, 240, 0.72));
 }
 
 .liquid-glass-dock--obsidian .liquid-glass-item.is-focused {
@@ -467,23 +471,27 @@ body.parchment-mode::after {
 }
 
 .liquid-glass-dock--obsidian .liquid-glass-item.is-active {
+  color: var(--tb-ink, #ffffff);
+}
+
+.liquid-glass-dock--obsidian[data-has-custom-tint="true"] .liquid-glass-item.is-active {
   color: var(--tb-active-color);
 }
 
-/* 2. White Liquid Glass (Crystal — iOS / HyperOS inspired) */
+/* 2. White Liquid Glass (Crystal — iOS 26 / Telegram Clear White Glass) */
 .liquid-glass-dock--crystal {
   background:
-    radial-gradient(125% 110% at 50% 0%, rgba(255, 255, 255, 0.96) 0%, rgba(255, 255, 255, 0.56) 46%, rgba(241, 245, 249, 0.42) 100%);
-  border: 1px solid rgba(255, 255, 255, 0.92);
+    radial-gradient(125% 110% at 50% 0%, rgba(255, 255, 255, 0.94) 0%, rgba(255, 255, 255, 0.62) 48%, rgba(241, 245, 249, 0.48) 100%);
+  border: 1px solid rgba(255, 255, 255, 0.95);
   box-shadow:
     0 20px 52px -14px rgba(15, 23, 42, 0.24),
     0 0 0 0.5px rgba(15, 23, 42, 0.08),
     0 4px 18px -4px rgba(15, 23, 42, 0.1),
     0 0 26px -10px var(--tb-active-glow),
-    inset 0 2px 0 rgba(255, 255, 255, 0.98),
-    inset 0 -1.5px 0 rgba(148, 163, 184, 0.28);
-  backdrop-filter: blur(34px) saturate(210%);
-  -webkit-backdrop-filter: blur(34px) saturate(210%);
+    inset 0 2px 0 rgba(255, 255, 255, 1),
+    inset 0 -1.5px 0 rgba(148, 163, 184, 0.3);
+  backdrop-filter: blur(var(--tb-blur)) saturate(var(--tb-sat));
+  -webkit-backdrop-filter: blur(var(--tb-blur)) saturate(var(--tb-sat));
 }
 
 .liquid-glass-dock--crystal[data-has-custom-surface="true"] {
@@ -498,18 +506,17 @@ body.parchment-mode::after {
 }
 
 .liquid-glass-dock--crystal .liquid-glass-bottom-edge {
-  background: linear-gradient(90deg, transparent, rgba(148, 163, 184, 0.38), transparent);
+  background: linear-gradient(90deg, transparent, rgba(148, 163, 184, 0.4), transparent);
 }
 
 .liquid-glass-dock--crystal .liquid-glass-lens {
-  background:
-    linear-gradient(
-      170deg,
-      rgba(255, 255, 255, 0.96) 0%,
-      rgba(255, 255, 255, 0.78) 52%,
-      rgba(241, 245, 249, 0.84) 100%
-    );
-  border: 1px solid rgba(255, 255, 255, 0.98);
+  background: linear-gradient(
+    170deg,
+    rgba(255, 255, 255, 0.98) 0%,
+    rgba(255, 255, 255, 0.82) 52%,
+    rgba(241, 245, 249, 0.88) 100%
+  );
+  border: 1px solid rgba(255, 255, 255, 1);
   box-shadow:
     0 10px 26px -8px rgba(15, 23, 42, 0.18),
     0 3px 12px -4px var(--tb-active-glow),
@@ -532,11 +539,11 @@ body.parchment-mode::after {
 
 .liquid-glass-dock--crystal .liquid-glass-lens-glow-bottom {
   background: var(--tb-active-color);
-  opacity: 0.58;
+  opacity: 0.62;
 }
 
 .liquid-glass-dock--crystal .liquid-glass-item {
-  color: var(--tb-ink-muted, rgba(15, 23, 42, 0.62));
+  color: var(--tb-ink-muted, rgba(15, 23, 42, 0.65));
 }
 
 .liquid-glass-dock--crystal .liquid-glass-item.is-focused {
@@ -547,7 +554,208 @@ body.parchment-mode::after {
   color: var(--tb-active-color);
 }
 
-/* 3. Classic Toolbar Design (original clean card dock) */
+/* 3. Clear Smoked Glass (Transparent Instagram / Split-Search Glass) */
+.liquid-glass-dock--clear {
+  background:
+    radial-gradient(120% 100% at 50% 0%, rgba(255, 255, 255, 0.2) 0%, rgba(255, 255, 255, 0.04) 48%, transparent 80%),
+    linear-gradient(180deg, rgba(32, 34, 42, 0.42) 0%, rgba(18, 20, 26, 0.5) 100%);
+  border: 1px solid rgba(255, 255, 255, calc(0.32 * var(--tb-rim-strength)));
+  box-shadow:
+    0 18px 44px -12px rgba(0, 0, 0, 0.42),
+    0 0 0 0.5px rgba(255, 255, 255, 0.16),
+    inset 0 1.5px 0 rgba(255, 255, 255, calc(0.45 * var(--tb-rim-strength))),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.14);
+  backdrop-filter: blur(var(--tb-blur)) saturate(var(--tb-sat));
+  -webkit-backdrop-filter: blur(var(--tb-blur)) saturate(var(--tb-sat));
+}
+
+.liquid-glass-dock--clear[data-has-custom-surface="true"] {
+  background:
+    radial-gradient(120% 100% at 50% 0%, rgba(255, 255, 255, 0.22) 0%, transparent 72%),
+    linear-gradient(180deg, rgb(var(--tb-surface-rgb) / 0.4) 0%, rgb(var(--tb-surface-rgb) / 0.54) 100%);
+  border-color: var(--tb-border-custom, rgba(255, 255, 255, 0.34));
+}
+
+.liquid-glass-dock--clear .liquid-glass-top-edge {
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.72), transparent);
+}
+
+.liquid-glass-dock--clear .liquid-glass-bottom-edge {
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.26), transparent);
+}
+
+.liquid-glass-dock--clear .liquid-glass-lens {
+  background: linear-gradient(175deg, rgba(255, 255, 255, 0.34) 0%, rgba(255, 255, 255, 0.18) 100%);
+  border: 1px solid rgba(255, 255, 255, 0.45);
+  box-shadow:
+    0 8px 22px -6px rgba(0, 0, 0, 0.35),
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.55);
+}
+
+.liquid-glass-dock--clear .liquid-glass-caustic {
+  background: radial-gradient(ellipse 65% 70% at 50% 12%, rgba(255, 255, 255, 0.4) 0%, transparent 70%);
+}
+
+.liquid-glass-dock--clear .liquid-glass-lens-rim-top {
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.85), transparent);
+}
+
+.liquid-glass-dock--clear .liquid-glass-lens-glow-bottom {
+  background: rgba(255, 255, 255, 0.7);
+  opacity: 0.55;
+}
+
+.liquid-glass-dock--clear .liquid-glass-item {
+  color: var(--tb-ink-muted, rgba(255, 255, 255, 0.76));
+  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.22));
+}
+
+.liquid-glass-dock--clear .liquid-glass-item.is-focused,
+.liquid-glass-dock--clear .liquid-glass-item.is-active {
+  color: var(--tb-ink, #ffffff);
+}
+
+.liquid-glass-dock--clear[data-has-custom-tint="true"] .liquid-glass-item.is-active {
+  color: var(--tb-active-color);
+}
+
+/* 4. Porcelain Tint Glass (Azure Frost — Facebook / WhatsApp Soft Tinted Pill) */
+.liquid-glass-dock--azure {
+  background:
+    radial-gradient(125% 110% at 50% 0%, rgba(255, 255, 255, 0.96) 0%, rgba(248, 250, 252, 0.84) 65%, rgba(241, 245, 249, 0.78) 100%);
+  border: 1px solid rgba(255, 255, 255, 0.96);
+  box-shadow:
+    0 20px 48px -14px rgba(15, 23, 42, 0.2),
+    0 0 0 0.5px rgba(15, 23, 42, 0.08),
+    inset 0 2px 0 rgba(255, 255, 255, 1),
+    inset 0 -1px 0 rgba(148, 163, 184, 0.24);
+  backdrop-filter: blur(var(--tb-blur)) saturate(var(--tb-sat));
+  -webkit-backdrop-filter: blur(var(--tb-blur)) saturate(var(--tb-sat));
+}
+
+.liquid-glass-dock--azure[data-has-custom-surface="true"] {
+  background:
+    radial-gradient(125% 110% at 50% 0%, rgba(255, 255, 255, 0.45) 0%, transparent 78%),
+    linear-gradient(180deg, rgb(var(--tb-surface-rgb) / 0.82) 0%, rgb(var(--tb-surface-rgb) / 0.9) 100%);
+  border-color: var(--tb-border-custom, rgba(255, 255, 255, 0.78));
+}
+
+.liquid-glass-dock--azure .liquid-glass-top-edge {
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 1), transparent);
+}
+
+.liquid-glass-dock--azure .liquid-glass-bottom-edge {
+  background: linear-gradient(90deg, transparent, rgba(148, 163, 184, 0.35), transparent);
+}
+
+.liquid-glass-dock--azure .liquid-glass-lens {
+  background: linear-gradient(
+    180deg,
+    rgb(var(--tb-tint-rgb) / 0.22) 0%,
+    rgb(var(--tb-tint-rgb) / 0.14) 100%
+  );
+  border: 1px solid rgb(var(--tb-tint-rgb) / 0.28);
+  box-shadow:
+    0 6px 18px -6px rgb(var(--tb-tint-rgb) / 0.28),
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.75);
+}
+
+.liquid-glass-dock--azure .liquid-glass-caustic {
+  background: radial-gradient(ellipse 65% 70% at 50% 10%, rgba(255, 255, 255, 0.75) 0%, transparent 70%);
+}
+
+.liquid-glass-dock--azure .liquid-glass-lens-rim-top {
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.95), transparent);
+}
+
+.liquid-glass-dock--azure .liquid-glass-lens-glow-bottom {
+  background: var(--tb-active-color);
+  opacity: 0.45;
+}
+
+.liquid-glass-dock--azure .liquid-glass-item {
+  color: var(--tb-ink-muted, rgba(15, 23, 42, 0.68));
+}
+
+.liquid-glass-dock--azure .liquid-glass-item.is-focused {
+  color: var(--tb-ink, #0f172a);
+}
+
+.liquid-glass-dock--azure .liquid-glass-item.is-active {
+  color: var(--tb-active-color);
+}
+
+/* 5. Prism Liquid Glass (Aurora — High-Refraction Specular Glass) */
+.liquid-glass-dock--aurora {
+  background:
+    radial-gradient(95% 130% at 15% 0%, rgb(var(--tb-tint-rgb) / 0.26) 0%, transparent 60%),
+    radial-gradient(95% 130% at 85% 100%, rgba(168, 85, 247, 0.22) 0%, transparent 60%),
+    linear-gradient(180deg, rgba(18, 22, 34, 0.74) 0%, rgba(9, 12, 20, 0.84) 100%);
+  border: 1px solid rgba(255, 255, 255, calc(0.28 * var(--tb-rim-strength)));
+  box-shadow:
+    0 24px 56px -12px rgba(0, 0, 0, 0.68),
+    0 0 38px -10px var(--tb-active-glow),
+    inset 0 1.5px 0 rgba(255, 255, 255, calc(0.5 * var(--tb-rim-strength))),
+    inset 0 -1.5px 0 rgb(var(--tb-tint-rgb) / 0.26);
+  backdrop-filter: blur(var(--tb-blur)) saturate(230%);
+  -webkit-backdrop-filter: blur(var(--tb-blur)) saturate(230%);
+}
+
+.liquid-glass-dock--aurora[data-has-custom-surface="true"] {
+  background:
+    radial-gradient(95% 130% at 15% 0%, rgb(var(--tb-tint-rgb) / 0.28) 0%, transparent 60%),
+    linear-gradient(180deg, rgb(var(--tb-surface-rgb) / 0.74) 0%, rgb(var(--tb-surface-rgb) / 0.86) 100%);
+  border-color: var(--tb-border-custom, rgba(255, 255, 255, 0.28));
+}
+
+.liquid-glass-dock--aurora .liquid-glass-top-edge {
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.88), rgb(var(--tb-tint-rgb) / 0.7), transparent);
+}
+
+.liquid-glass-dock--aurora .liquid-glass-bottom-edge {
+  background: linear-gradient(90deg, transparent, rgb(var(--tb-tint-rgb) / 0.55), transparent);
+}
+
+.liquid-glass-dock--aurora .liquid-glass-lens {
+  background: linear-gradient(
+    160deg,
+    rgba(255, 255, 255, 0.3) 0%,
+    rgb(var(--tb-tint-rgb) / 0.22) 55%,
+    rgba(255, 255, 255, 0.08) 100%
+  );
+  border: 1px solid rgba(255, 255, 255, 0.42);
+  box-shadow:
+    0 10px 28px -8px rgba(0, 0, 0, 0.58),
+    0 0 26px -4px var(--tb-active-glow),
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.6);
+}
+
+.liquid-glass-dock--aurora .liquid-glass-caustic {
+  background: radial-gradient(ellipse 65% 75% at 50% 10%, rgba(255, 255, 255, 0.48) 0%, transparent 65%);
+}
+
+.liquid-glass-dock--aurora .liquid-glass-lens-rim-top {
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.92), transparent);
+}
+
+.liquid-glass-dock--aurora .liquid-glass-lens-glow-bottom {
+  background: var(--tb-active-color);
+  opacity: 0.9;
+}
+
+.liquid-glass-dock--aurora .liquid-glass-item {
+  color: var(--tb-ink-muted, rgba(226, 232, 240, 0.72));
+}
+
+.liquid-glass-dock--aurora .liquid-glass-item.is-focused {
+  color: var(--tb-ink, #ffffff);
+}
+
+.liquid-glass-dock--aurora .liquid-glass-item.is-active {
+  color: var(--tb-active-color);
+}
+
+/* 6. Classic Toolbar Design (original clean card dock) */
 .liquid-glass-dock--classic {
   background: hsl(var(--card) / 0.94);
   border: 1px solid hsl(var(--border));
@@ -595,7 +803,10 @@ body.parchment-mode::after {
 }
 
 .liquid-glass-dock--obsidian .liquid-glass-item.is-active .liquid-glass-icon,
-.liquid-glass-dock--crystal .liquid-glass-item.is-active .liquid-glass-icon {
+.liquid-glass-dock--crystal .liquid-glass-item.is-active .liquid-glass-icon,
+.liquid-glass-dock--clear .liquid-glass-item.is-active .liquid-glass-icon,
+.liquid-glass-dock--azure .liquid-glass-item.is-active .liquid-glass-icon,
+.liquid-glass-dock--aurora .liquid-glass-item.is-active .liquid-glass-icon {
   filter: drop-shadow(0 0 8px var(--tb-active-glow));
 }
 
@@ -607,11 +818,13 @@ body.parchment-mode::after {
   background: var(--tb-badge-bg);
   color: var(--tb-badge-fg);
   box-shadow: 0 2px 10px var(--tb-active-glow);
-  border: 1.5px solid rgba(255, 255, 255, 0.8);
+  border: 1.5px solid rgba(255, 255, 255, 0.85);
 }
 
-.liquid-glass-dock--obsidian .liquid-glass-badge {
-  border-color: rgba(15, 23, 42, 0.85);
+.liquid-glass-dock--obsidian .liquid-glass-badge,
+.liquid-glass-dock--clear .liquid-glass-badge,
+.liquid-glass-dock--aurora .liquid-glass-badge {
+  border-color: rgba(15, 23, 42, 0.88);
 }
 
 .safe-area-inset-bottom {
