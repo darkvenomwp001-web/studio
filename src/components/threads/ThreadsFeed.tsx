@@ -1,10 +1,22 @@
 'use client';
 
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { useAuth } from '@/hooks/useAuth';
 import { useSearchParams } from 'next/navigation';
 import { db } from '@/lib/firebase';
-import { collection, query, orderBy, onSnapshot, limit } from 'firebase/firestore';
+import {
+  collection,
+  doc,
+  getDoc,
+  getDocs,
+  query,
+  orderBy,
+  onSnapshot,
+  limit,
+  startAfter,
+  type QueryDocumentSnapshot,
+  type DocumentData,
+} from 'firebase/firestore';
 import type { ThreadPost } from '@/types';
 import { Loader2, MessageSquare, Search, X } from 'lucide-react';
 import CreatePostForm from './CreatePostForm';
@@ -12,17 +24,29 @@ import ThreadPostCard from './ThreadPostCard';
 import { errorEmitter } from '@/firebase/error-emitter';
 import { FirestorePermissionError, type SecurityRuleContext } from '@/firebase/errors';
 import { Input } from '@/components/ui/input';
+import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 
 type FeedFilter = 'all' | 'following' | 'stories' | 'pinned';
+
+const LIVE_FEED_WINDOW = 25;
+const LOAD_MORE_PAGE_SIZE = 20;
 
 export default function ThreadsFeed() {
   const { user } = useAuth();
   const searchParams = useSearchParams();
   const targetPostId = searchParams.get('postId');
 
-  const [posts, setPosts] = useState<ThreadPost[]>([]);
+  const [livePosts, setLivePosts] = useState<ThreadPost[]>([]);
+  const [olderPosts, setOlderPosts] = useState<ThreadPost[]>([]);
+  const [targetedPost, setTargetedPost] = useState<ThreadPost | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const [isLoadingMore, setIsLoadingMore] = useState(false);
+  const [hasMore, setHasMore] = useState(false);
+
+  const lastDocRef = useRef<QueryDocumentSnapshot<DocumentData> | null>(null);
+  const olderCursorRef = useRef<QueryDocumentSnapshot<DocumentData> | null>(null);
+
   const [filter, setFilter] = useState<FeedFilter>('all');
   const [searchTerm, setSearchTerm] = useState('');
   const [dismissedIds, setDismissedIds] = useState<string[]>([]);
@@ -35,6 +59,7 @@ export default function ThreadsFeed() {
     } catch {}
   }, []);
 
+  // Keep a lean real-time listener only on the newest 25 posts for instant updates without heavy fan-out
   useEffect(() => {
     if (!db) {
       setIsLoading(false);
@@ -45,7 +70,7 @@ export default function ThreadsFeed() {
     const postsQuery = query(
       collection(db, 'feedPosts'),
       orderBy('timestamp', 'desc'),
-      limit(120)
+      limit(LIVE_FEED_WINDOW)
     );
 
     const unsubscribe = onSnapshot(
@@ -54,7 +79,12 @@ export default function ThreadsFeed() {
         const fetchedPosts = snapshot.docs.map(
           (docSnap) => ({ id: docSnap.id, ...docSnap.data() } as ThreadPost)
         );
-        setPosts(fetchedPosts);
+        setLivePosts(fetchedPosts);
+        lastDocRef.current =
+          snapshot.docs.length > 0 ? snapshot.docs[snapshot.docs.length - 1] : null;
+        if (!olderCursorRef.current) {
+          setHasMore(snapshot.docs.length >= LIVE_FEED_WINDOW);
+        }
         setIsLoading(false);
       },
       () => {
@@ -72,13 +102,81 @@ export default function ThreadsFeed() {
     return () => unsubscribe();
   }, []);
 
+  // If the user opened a direct link to an older post outside the live window, fetch it once
+  useEffect(() => {
+    if (!targetPostId || !db || isLoading) return;
+    const existsInMemory =
+      livePosts.some((p) => p.id === targetPostId) ||
+      olderPosts.some((p) => p.id === targetPostId);
+    if (existsInMemory) {
+      setTargetedPost(null);
+      return;
+    }
+
+    let cancelled = false;
+    getDoc(doc(db, 'feedPosts', targetPostId))
+      .then((snap) => {
+        if (cancelled || !snap.exists()) return;
+        setTargetedPost({ id: snap.id, ...snap.data() } as ThreadPost);
+      })
+      .catch(() => {});
+
+    return () => {
+      cancelled = true;
+    };
+  }, [targetPostId, isLoading, livePosts, olderPosts]);
+
+  const posts = useMemo(() => {
+    const map = new Map<string, ThreadPost>();
+    for (const p of livePosts) map.set(p.id, p);
+    for (const p of olderPosts) {
+      if (!map.has(p.id)) map.set(p.id, p);
+    }
+    if (targetedPost && !map.has(targetedPost.id)) {
+      map.set(targetedPost.id, targetedPost);
+    }
+    return Array.from(map.values());
+  }, [livePosts, olderPosts, targetedPost]);
+
+  const handleLoadMore = useCallback(async () => {
+    const cursor = olderCursorRef.current || lastDocRef.current;
+    if (!db || !cursor || isLoadingMore || !hasMore) return;
+
+    setIsLoadingMore(true);
+    try {
+      const nextQuery = query(
+        collection(db, 'feedPosts'),
+        orderBy('timestamp', 'desc'),
+        startAfter(cursor),
+        limit(LOAD_MORE_PAGE_SIZE)
+      );
+      const snap = await getDocs(nextQuery);
+      const nextPosts = snap.docs.map(
+        (docSnap) => ({ id: docSnap.id, ...docSnap.data() } as ThreadPost)
+      );
+      if (nextPosts.length > 0) {
+        setOlderPosts((prev) => {
+          const seen = new Set(prev.map((p) => p.id));
+          return [...prev, ...nextPosts.filter((p) => !seen.has(p.id))];
+        });
+      }
+      olderCursorRef.current =
+        snap.docs.length > 0 ? snap.docs[snap.docs.length - 1] : cursor;
+      setHasMore(snap.docs.length >= LOAD_MORE_PAGE_SIZE);
+    } catch {
+      setHasMore(false);
+    } finally {
+      setIsLoadingMore(false);
+    }
+  }, [isLoadingMore, hasMore]);
+
   useEffect(() => {
     if (!targetPostId || isLoading) return;
     const el = document.getElementById(`thread-post-${targetPostId}`);
     if (el) {
       el.scrollIntoView({ behavior: 'smooth', block: 'center' });
     }
-  }, [targetPostId, isLoading]);
+  }, [targetPostId, isLoading, targetedPost]);
 
   const handleDismissLocal = (postId: string) => {
     setDismissedIds((prev) => {
@@ -185,6 +283,21 @@ export default function ThreadsFeed() {
               onDismissLocal={handleDismissLocal}
             />
           ))}
+
+          {hasMore && (
+            <div className="flex justify-center pt-2">
+              <Button
+                type="button"
+                variant="outline"
+                onClick={handleLoadMore}
+                disabled={isLoadingMore}
+                className="h-11 px-6 rounded-2xl font-semibold gap-2"
+              >
+                {isLoadingMore && <Loader2 className="h-4 w-4 animate-spin" />}
+                <span>{isLoadingMore ? 'Loading...' : 'Load More Posts'}</span>
+              </Button>
+            </div>
+          )}
         </div>
       ) : (
         <div className="text-center py-16 px-6 text-muted-foreground bg-card/40 rounded-3xl border border-dashed border-border/50 space-y-2">

@@ -18,6 +18,8 @@ import {
   Music,
   ChevronUp,
   Plus,
+  Star,
+  ArrowRight,
 } from 'lucide-react';
 import { useToast } from '@/hooks/use-toast';
 import NextImage from 'next/image';
@@ -47,6 +49,8 @@ import { ScrollArea } from '@/components/ui/scroll-area';
 import { parseSafeTimestamp } from '@/lib/offline-db';
 import { isAppOwner } from '@/lib/ownership';
 import { getStatusMediaFilterClass } from '@/lib/statusFilters';
+import { formatShelfRatingNumber } from '@/lib/shelf-notes';
+import BookCoverImage from '@/components/shared/BookCoverImage';
 
 type StatusReactionKey = 'love' | 'like' | 'haha' | 'wow' | 'sad' | 'angry';
 
@@ -1006,6 +1010,83 @@ export default function StatusViewer({
                 />
               </div>
             )
+          ) : currentStatus.shelfNoteReview ? (
+            <div
+              className={cn(
+                'absolute inset-0 flex items-center justify-center p-6 sm:p-8',
+                currentStatus.backgroundStyle || 'bg-gradient-to-br from-slate-900 via-zinc-900 to-neutral-950'
+              )}
+            >
+              <div className="w-full max-w-[290px] rounded-3xl bg-white/10 backdrop-blur-xl border border-white/20 p-5 sm:p-6 text-white shadow-2xl flex flex-col items-center text-center gap-4">
+                <div className="w-28 aspect-[2/3] rounded-xl overflow-hidden bg-white/10 shadow-2xl border border-white/25">
+                  <BookCoverImage
+                    src={currentStatus.shelfNoteReview.coverImageUrl}
+                    alt={currentStatus.shelfNoteReview.storyTitle}
+                    iconClassName="h-7 w-7 text-white/70"
+                  />
+                </div>
+
+                <div className="space-y-1.5 w-full">
+                  <p className="font-headline font-bold text-base sm:text-lg leading-snug text-white line-clamp-2">
+                    {currentStatus.shelfNoteReview.storyTitle}
+                  </p>
+                  <div className="inline-flex items-center justify-center gap-1">
+                    {[1, 2, 3, 4, 5].map((n) => {
+                      const r = currentStatus.shelfNoteReview!.rating;
+                      const isFull = r >= n;
+                      const isHalf = !isFull && r >= n - 0.5;
+                      return (
+                        <Star
+                          key={n}
+                          className={cn(
+                            'h-4 w-4',
+                            isFull
+                              ? 'fill-amber-300 text-amber-300'
+                              : isHalf
+                              ? 'fill-amber-300/55 text-amber-300'
+                              : 'text-white/25'
+                          )}
+                        />
+                      );
+                    })}
+                    <span className="ml-1 text-xs font-bold tabular-nums text-white">
+                      {formatShelfRatingNumber(currentStatus.shelfNoteReview.rating)}
+                    </span>
+                  </div>
+                  {currentStatus.shelfNoteReview.moods && currentStatus.shelfNoteReview.moods.length > 0 && (
+                    <p className="text-xs text-white/75 truncate">
+                      {currentStatus.shelfNoteReview.moods.slice(0, 2).join(' · ')}
+                    </p>
+                  )}
+                </div>
+
+                {currentStatus.note && (
+                  <p className="text-sm font-serif italic text-white/95 leading-relaxed line-clamp-4">
+                    &ldquo;{currentStatus.note}&rdquo;
+                  </p>
+                )}
+
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    const target =
+                      currentStatus.reviewLinkPath ||
+                      `/stories/${encodeURIComponent(currentStatus.shelfNoteReview!.storyId)}`;
+                    onOpenChange(false);
+                    router.push(target);
+                  }}
+                  className="relative z-30 pointer-events-auto inline-flex items-center gap-1.5 rounded-full bg-white text-zinc-950 hover:bg-white/90 px-4 h-10 text-xs font-bold shadow-lg transition-transform active:scale-95"
+                >
+                  <span>
+                    {currentStatus.reviewLinkPath?.startsWith('/reviews/')
+                      ? 'Read full review'
+                      : 'Open story'}
+                  </span>
+                  <ArrowRight className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            </div>
           ) : isNoteStatus ? (
             <div
               className={cn(

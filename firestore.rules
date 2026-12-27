@@ -228,6 +228,25 @@ service cloud.firestore {
 
       allow delete: if isSignedIn() && (request.auth.uid == resource.data.author.id || isAppOwner());
 
+      // Externalized chapter HTML bodies so long books never hit the 1 MB story document limit
+      match /chapterContent/{chapterId} {
+        allow read: if isStoryReadableForEngagement(storyId)
+                    || (
+                      isSignedIn() && (
+                        request.auth.uid == get(storyDocPath(storyId)).data.author.id
+                        || ('collaboratorIds' in get(storyDocPath(storyId)).data && request.auth.uid in get(storyDocPath(storyId)).data.collaboratorIds)
+                        || isAppOwner()
+                      )
+                    );
+        allow create, update, delete: if isSignedIn()
+                                      && isNotBanned()
+                                      && (
+                                        request.auth.uid == get(storyDocPath(storyId)).data.author.id
+                                        || ('collaboratorIds' in get(storyDocPath(storyId)).data && request.auth.uid in get(storyDocPath(storyId)).data.collaboratorIds)
+                                        || isAppOwner()
+                                      );
+      }
+
       // Atomic bridge proving a qualified 24h-cooldown chapter read happened in the same writeBatch
       match /readGrants/{viewerId} {
         allow get: if isSignedIn() && (isOwner(viewerId) || isAppOwner());

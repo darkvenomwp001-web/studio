@@ -67,12 +67,13 @@ import {
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { cn } from '@/lib/utils';
 import { db } from '@/lib/firebase';
-import { doc, onSnapshot, updateDoc, serverTimestamp, Timestamp } from 'firebase/firestore';
+import { doc, onSnapshot, Timestamp } from 'firebase/firestore';
 import Image from 'next/image';
 import { useAuth } from '@/hooks/useAuth';
 import { useToast } from '@/hooks/use-toast';
 import { Textarea } from '@/components/ui/textarea';
 import { uploadToCloudinary } from '@/lib/cloudinary';
+import { fetchChapterContent, saveChapterWithSubcollectionFallback } from '@/lib/chapter-storage';
 import type { Chapter, Story } from '@/types';
 import { canWriteStories, getAccountRoleLabel, isAppOwner } from '@/lib/ownership';
 
@@ -276,10 +277,22 @@ export default function ChapterEditorClient({
           if (chapter.editorFontSize) setFontSize(chapter.editorFontSize);
 
           if (editor) {
-            const initialHtml = chapter.content || '';
-            editor.commands.setContent(initialHtml, false);
             hydratedKeyRef.current = hydrationKey;
-            setSaveState('saved');
+            if (chapter.hasExternalContent && !chapter.content) {
+              fetchChapterContent(storyId, chapter)
+                .then((loadedHtml) => {
+                  if (hydratedKeyRef.current !== hydrationKey) return;
+                  editor.commands.setContent(loadedHtml || '', false);
+                  setSaveState('saved');
+                })
+                .catch(() => {
+                  setSaveState('saved');
+                });
+            } else {
+              const initialHtml = chapter.content || '';
+              editor.commands.setContent(initialHtml, false);
+              setSaveState('saved');
+            }
           }
         }
 
@@ -301,9 +314,21 @@ export default function ChapterEditorClient({
     if (!editor || !storyDetails || hydratedKeyRef.current === hydrationKey) return;
     const chapter = storyDetails.chapters?.find((c) => c.id === chapterId);
     if (chapter) {
-      editor.commands.setContent(chapter.content || '', false);
       hydratedKeyRef.current = hydrationKey;
-      setSaveState('saved');
+      if (chapter.hasExternalContent && !chapter.content) {
+        fetchChapterContent(storyId, chapter)
+          .then((loadedHtml) => {
+            if (hydratedKeyRef.current !== hydrationKey) return;
+            editor.commands.setContent(loadedHtml || '', false);
+            setSaveState('saved');
+          })
+          .catch(() => {
+            setSaveState('saved');
+          });
+      } else {
+        editor.commands.setContent(chapter.content || '', false);
+        setSaveState('saved');
+      }
     }
   }, [editor, storyDetails, storyId, chapterId]);
 
@@ -324,16 +349,15 @@ export default function ChapterEditorClient({
       setSaveState('saving');
 
       try {
-        const htmlContent = editor ? editor.getHTML() : undefined;
+        const htmlContent = editor ? editor.getHTML() : '';
         const currentWords = editor ? editor.storage.characterCount.words() : 0;
-        const storyRef = doc(db, 'stories', storyId);
 
         const updatedChapters = (currentStory.chapters || []).map((c) => {
           if (c.id !== chapterId) return c;
           return {
             ...c,
             title: latestTitleRef.current.trim() || c.title || 'Untitled Part',
-            content: htmlContent !== undefined ? htmlContent : c.content,
+            content: htmlContent,
             wordCount: currentWords,
             warningTags: latestTagsRef.current,
             headerImage: latestHeaderImageRef.current,
@@ -347,12 +371,14 @@ export default function ChapterEditorClient({
           };
         });
 
-        await updateDoc(storyRef, {
-          chapters: updatedChapters,
-          lastUpdated: serverTimestamp(),
+        await saveChapterWithSubcollectionFallback({
+          storyId,
+          chapterId,
+          htmlContent,
+          updatedChapters,
         });
 
-        if (options.snapshot && htmlContent !== undefined) {
+        if (options.snapshot && htmlContent) {
           saveVersionSnapshot(
             storyId,
             chapterId,
@@ -438,12 +464,13 @@ export default function ChapterEditorClient({
         };
       });
 
-      const storyRef = doc(db, 'stories', storyId);
       const nextStoryStatus = storyDetails.status === 'Draft' ? 'Ongoing' : storyDetails.status;
-      await updateDoc(storyRef, {
-        chapters: updatedChapters,
-        status: nextStoryStatus,
-        lastUpdated: serverTimestamp(),
+      await saveChapterWithSubcollectionFallback({
+        storyId,
+        chapterId,
+        htmlContent,
+        updatedChapters,
+        extraStoryFields: { status: nextStoryStatus },
       });
 
       saveVersionSnapshot(storyId, chapterId, title.trim() || 'Untitled Part', htmlContent);

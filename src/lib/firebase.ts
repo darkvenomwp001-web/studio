@@ -9,6 +9,8 @@ import {
   getFirestore,
   initializeFirestore,
   memoryLocalCache,
+  persistentLocalCache,
+  persistentMultipleTabManager,
   clearIndexedDbPersistence,
   terminate,
   type Firestore,
@@ -38,13 +40,24 @@ const getFirebaseApp = (): FirebaseApp => {
 
 const createFirestoreInstance = (firebaseApp: FirebaseApp): Firestore => {
   try {
+    const localCache =
+      typeof window !== 'undefined' && typeof indexedDB !== 'undefined'
+        ? persistentLocalCache({ tabManager: persistentMultipleTabManager() })
+        : memoryLocalCache();
     return initializeFirestore(firebaseApp, {
       experimentalAutoDetectLongPolling: true,
-      localCache: memoryLocalCache(),
+      localCache,
     });
   } catch {
-    // Already initialized (e.g., HMR or repeated module evaluation)
-    return getFirestore(firebaseApp);
+    // Fall back safely if IndexedDB is restricted (e.g., private iframe) or already initialized
+    try {
+      return initializeFirestore(firebaseApp, {
+        experimentalAutoDetectLongPolling: true,
+        localCache: memoryLocalCache(),
+      });
+    } catch {
+      return getFirestore(firebaseApp);
+    }
   }
 };
 

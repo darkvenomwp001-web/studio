@@ -94,7 +94,8 @@ import {
   Info,
   WifiOff,
   Check,
-  Globe
+  Globe,
+  Eraser
 } from 'lucide-react';
 import { useTheme } from 'next-themes';
 import { ScrollArea, ScrollBar } from '@/components/ui/scroll-area';
@@ -128,6 +129,7 @@ import {
   prefetchNextChapterForLibraryStory,
   parseSafeTimestamp,
 } from '@/lib/offline-db';
+import { fetchChapterContent } from '@/lib/chapter-storage';
 import { normalizeStoryCompendium } from '@/lib/compendium';
 import {
   READ_ACTIVE_SECONDS,
@@ -161,6 +163,10 @@ function hexToRgba(hex: string, alpha: number): string {
   const b = parseInt(clean.slice(4, 6), 16);
   if ([r, g, b].some((v) => Number.isNaN(v))) return `rgba(253, 224, 71, ${alpha})`;
   return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+}
+
+function normalizeHighlightMatchText(value: string): string {
+  return value.replace(/\s+/g, ' ').trim().toLowerCase();
 }
 
 type HighlightRect = { left: number; top: number; width: number; height: number };
@@ -446,6 +452,7 @@ export default function ChapterReaderClient({ storyId, chapterId }: { storyId: s
   const [savedOverlayRects, setSavedOverlayRects] = useState<
     Array<{ id: string; color: string; rects: HighlightRect[] }>
   >([]);
+  const [hiddenHighlightIds, setHiddenHighlightIds] = useState<string[]>([]);
   const pendingEditorRangeRef = useRef<{ from: number; to: number } | null>(null);
   const highlightSavedRef = useRef(false);
 
@@ -778,6 +785,16 @@ export default function ChapterReaderClient({ storyId, chapterId }: { storyId: s
 
     if (chapterData) {
       setCurrentChapter(chapterData);
+      if (chapterData.hasExternalContent && !chapterData.content && !isOffline) {
+        fetchChapterContent(storyData.id, chapterData)
+          .then((loadedHtml) => {
+            if (!loadedHtml) return;
+            setCurrentChapter((prev) =>
+              prev && prev.id === chapterData.id ? { ...prev, content: loadedHtml } : prev
+            );
+          })
+          .catch(() => {});
+      }
       const authorId = storyData.author?.id;
       const isOwner = activeUser && authorId && (authorId === activeUser.id || storyData.collaboratorIds?.includes(activeUser.id));
       let hasAccess = false;
@@ -1773,13 +1790,72 @@ export default function ChapterReaderClient({ storyId, chapterId }: { storyId: s
     return () => unsubscribe();
   }, [isOffline, currentUser?.id, activeStoryId, activeChapterId]);
 
+  const hiddenHighlightsStorageKey = useMemo(() => {
+    if (!activeStoryId || !activeChapterId) return '';
+    return `dv_hidden_highlight_overlays_${currentUser?.id || 'guest'}_${activeStoryId}_${activeChapterId}`;
+  }, [currentUser?.id, activeStoryId, activeChapterId]);
+
+  useEffect(() => {
+    if (!hiddenHighlightsStorageKey || typeof window === 'undefined') {
+      setHiddenHighlightIds([]);
+      return;
+    }
+    try {
+      const raw = window.localStorage.getItem(hiddenHighlightsStorageKey);
+      if (!raw) {
+        setHiddenHighlightIds([]);
+        return;
+      }
+      const parsed = JSON.parse(raw);
+      setHiddenHighlightIds(
+        Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === 'string') : []
+      );
+    } catch {
+      setHiddenHighlightIds([]);
+    }
+  }, [hiddenHighlightsStorageKey]);
+
+  const persistHiddenHighlightIds = useCallback(
+    (nextIds: string[]) => {
+      const unique = Array.from(new Set(nextIds));
+      setHiddenHighlightIds(unique);
+      if (hiddenHighlightsStorageKey && typeof window !== 'undefined') {
+        try {
+          window.localStorage.setItem(hiddenHighlightsStorageKey, JSON.stringify(unique));
+        } catch {
+          // Ignore storage quota errors
+        }
+      }
+    },
+    [hiddenHighlightsStorageKey]
+  );
+
+  const findMatchingVisibleHighlightIds = useCallback(
+    (text: string): string[] => {
+      const normSelected = normalizeHighlightMatchText(text);
+      if (normSelected.length < 2) return [];
+      const hiddenSet = new Set(hiddenHighlightIds);
+      return savedChapterHighlights
+        .filter((item) => {
+          if (hiddenSet.has(item.id)) return false;
+          const normSaved = normalizeHighlightMatchText(item.text);
+          if (!normSaved) return false;
+          return normSaved.includes(normSelected) || normSelected.includes(normSaved);
+        })
+        .map((item) => item.id);
+    },
+    [savedChapterHighlights, hiddenHighlightIds]
+  );
+
   const recomputeHighlightOverlays = useCallback(() => {
     const container = proseOverlayRef.current;
     const proseRoot = container?.querySelector('.ProseMirror') as HTMLElement | null;
     if (!container || !proseRoot) return;
 
+    const hiddenSet = new Set(hiddenHighlightIds);
     const nextSaved: Array<{ id: string; color: string; rects: HighlightRect[] }> = [];
     for (const item of savedChapterHighlights) {
+      if (hiddenSet.has(item.id)) continue;
       const rects = findQuoteRectsInProse(proseRoot, container, item.text, !isCopyProtected);
       if (rects.length > 0) {
         nextSaved.push({ id: item.id, color: item.color, rects });
@@ -1803,7 +1879,7 @@ export default function ChapterReaderClient({ storyId, chapterId }: { storyId: s
       const fallbackRects = findQuoteRectsInProse(proseRoot, container, prev.text, false);
       return fallbackRects.length > 0 ? { ...prev, rects: fallbackRects } : prev;
     });
-  }, [savedChapterHighlights, isCopyProtected]);
+  }, [savedChapterHighlights, hiddenHighlightIds, isCopyProtected]);
 
   useEffect(() => {
     if (isLoading || !currentChapter?.id) return;
@@ -1949,6 +2025,73 @@ export default function ChapterReaderClient({ storyId, chapterId }: { storyId: s
     [isCopyProtected, editor]
   );
 
+  const handleRemoveHighlightColor = useCallback(
+    (explicitText?: string) => {
+      let text = (explicitText || '').trim();
+      let clearedMark = false;
+
+      if (!isCopyProtected && editor) {
+        const range =
+          pendingEditorRangeRef.current ||
+          (editor.state.selection.from !== editor.state.selection.to
+            ? { from: editor.state.selection.from, to: editor.state.selection.to }
+            : null);
+        if (range) {
+          if (!text) {
+            text = editor.state.doc.textBetween(range.from, range.to, ' ').trim();
+          }
+          if (editor.isActive('highlight')) {
+            clearedMark = true;
+          }
+          editor
+            .chain()
+            .setTextSelection(range)
+            .unsetHighlight()
+            .setTextSelection(range.to)
+            .run();
+          if (typeof window !== 'undefined') {
+            window.getSelection()?.removeAllRanges();
+          }
+        }
+      }
+
+      if (!text && typeof window !== 'undefined') {
+        text = (window.getSelection()?.toString() || '').trim();
+      }
+
+      const matchingIds = findMatchingVisibleHighlightIds(text || selectedText);
+      if (matchingIds.length > 0) {
+        persistHiddenHighlightIds([...hiddenHighlightIds, ...matchingIds]);
+      }
+
+      const hadPreview = Boolean(activePreviewHighlight);
+      highlightSavedRef.current = false;
+      pendingEditorRangeRef.current = null;
+      setActivePreviewHighlight(null);
+      clearInAppSelection();
+      setIsAnnotationDialogOpen(false);
+
+      if (matchingIds.length > 0 || clearedMark || hadPreview) {
+        showIsland({
+          title: 'Highlight color removed',
+          description: 'Your posted highlights remain saved.',
+          type: 'info',
+        });
+      }
+    },
+    [
+      isCopyProtected,
+      editor,
+      selectedText,
+      activePreviewHighlight,
+      hiddenHighlightIds,
+      findMatchingVisibleHighlightIds,
+      persistHiddenHighlightIds,
+      clearInAppSelection,
+      showIsland,
+    ]
+  );
+
   const handleAnnotationAction = useCallback((type: 'highlight' | 'comment', explicitText?: string) => {
     if (isOffline) {
       toast({ title: "Unavailable Offline", description: "Highlighting and commenting require an internet connection.", variant: "destructive" });
@@ -2037,7 +2180,7 @@ export default function ChapterReaderClient({ storyId, chapterId }: { storyId: s
         setActivePreviewHighlight(null);
         clearInAppSelection();
         setIsAnnotationDialogOpen(false);
-        showIsland('Highlight Saved', 'success');
+        showIsland({ title: 'Highlight Saved', type: 'success' });
     } catch {
       toast({ title: "Failed to save highlight", variant: "destructive" });
     } finally {
@@ -2930,6 +3073,17 @@ export default function ChapterReaderClient({ storyId, chapterId }: { storyId: s
                             />
                           </button>
                         ))}
+                        {findMatchingVisibleHighlightIds(inAppSelectedText).length > 0 && (
+                          <button
+                            type="button"
+                            title="Remove highlight color (keeps posted highlight)"
+                            aria-label="Remove highlight color"
+                            onClick={() => handleRemoveHighlightColor(inAppSelectedText)}
+                            className="h-8 w-8 rounded-full flex items-center justify-center text-muted-foreground hover:text-destructive hover:bg-destructive/10 active:scale-90 transition-all"
+                          >
+                            <Eraser className="h-4 w-4" />
+                          </button>
+                        )}
                       </div>
                     )}
                     {highlightsEnabled && commentsEnabled && (
@@ -3008,6 +3162,28 @@ export default function ChapterReaderClient({ storyId, chapterId }: { storyId: s
                                 />
                               </button>
                             ))}
+                            {(editor.isActive('highlight') ||
+                              (!editor.state.selection.empty &&
+                                findMatchingVisibleHighlightIds(
+                                  editor.state.doc.textBetween(
+                                    editor.state.selection.from,
+                                    editor.state.selection.to,
+                                    ' '
+                                  )
+                                ).length > 0)) && (
+                              <button
+                                type="button"
+                                title="Remove highlight color (keeps posted highlight)"
+                                aria-label="Remove highlight color"
+                                onMouseDown={(e) => e.preventDefault()}
+                                onTouchStart={(e) => e.stopPropagation()}
+                                onPointerDown={(e) => e.stopPropagation()}
+                                onClick={() => handleRemoveHighlightColor()}
+                                className="h-8 w-8 rounded-full flex items-center justify-center text-muted-foreground hover:text-destructive hover:bg-destructive/10 active:scale-90 transition-all"
+                              >
+                                <Eraser className="h-4 w-4" />
+                              </button>
+                            )}
                           </div>
                         )}
                         {highlightsEnabled && commentsEnabled && (
@@ -3370,6 +3546,15 @@ export default function ChapterReaderClient({ storyId, chapterId }: { storyId: s
                           </button>
                         );
                       })}
+                      <button
+                        type="button"
+                        title="Remove highlight color (keeps posted highlight)"
+                        aria-label="Remove highlight color"
+                        onClick={() => handleRemoveHighlightColor(selectedText)}
+                        className="h-9 w-9 rounded-full flex items-center justify-center border border-border/70 bg-muted/40 text-muted-foreground hover:text-destructive hover:border-destructive/40 hover:bg-destructive/10 transition-all"
+                      >
+                        <Eraser className="h-4 w-4" />
+                      </button>
                     </div>
 
                     <div className="inline-flex items-center rounded-xl bg-muted/50 p-1 border border-border/50" role="group" aria-label="Highlight visibility">

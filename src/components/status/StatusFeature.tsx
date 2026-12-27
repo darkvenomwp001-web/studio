@@ -1450,7 +1450,7 @@ export default function StatusFeature() {
       where('isHidden', '==', false),
       where('expiresAt', '>', now),
       orderBy('expiresAt', 'desc'),
-      limit(100)
+      limit(50)
     );
 
     const unsubPublished = onSnapshot(
@@ -1466,7 +1466,7 @@ export default function StatusFeature() {
               collection(activeDb, 'statusUpdates'),
               where('status', '==', 'published'),
               where('isHidden', '==', false),
-              limit(100)
+              limit(50)
             ),
             (fallbackSnap) => handleDocs(fallbackSnap.docs),
             () => setIsLoading(false)

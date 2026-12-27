@@ -1,6 +1,7 @@
 import type { Story, ReadingListItem } from '@/types';
 import { db } from '@/lib/firebase';
 import { doc, getDoc, getDocFromServer } from 'firebase/firestore';
+import { hydrateStoryChapters } from '@/lib/chapter-storage';
 
 const DB_NAME = 'd4rkv3nom_offline_v1';
 const DB_VERSION = 1;
@@ -229,8 +230,10 @@ export async function saveStoryOffline(
     throw new Error('Could not retrieve story data to save offline.');
   }
 
+  const hydratedStory = await hydrateStoryChapters(fullStory);
+
   const serializedStory: OfflineStory = {
-    ...serializeForStorage(fullStory),
+    ...serializeForStorage(hydratedStory),
     id: storyId,
     savedAt: Date.now(),
   };

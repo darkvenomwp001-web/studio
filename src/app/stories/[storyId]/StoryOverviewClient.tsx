@@ -35,7 +35,8 @@ import { useToast } from '@/hooks/use-toast';
 import { useAuth } from '@/hooks/useAuth';
 import { cn, formatCompactNumber } from '@/lib/utils';
 import { db } from '@/lib/firebase';
-import { doc, onSnapshot, collection, query, where } from 'firebase/firestore';
+import { doc, onSnapshot, collection, query, where, getCountFromServer } from 'firebase/firestore';
+import { optimizeCloudinaryUrl } from '@/lib/cloudinary';
 import { useOnlineStatus } from '@/hooks/useOnlineStatus';
 import { getOfflineStory, isStorySavedOffline, parseSafeTimestamp, removeOfflineStory, saveStoryOffline } from '@/lib/offline-db';
 import { useHomepageDisplay } from '@/context/HomepageDisplayProvider';
@@ -98,18 +99,17 @@ export default function StoryOverviewClient({ storyId }: { storyId: string }) {
       }
     );
 
+    let cancelled = false;
     const commentsQuery = query(collection(db, 'comments'), where('storyId', '==', storyId));
-    const unsubscribeComments = onSnapshot(
-      commentsQuery,
-      (snapshot) => {
-        setCommentCount(snapshot.size);
-      },
-      () => {}
-    );
+    getCountFromServer(commentsQuery)
+      .then((agg) => {
+        if (!cancelled) setCommentCount(agg.data().count);
+      })
+      .catch(() => {});
 
     return () => {
+      cancelled = true;
       unsubscribeStory();
-      unsubscribeComments();
     };
   }, [storyId, isOffline]);
 
@@ -604,7 +604,13 @@ export default function StoryOverviewClient({ storyId }: { storyId: string }) {
                         className="h-7 w-7 rounded-full border-2 border-background bg-muted overflow-hidden flex items-center justify-center"
                       >
                         {ch.portraitUrl ? (
-                          <img src={ch.portraitUrl} alt={ch.name} className="h-full w-full object-cover" />
+                          <img
+                            src={optimizeCloudinaryUrl(ch.portraitUrl, { width: 120, quality: 'auto:good' })}
+                            alt={ch.name}
+                            loading="lazy"
+                            decoding="async"
+                            className="h-full w-full object-cover"
+                          />
                         ) : (
                           <span className="text-[9px] font-bold text-muted-foreground">
                             {(ch.name || '?')[0]}

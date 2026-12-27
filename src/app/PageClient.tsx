@@ -74,7 +74,7 @@ function ForYouTabContent() {
       collection(db, 'stories'),
       where('visibility', '==', 'Public'),
       orderBy('lastUpdated', 'desc'),
-      firestoreLimit(50)
+      firestoreLimit(30)
     );
     
     const unsubscribeStories = onSnapshot(storiesQuery, (snapshot) => {

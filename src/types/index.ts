@@ -188,6 +188,7 @@ export interface Chapter {
   id: string;
   title: string;
   content: string;
+  hasExternalContent?: boolean;
   order: number;
   status: 'Published' | 'Draft';
   wordCount?: number;
@@ -387,6 +388,9 @@ export interface ThreadPost {
     storyId?: string;
     storyTitle?: string;
     storyCoverUrl?: string;
+    shelfNoteReview?: SharedShelfNoteSnapshot;
+    reviewLinkPath?: string;
+    reviewSlug?: string;
     imageUrl?: string;
     images?: { url: string; caption?: string }[];
     timestamp: any;
@@ -455,6 +459,9 @@ export interface StatusUpdate {
     images?: { url: string; mediaType: 'image' | 'video' }[];
     collageLayout?: 'single' | '2-v' | '2-h' | '3-t' | '4-g';
     note?: string;
+    storyId?: string;
+    shelfNoteReview?: SharedShelfNoteSnapshot;
+    reviewLinkPath?: string;
     backgroundStyle?: string;
     textOverlay?: string;
     expiresAt: any | null;
@@ -616,6 +623,34 @@ export interface ShelfNoteEntry {
   createdAt: string;
 }
 
+export interface SharedShelfNoteSnapshot {
+  storyId: string;
+  storyTitle: string;
+  coverImageUrl?: string;
+  authorUsername?: string;
+  rating: number;
+  readingState?: 'reading' | 'completed' | 'paused' | 'dnf' | 'rereading';
+  startedAt?: string;
+  finishedAt?: string;
+  recommend?: 'yes' | 'maybe' | 'no';
+  containsSpoilers?: boolean;
+  headline?: string;
+  note: string;
+  moods?: string[];
+  favoriteLine?: string;
+  favoriteMoment?: string;
+  lovedMost?: string[];
+  critiqueNotes?: string;
+  subRatings?: {
+    plot?: number;
+    characters?: number;
+    writing?: number;
+    pacing?: number;
+  };
+  extraNotesCount?: number;
+  updatedAt: string;
+}
+
 export interface ShelfNote {
   storyId: string;
   storyTitle: string;
@@ -642,6 +677,8 @@ export interface ShelfNote {
     pacing?: number;
   };
   extraNotes?: ShelfNoteEntry[];
+  publicReviewPostId?: string;
+  publicReviewSlug?: string;
   updatedAt: string;
 }
 

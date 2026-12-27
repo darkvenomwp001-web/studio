@@ -3,7 +3,7 @@
 import { useState, useEffect, useMemo, useCallback } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { addDoc, collection, doc, getDoc, serverTimestamp, Timestamp } from 'firebase/firestore';
+import { doc, getDoc } from 'firebase/firestore';
 import { db } from '@/lib/firebase';
 import { useAuth } from '@/hooks/useAuth';
 import { useToast } from '@/hooks/use-toast';
@@ -11,19 +11,12 @@ import { useOnlineStatus } from '@/hooks/useOnlineStatus';
 import { useDynamicIsland } from '@/context/DynamicIslandContext';
 import { useHomepageDisplay } from '@/context/HomepageDisplayProvider';
 import BookCoverImage from '@/components/shared/BookCoverImage';
+import ShelfNoteShareDialog, { type ShelfShareMode } from '@/components/library/ShelfNoteShareDialog';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Switch } from '@/components/ui/switch';
 import { Label } from '@/components/ui/label';
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog';
 import {
   AlertDialog,
   AlertDialogAction,
@@ -52,8 +45,6 @@ import {
   REVIEW_PROMPT_SNIPPETS,
   SHELF_MOOD_OPTIONS,
   SHELF_STANDOUT_OPTIONS,
-  SHELF_STATUS_GRADIENTS,
-  buildShelfNoteShareDraft,
   formatShelfRatingNumber,
   persistShelfNotesList,
   readLocalLibraryMeta,
@@ -64,9 +55,8 @@ import {
   BookOpen,
   Check,
   EyeOff,
-  Globe,
+  Link2,
   Loader2,
-  Lock,
   Minus,
   NotebookPen,
   Plus,
@@ -198,14 +188,7 @@ export default function ShelfNoteStudioPage() {
   const [lastSavedAt, setLastSavedAt] = useState<string | null>(null);
   const [isDeleteConfirmOpen, setIsDeleteConfirmOpen] = useState(false);
 
-  const [shareState, setShareState] = useState<{
-    mode: 'status' | 'feed';
-    note: ShelfNote;
-    draft: string;
-    gradient: string;
-    visibility: 'public' | 'close-friends';
-  } | null>(null);
-  const [isPostingShare, setIsPostingShare] = useState(false);
+  const [shareDialogMode, setShareDialogMode] = useState<ShelfShareMode | null>(null);
 
   // Hydrate offline library + reading progress
   useEffect(() => {
@@ -387,6 +370,8 @@ export default function ShelfNoteStudioPage() {
       }
     }
 
+    const existingMeta = shelfNoteByStoryId.get(selectedStory.id);
+
     return {
       storyId: selectedStory.id,
       storyTitle: selectedStory.title,
@@ -408,10 +393,13 @@ export default function ShelfNoteStudioPage() {
       critiqueNotes: critiqueNotes.trim() || undefined,
       subRatings: Object.keys(cleanSubRatings).length > 0 ? cleanSubRatings : undefined,
       extraNotes: extraNotes.length > 0 ? extraNotes : undefined,
+      publicReviewPostId: existingMeta?.publicReviewPostId || undefined,
+      publicReviewSlug: existingMeta?.publicReviewSlug || undefined,
       updatedAt: new Date().toISOString(),
     };
   }, [
     selectedStory,
+    shelfNoteByStoryId,
     rating,
     readingState,
     startedAt,
@@ -539,11 +527,11 @@ export default function ShelfNoteStudioPage() {
     setIsDirty(true);
   };
 
-  const handleOpenShare = (mode: 'status' | 'feed') => {
+  const handleOpenShare = (mode: ShelfShareMode) => {
     if (!user) {
       toast({
         title: 'Sign in required',
-        description: 'Sign in to post your shelf note.',
+        description: 'Sign in to share your shelf note.',
         variant: 'destructive',
       });
       return;
@@ -551,86 +539,42 @@ export default function ShelfNoteStudioPage() {
     if (isOffline) {
       toast({
         title: 'You are offline',
-        description: 'Reconnect to post to Status Updates or Feed.',
+        description: 'Reconnect to post to Status Updates, Feed, or create a review link.',
         variant: 'destructive',
       });
       return;
     }
-    const draftNote = buildCurrentShelfNotePayload();
-    if (!draftNote) return;
-    setShareState({
-      mode,
-      note: draftNote,
-      draft: buildShelfNoteShareDraft(draftNote),
-      gradient: SHELF_STATUS_GRADIENTS[0].className,
-      visibility: 'public',
-    });
+    if (!selectedStory) return;
+    setShareDialogMode(mode);
   };
 
-  const handlePublishShare = async () => {
-    if (!shareState || !user || !db) return;
-    const content = shareState.draft.trim();
-    if (!content) return;
-
-    setIsPostingShare(true);
-    try {
-      if (shareState.mode === 'status') {
-        const expiryTime = Timestamp.fromMillis(Date.now() + 24 * 60 * 60 * 1000);
-        await addDoc(collection(db, 'statusUpdates'), {
-          authorId: user.id,
-          authorInfo: {
-            id: user.id,
-            username: user.username,
-            displayName: user.displayName || user.username,
-            avatarUrl: user.avatarUrl || '',
-          },
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-          status: 'published',
-          expiresAt: expiryTime,
-          isHidden: false,
-          visibility: shareState.visibility,
-          note: content.slice(0, 800),
-          backgroundStyle: shareState.gradient,
-          mentions: [],
-          stickers: [],
-          collageLayout: 'single',
-        });
-        showIsland({ title: 'Posted to Status', type: 'success', image: user.avatarUrl });
-        toast({ title: 'Shared to Status Updates', description: 'Live for 24 hours.' });
-      } else {
-        await addDoc(collection(db, 'feedPosts'), {
-          author: {
-            id: user.id,
-            username: user.username,
-            displayName: user.displayName || user.username,
-            avatarUrl: user.avatarUrl || '',
-          },
-          content: content.slice(0, 2000),
-          type: 'original',
-          storyId: shareState.note.storyId,
-          storyTitle: shareState.note.storyTitle,
-          reactionsCount: 0,
-          commentsCount: 0,
-          repostCount: 0,
-          isPinned: false,
-          isHidden: false,
-          timestamp: serverTimestamp(),
-        });
-        showIsland({ title: 'Posted to Feed', type: 'success', image: user.avatarUrl });
-        toast({ title: 'Shared to Feed', description: 'Published to the community Feed.' });
+  const handlePublicReviewLinked = useCallback(
+    async (storyId: string, reviewPostId: string, reviewSlug?: string) => {
+      const targetNote =
+        shelfNotes.find((n) => n.storyId === storyId) || buildCurrentShelfNotePayload();
+      if (!targetNote || targetNote.storyId !== storyId) return;
+      if (
+        targetNote.publicReviewPostId === reviewPostId &&
+        (!reviewSlug || targetNote.publicReviewSlug === reviewSlug)
+      ) {
+        return;
       }
-      setShareState(null);
-    } catch {
-      toast({
-        title: 'Could not post',
-        description: 'Please check your connection and try again.',
-        variant: 'destructive',
-      });
-    } finally {
-      setIsPostingShare(false);
-    }
-  };
+      const updatedNote: ShelfNote = {
+        ...targetNote,
+        publicReviewPostId: reviewPostId,
+        publicReviewSlug: reviewSlug || targetNote.publicReviewSlug,
+      };
+      const nextNotes = [updatedNote, ...shelfNotes.filter((n) => n.storyId !== storyId)];
+      setShelfNotes(nextNotes);
+      await persistShelfNotesList(nextNotes, { userId: user?.id, isOffline });
+    },
+    [shelfNotes, buildCurrentShelfNotePayload, user?.id, isOffline]
+  );
+
+  const shareDialogNote = useMemo(
+    () => (shareDialogMode ? buildCurrentShelfNotePayload() : null),
+    [shareDialogMode, buildCurrentShelfNotePayload]
+  );
 
   const filteredBooks = useMemo(() => {
     const q = bookSearch.trim().toLowerCase();
@@ -704,7 +648,14 @@ export default function ShelfNoteStudioPage() {
                       <span className="hidden sm:inline">Share</span>
                     </Button>
                   </DropdownMenuTrigger>
-                  <DropdownMenuContent align="end" className="w-48 rounded-xl">
+                  <DropdownMenuContent align="end" className="w-52 rounded-xl">
+                    <DropdownMenuItem
+                      onClick={() => handleOpenShare('feed')}
+                      className="gap-2.5 cursor-pointer py-2.5"
+                    >
+                      <Send className="h-4 w-4 text-muted-foreground" />
+                      <span>Post to Feed</span>
+                    </DropdownMenuItem>
                     <DropdownMenuItem
                       onClick={() => handleOpenShare('status')}
                       className="gap-2.5 cursor-pointer py-2.5"
@@ -713,11 +664,11 @@ export default function ShelfNoteStudioPage() {
                       <span>Post to Status</span>
                     </DropdownMenuItem>
                     <DropdownMenuItem
-                      onClick={() => handleOpenShare('feed')}
+                      onClick={() => handleOpenShare('link')}
                       className="gap-2.5 cursor-pointer py-2.5"
                     >
-                      <Send className="h-4 w-4 text-muted-foreground" />
-                      <span>Post to Feed</span>
+                      <Link2 className="h-4 w-4 text-muted-foreground" />
+                      <span>Copy Direct Link</span>
                     </DropdownMenuItem>
                   </DropdownMenuContent>
                 </DropdownMenu>
@@ -1504,107 +1455,17 @@ export default function ShelfNoteStudioPage() {
         </div>
       )}
 
-      {/* Share to Status or Feed Modal */}
-      <Dialog open={Boolean(shareState)} onOpenChange={(o) => !o && setShareState(null)}>
-        <DialogContent className="rounded-2xl max-w-md">
-          <DialogHeader>
-            <DialogTitle className="font-headline">
-              {shareState?.mode === 'status' ? 'Post to Status Updates' : 'Post to Feed'}
-            </DialogTitle>
-            <DialogDescription>
-              {shareState?.mode === 'status'
-                ? 'Share this shelf note as a 24-hour status update.'
-                : 'Publish this shelf note directly to the community Feed.'}
-            </DialogDescription>
-          </DialogHeader>
-
-          {shareState && (
-            <div className="space-y-4 py-1">
-              {shareState.mode === 'status' && (
-                <div className="space-y-2">
-                  <div
-                    className={cn(
-                      'rounded-2xl p-5 min-h-[120px] flex items-center justify-center text-center text-white text-sm font-medium whitespace-pre-line shadow-inner',
-                      shareState.gradient
-                    )}
-                  >
-                    {shareState.draft || 'Write your note...'}
-                  </div>
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2">
-                      {SHELF_STATUS_GRADIENTS.map((g) => (
-                        <button
-                          key={g.label}
-                          type="button"
-                          onClick={() => setShareState({ ...shareState, gradient: g.className })}
-                          aria-label={g.label}
-                          className={cn(
-                            'h-7 w-7 rounded-full transition-transform',
-                            g.className,
-                            shareState.gradient === g.className &&
-                              'ring-2 ring-primary ring-offset-2 ring-offset-background scale-105'
-                          )}
-                        />
-                      ))}
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setShareState({
-                          ...shareState,
-                          visibility:
-                            shareState.visibility === 'public' ? 'close-friends' : 'public',
-                        })
-                      }
-                      className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground hover:text-foreground px-2.5 py-1.5 rounded-lg border border-border/60"
-                    >
-                      {shareState.visibility === 'public' ? (
-                        <>
-                          <Globe className="h-3.5 w-3.5" />
-                          <span>Public</span>
-                        </>
-                      ) : (
-                        <>
-                          <Lock className="h-3.5 w-3.5" />
-                          <span>Close Friends</span>
-                        </>
-                      )}
-                    </button>
-                  </div>
-                </div>
-              )}
-
-              <Textarea
-                value={shareState.draft}
-                onChange={(e) => setShareState({ ...shareState, draft: e.target.value })}
-                rows={5}
-                maxLength={shareState.mode === 'status' ? 800 : 2000}
-                className="rounded-xl resize-none text-sm"
-              />
-            </div>
-          )}
-
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setShareState(null)} className="rounded-xl">
-              Cancel
-            </Button>
-            <Button
-              onClick={handlePublishShare}
-              disabled={!shareState?.draft.trim() || isPostingShare}
-              className="rounded-xl gap-1.5"
-            >
-              {isPostingShare ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
-              ) : shareState?.mode === 'status' ? (
-                <Sparkles className="h-4 w-4" />
-              ) : (
-                <Send className="h-4 w-4" />
-              )}
-              <span>{shareState?.mode === 'status' ? 'Post Status' : 'Post to Feed'}</span>
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+      <ShelfNoteShareDialog
+        open={Boolean(shareDialogMode)}
+        onOpenChange={(open) => {
+          if (!open) setShareDialogMode(null);
+        }}
+        initialMode={shareDialogMode || 'feed'}
+        note={shareDialogNote}
+        user={user}
+        isOffline={isOffline}
+        onPublicReviewLinked={handlePublicReviewLinked}
+      />
 
       {/* Delete Confirmation */}
       <AlertDialog open={isDeleteConfirmOpen} onOpenChange={setIsDeleteConfirmOpen}>

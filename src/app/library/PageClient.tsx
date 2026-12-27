@@ -635,6 +635,30 @@ export default function LibraryPage() {
     [meta.shelfNotes, persistMetaPatch]
   );
 
+  const handleLinkShelfNoteReview = useCallback(
+    (storyId: string, reviewPostId: string, reviewSlug?: string) => {
+      const existing = meta.shelfNotes.find((n) => n.storyId === storyId);
+      if (!existing) return;
+      if (
+        existing.publicReviewPostId === reviewPostId &&
+        (!reviewSlug || existing.publicReviewSlug === reviewSlug)
+      ) {
+        return;
+      }
+      const next = meta.shelfNotes.map((n) =>
+        n.storyId === storyId
+          ? {
+              ...n,
+              publicReviewPostId: reviewPostId,
+              publicReviewSlug: reviewSlug || n.publicReviewSlug,
+            }
+          : n
+      );
+      void persistMetaPatch({ shelfNotes: next });
+    },
+    [meta.shelfNotes, persistMetaPatch]
+  );
+
   const handleOpenShelfNoteForStory = useCallback(
     (story: ReadingListItem | OfflineStory) => {
       router.push(`/library/notes?storyId=${encodeURIComponent(story.id)}`);
@@ -1229,6 +1253,7 @@ export default function LibraryPage() {
                   stories={combinedLibraryStories}
                   isOffline={isOffline}
                   onDeleteShelfNote={handleDeleteShelfNote}
+                  onPublicReviewLinked={handleLinkShelfNoteReview}
                 />
               )}
             </div>

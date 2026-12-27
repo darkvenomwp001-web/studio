@@ -20,6 +20,9 @@ import {
   Repeat,
   X,
   Save,
+  Star,
+  ArrowRight,
+  EyeOff as SpoilerIcon,
 } from 'lucide-react';
 import {
   DropdownMenu,
@@ -66,6 +69,34 @@ import {
 import { errorEmitter } from '@/firebase/error-emitter';
 import { FirestorePermissionError, type SecurityRuleContext } from '@/firebase/errors';
 import { isAppOwner } from '@/lib/ownership';
+import { CANONICAL_APP_ORIGIN } from '@/lib/app-version';
+import { buildCanonicalReviewUrl, formatShelfRatingNumber, getReadingStateLabel } from '@/lib/shelf-notes';
+import { optimizeCloudinaryUrl } from '@/lib/cloudinary';
+
+const REVIEW_URL_REGEX = /(https?:\/\/[^\s]+\/reviews\/[A-Za-z0-9_-]+|\/reviews\/[A-Za-z0-9_-]+)/g;
+
+function renderPostContentWithReviewLinks(text: string) {
+  const parts = text.split(REVIEW_URL_REGEX);
+  if (parts.length <= 1) return text;
+  return parts.map((part, idx) => {
+    if (!part) return null;
+    const match = part.match(/\/reviews\/([A-Za-z0-9_-]+)/);
+    if (match) {
+      const targetHref = `/reviews/${match[1]}`;
+      return (
+        <Link
+          key={idx}
+          href={targetHref}
+          onClick={(e) => e.stopPropagation()}
+          className="text-primary font-medium underline underline-offset-4 hover:opacity-80 break-all"
+        >
+          {part}
+        </Link>
+      );
+    }
+    return <span key={idx}>{part}</span>;
+  });
+}
 
 interface ThreadPostCardProps {
   post: ThreadPost;
@@ -191,6 +222,12 @@ export default function ThreadPostCard({
         if (originalData.storyTitle) repostOriginalData.storyTitle = originalData.storyTitle;
         if (originalData.storyCoverUrl)
           repostOriginalData.storyCoverUrl = originalData.storyCoverUrl;
+        if (originalData.shelfNoteReview)
+          repostOriginalData.shelfNoteReview = originalData.shelfNoteReview;
+        if (originalData.reviewLinkPath)
+          repostOriginalData.reviewLinkPath = originalData.reviewLinkPath;
+        if (originalData.reviewSlug)
+          repostOriginalData.reviewSlug = originalData.reviewSlug;
         if (originalData.imageUrl) repostOriginalData.imageUrl = originalData.imageUrl;
         if (originalData.songUrl) repostOriginalData.songUrl = originalData.songUrl;
         if ((originalData as any).spotifyUrl) {
@@ -268,9 +305,12 @@ export default function ThreadPostCard({
   };
 
   const handleCopyLink = () => {
-    const postUrl = `${window.location.origin}/threads?postId=${post.id}`;
+    const activeReview = post.type === 'repost' ? post.originalPost : post;
+    const postUrl = activeReview?.shelfNoteReview
+      ? buildCanonicalReviewUrl(activeReview.reviewSlug || activeReview.id)
+      : `${CANONICAL_APP_ORIGIN}/threads?postId=${post.id}`;
     navigator.clipboard.writeText(postUrl);
-    toast({ title: 'Link copied', description: 'Direct thread link copied to clipboard.' });
+    toast({ title: 'Link copied', description: postUrl });
   };
 
   const handleDeletePost = async () => {
@@ -310,6 +350,10 @@ export default function ThreadPostCard({
   const storyIdForCard = isRepost ? post.originalPost?.storyId : post.storyId;
   const storyTitleForCard = isRepost ? post.originalPost?.storyTitle : post.storyTitle;
   const storyCoverForCard = isRepost ? post.originalPost?.storyCoverUrl : post.storyCoverUrl;
+  const shelfNoteReviewForCard = isRepost ? post.originalPost?.shelfNoteReview : post.shelfNoteReview;
+  const reviewLinkForCard = isRepost
+    ? post.originalPost?.reviewLinkPath || (post.originalPost?.shelfNoteReview ? `/reviews/${post.originalPost.id}` : undefined)
+    : post.reviewLinkPath || (post.shelfNoteReview ? `/reviews/${post.id}` : undefined);
   const songUrlForCard = isRepost
     ? post.originalPost?.songUrl || (post.originalPost as any)?.spotifyUrl
     : post.songUrl || (post as any)?.spotifyUrl;
@@ -453,12 +497,82 @@ export default function ThreadPostCard({
             ) : (
               contentText && (
                 <p className="whitespace-pre-line break-words [overflow-wrap:anywhere] text-sm sm:text-base leading-relaxed text-foreground/95">
-                  {contentText}
+                  {renderPostContentWithReviewLinks(contentText)}
                 </p>
               )
             )}
 
-            {storyIdForCard && (
+            {shelfNoteReviewForCard && reviewLinkForCard ? (
+              <Link href={reviewLinkForCard} className="block group/review">
+                <div className="rounded-2xl border border-border/60 bg-muted/25 hover:bg-muted/45 transition-colors p-3.5 sm:p-4 flex gap-3.5 sm:gap-4 items-start">
+                  <div
+                    style={{
+                      aspectRatio: aspectRatioCss,
+                      borderRadius: `${Math.min(displayConfig.cardRadius, 12)}px`,
+                    }}
+                    className={cn(
+                      'relative w-16 sm:w-20 overflow-hidden shrink-0 bg-muted shadow-md',
+                      displayConfig.cardBorder && 'border border-border/40'
+                    )}
+                  >
+                    <BookCoverImage
+                      src={shelfNoteReviewForCard.coverImageUrl || storyCoverForCard}
+                      alt={shelfNoteReviewForCard.storyTitle}
+                      iconClassName="h-5 w-5"
+                      imgClassName="group-hover/review:scale-[1.04] transition-transform duration-300"
+                    />
+                  </div>
+
+                  <div className="flex-1 min-w-0 space-y-1.5">
+                    <p className="text-xs text-muted-foreground flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+                      <span className="font-medium">Book Review</span>
+                      <span aria-hidden="true">·</span>
+                      <span className="inline-flex items-center gap-0.5 font-semibold text-foreground tabular-nums">
+                        <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-400" />
+                        {formatShelfRatingNumber(shelfNoteReviewForCard.rating)}
+                      </span>
+                      {getReadingStateLabel(shelfNoteReviewForCard.readingState) && (
+                        <>
+                          <span aria-hidden="true">·</span>
+                          <span>{getReadingStateLabel(shelfNoteReviewForCard.readingState)}</span>
+                        </>
+                      )}
+                    </p>
+
+                    <h3 className="font-headline font-bold text-base leading-snug text-foreground group-hover/review:text-primary transition-colors line-clamp-2">
+                      {shelfNoteReviewForCard.storyTitle}
+                    </h3>
+
+                    {shelfNoteReviewForCard.containsSpoilers ? (
+                      <p className="text-xs text-muted-foreground inline-flex items-center gap-1.5">
+                        <SpoilerIcon className="h-3.5 w-3.5 shrink-0" />
+                        <span>Contains spoilers · Tap to view full review</span>
+                      </p>
+                    ) : (
+                      <p className="text-xs sm:text-sm text-muted-foreground line-clamp-2 leading-relaxed">
+                        {shelfNoteReviewForCard.headline ||
+                          (shelfNoteReviewForCard.favoriteLine
+                            ? `“${shelfNoteReviewForCard.favoriteLine}”`
+                            : shelfNoteReviewForCard.note) ||
+                          'Tap to open the full public book review.'}
+                      </p>
+                    )}
+
+                    <div className="pt-1 flex items-center justify-between gap-2 text-xs">
+                      <span className="inline-flex items-center gap-1 font-semibold text-primary group-hover/review:translate-x-0.5 transition-transform">
+                        <span>Read full review</span>
+                        <ArrowRight className="h-3.5 w-3.5" />
+                      </span>
+                      {shelfNoteReviewForCard.authorUsername && (
+                        <span className="text-muted-foreground truncate">
+                          by @{shelfNoteReviewForCard.authorUsername}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              </Link>
+            ) : storyIdForCard ? (
               <Link href={`/stories/${storyIdForCard}`} className="block">
                 <div className="border border-border/50 rounded-2xl p-3 flex gap-3 hover:bg-muted/50 transition-colors bg-muted/25 group/story">
                   <div
@@ -488,7 +602,7 @@ export default function ThreadPostCard({
                   </div>
                 </div>
               </Link>
-            )}
+            ) : null}
 
             {imageUrlForPreview && (
               <div
@@ -496,9 +610,10 @@ export default function ThreadPostCard({
                 onClick={() => setIsPreviewOpen(true)}
               >
                 <img
-                  src={imageUrlForPreview}
+                  src={optimizeCloudinaryUrl(imageUrlForPreview, { width: 1080, quality: 'auto:good' })}
                   alt="Thread media"
                   loading="lazy"
+                  decoding="async"
                   referrerPolicy="no-referrer"
                   className="w-full h-auto max-h-[75vh] object-contain mx-auto block group-hover/image:scale-[1.01] transition-transform duration-500"
                 />
@@ -608,7 +723,7 @@ export default function ThreadPostCard({
           {imageUrlForPreview && (
             <div className="relative w-full h-[85vh] flex items-center justify-center p-4">
               <img
-                src={imageUrlForPreview}
+                src={optimizeCloudinaryUrl(imageUrlForPreview, { width: 1800, quality: 'auto:good' })}
                 alt="Thread preview"
                 referrerPolicy="no-referrer"
                 className="rounded-2xl object-contain max-w-full max-h-full w-auto h-auto"

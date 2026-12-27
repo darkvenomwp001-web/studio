@@ -3,6 +3,7 @@
 import { useState, useEffect } from 'react';
 import { BookOpen } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { optimizeCloudinaryUrl } from '@/lib/cloudinary';
 
 interface BookCoverImageProps {
   src?: string | null;
@@ -35,6 +36,8 @@ export default function BookCoverImage({
   }, [src]);
 
   const validSrc = !hasError && src && src.trim().length > 0 ? src.trim() : null;
+  const coverSrc = validSrc ? optimizeCloudinaryUrl(validSrc, { width: 520, quality: 'auto:good' }) : null;
+  const backdropSrc = validSrc ? optimizeCloudinaryUrl(validSrc, { width: 96, quality: 'auto:low' }) : null;
 
   if (!validSrc) {
     return (
@@ -58,7 +61,7 @@ export default function BookCoverImage({
     <div className={cn('relative w-full h-full overflow-hidden rounded-[inherit] bg-muted/40', className)}>
       {/* Seamless color-matched ambient backdrop so any aspect ratio melts into all 4 edges */}
       <img
-        src={validSrc}
+        src={backdropSrc || validSrc}
         alt=""
         aria-hidden="true"
         referrerPolicy="no-referrer"
@@ -69,7 +72,7 @@ export default function BookCoverImage({
       />
       {/* Full uncropped cover image preserving all 4 edges and text */}
       <img
-        src={validSrc}
+        src={coverSrc || validSrc}
         alt={alt}
         referrerPolicy="no-referrer"
         loading={priority ? 'eager' : 'lazy'}
