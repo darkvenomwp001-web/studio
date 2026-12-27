@@ -1,14 +1,17 @@
 import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
 import { NextResponse, type NextRequest } from 'next/server';
 
 export const BOT_CHECK_COOKIE_NAME = 'dv_pow_pass';
+export const BOT_CHECK_HEADER_NAME = 'x-dv-pow-token';
 export const DEFAULT_POW_DIFFICULTY = 4; // ~65k avg hashes (~0.5–3s in browser)
 export const CHALLENGE_TTL_MS = 5 * 60 * 1000; // 5 minutes to solve
 export const PASS_TTL_MS = 24 * 60 * 60 * 1000; // 24-hour verified pass
 
 const MAX_USED_NONCES = 10_000;
 const RATE_LIMIT_WINDOW_MS = 60_000;
-const RATE_LIMIT_MAX_REQUESTS = 30;
+const RATE_LIMIT_MAX_REQUESTS = 300; // Supports shared campus/mobile CGNAT IPs
 
 interface BotCheckGlobalState {
   secret?: Buffer;
@@ -25,14 +28,55 @@ if (!g.__dvBotCheckState) {
 }
 const state = g.__dvBotCheckState;
 
+function getStableProjectSeed(): string {
+  const parts: string[] = [];
+  const envSeed = [
+    process.env.SESSION_SECRET,
+    process.env.NEXTAUTH_SECRET,
+    process.env.FIREBASE_SERVICE_ACCOUNT_KEY,
+    process.env.VAPID_PRIVATE_KEY,
+    process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID,
+    process.env.NEXT_PUBLIC_FIREBASE_APP_ID,
+    process.env.NEXT_PUBLIC_FIREBASE_API_KEY,
+  ]
+    .filter((v): v is string => typeof v === 'string' && v.trim().length > 0)
+    .map((v) => v.trim());
+
+  if (envSeed.length > 0) {
+    parts.push(...envSeed);
+  }
+
+  try {
+    const configPath = path.join(process.cwd(), 'firebase-applet-config.json');
+    if (fs.existsSync(configPath)) {
+      const raw = fs.readFileSync(configPath, 'utf8');
+      const parsed = JSON.parse(raw) as Record<string, unknown>;
+      for (const key of ['projectId', 'appId', 'apiKey', 'messagingSenderId']) {
+        const val = parsed[key];
+        if (typeof val === 'string' && val.trim()) {
+          parts.push(val.trim());
+        }
+      }
+    }
+  } catch {
+    // Ignore optional config file read errors
+  }
+
+  if (parts.length > 0) {
+    return `dvhideout-pow-hmac-v1:${parts.join(':')}`;
+  }
+
+  return `dvhideout-pow-hmac-v1:${process.cwd()}:fallback`;
+}
+
 function getSigningKey(): Buffer {
+  if (state.secret) {
+    return state.secret;
+  }
   const envSecret = process.env.BOT_CHECK_SECRET?.trim();
-  if (envSecret && envSecret.length >= 16) {
-    return crypto.createHash('sha256').update(envSecret).digest();
-  }
-  if (!state.secret) {
-    state.secret = crypto.randomBytes(32);
-  }
+  const keyMaterial =
+    envSecret && envSecret.length >= 16 ? envSecret : getStableProjectSeed();
+  state.secret = crypto.createHash('sha256').update(keyMaterial).digest();
   return state.secret;
 }
 
@@ -109,6 +153,57 @@ export function isHttpsRequest(req: NextRequest): boolean {
   return req.nextUrl.protocol === 'https:';
 }
 
+function isEmbeddedIframeRequest(req: NextRequest): boolean {
+  const secFetchDest = req.headers.get('sec-fetch-dest')?.toLowerCase();
+  const secFetchSite = req.headers.get('sec-fetch-site')?.toLowerCase();
+  return secFetchDest === 'iframe' || secFetchSite === 'cross-site';
+}
+
+export function setBotCheckCookie(
+  res: NextResponse,
+  req: NextRequest,
+  token: string,
+  maxAgeSec = Math.floor(PASS_TTL_MS / 1000)
+): void {
+  const secure = isHttpsRequest(req);
+  const crossSite = secure && isEmbeddedIframeRequest(req);
+  res.cookies.set({
+    name: BOT_CHECK_COOKIE_NAME,
+    value: token,
+    httpOnly: true,
+    secure,
+    sameSite: crossSite ? 'none' : 'lax',
+    partitioned: crossSite,
+    path: '/',
+    maxAge: maxAgeSec,
+  });
+}
+
+export function extractPassToken(req: NextRequest | Request): string | undefined {
+  let cookieToken: string | undefined;
+  if ('cookies' in req && typeof req.cookies?.get === 'function') {
+    cookieToken = req.cookies.get(BOT_CHECK_COOKIE_NAME)?.value;
+  } else {
+    const cookieHeader = req.headers.get('cookie') || '';
+    const match = cookieHeader
+      .split(';')
+      .map((part) => part.trim())
+      .find((part) => part.startsWith(`${BOT_CHECK_COOKIE_NAME}=`));
+    if (match) {
+      try {
+        cookieToken = decodeURIComponent(match.slice(BOT_CHECK_COOKIE_NAME.length + 1));
+      } catch {
+        cookieToken = match.slice(BOT_CHECK_COOKIE_NAME.length + 1);
+      }
+    }
+  }
+  if (cookieToken) {
+    return cookieToken;
+  }
+  const headerToken = req.headers.get(BOT_CHECK_HEADER_NAME)?.trim();
+  return headerToken || undefined;
+}
+
 export interface PowChallenge {
   nonce: string;
   difficulty: number;
@@ -164,7 +259,6 @@ export function verifyPowSolution(params: {
     return { ok: false, reason: 'Challenge signature mismatch.' };
   }
 
-  // Prune expired nonces before checking replay
   if (state.usedNonces.size > MAX_USED_NONCES) {
     for (const [n, exp] of state.usedNonces.entries()) {
       if (exp <= now) state.usedNonces.delete(n);
@@ -227,20 +321,7 @@ export function verifyPassToken(token: string | undefined): { valid: boolean; ex
 }
 
 export function requireBotCheckPass(req: NextRequest | Request): NextResponse | null {
-  let token: string | undefined;
-  if ('cookies' in req && typeof req.cookies?.get === 'function') {
-    token = req.cookies.get(BOT_CHECK_COOKIE_NAME)?.value;
-  } else {
-    const cookieHeader = req.headers.get('cookie') || '';
-    const match = cookieHeader
-      .split(';')
-      .map((part) => part.trim())
-      .find((part) => part.startsWith(`${BOT_CHECK_COOKIE_NAME}=`));
-    if (match) {
-      token = decodeURIComponent(match.slice(BOT_CHECK_COOKIE_NAME.length + 1));
-    }
-  }
-
+  const token = extractPassToken(req);
   const status = verifyPassToken(token);
   if (!status.valid) {
     return NextResponse.json(

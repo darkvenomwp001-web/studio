@@ -1,8 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import {
-  BOT_CHECK_COOKIE_NAME,
-  isHttpsRequest,
   isSameOriginPost,
+  setBotCheckCookie,
 } from '@/lib/bot-check-server';
 
 export const dynamic = 'force-dynamic';
@@ -15,17 +14,7 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const secure = isHttpsRequest(req);
   const res = NextResponse.json({ ok: true }, { headers: { 'Cache-Control': 'no-store' } });
-  res.cookies.set({
-    name: BOT_CHECK_COOKIE_NAME,
-    value: '',
-    httpOnly: true,
-    secure,
-    sameSite: secure ? 'none' : 'lax',
-    partitioned: secure,
-    path: '/',
-    maxAge: 0,
-  });
+  setBotCheckCookie(res, req, '', 0);
   return res;
 }

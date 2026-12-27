@@ -4,7 +4,12 @@ import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { ArrowLeft, CheckCircle2, RotateCcw, ShieldAlert, ShieldCheck } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import BotCheckGate, { type VerifiedProof } from '@/components/security/BotCheckGate';
+import BotCheckGate, {
+  clearStoredBotPass,
+  readStoredBotPass,
+  saveStoredBotPass,
+  type VerifiedProof,
+} from '@/components/security/BotCheckGate';
 
 export default function BotCheckPage() {
   const [serverVerified, setServerVerified] = useState<boolean | null>(null);
@@ -16,13 +21,18 @@ export default function BotCheckPage() {
 
   const refreshStatus = useCallback(async () => {
     try {
+      const localPass = readStoredBotPass();
       const res = await fetch('/api/bot-check/status', {
         cache: 'no-store',
         credentials: 'same-origin',
+        headers: localPass ? { 'X-DV-Pow-Token': localPass.token } : undefined,
       });
       const data = await res.json();
       setServerVerified(Boolean(data?.verified));
       setExpiresAt(data?.expiresAt || null);
+      if (data?.verified && data?.token && data?.expiresAt) {
+        saveStoredBotPass(data.token, data.expiresAt);
+      }
     } catch {
       setServerVerified(false);
     }
@@ -41,15 +51,17 @@ export default function BotCheckPage() {
   const handleTestApi = async () => {
     setApiProbe(null);
     try {
+      const localPass = readStoredBotPass();
       const res = await fetch('/api/music/search?q=test', {
         cache: 'no-store',
         credentials: 'same-origin',
+        headers: localPass ? { 'X-DV-Pow-Token': localPass.token } : undefined,
       });
       const data = await res.json().catch(() => ({}));
       setApiProbe({
         status: res.status,
         message: res.ok
-          ? 'Allowed by server (valid Bot Check pass cookie detected).'
+          ? 'Allowed by server (valid Bot Check pass detected).'
           : data?.error || 'Blocked by server.',
       });
     } catch {
@@ -60,6 +72,7 @@ export default function BotCheckPage() {
   const handleResetAndRun = async () => {
     setApiProbe(null);
     setLastProof(null);
+    clearStoredBotPass();
     await fetch('/api/bot-check/reset', {
       method: 'POST',
       credentials: 'same-origin',

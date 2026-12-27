@@ -3,20 +3,28 @@ import {
   BOT_CHECK_COOKIE_NAME,
   checkRateLimit,
   createPowChallenge,
+  extractPassToken,
   getClientIp,
+  setBotCheckCookie,
   verifyPassToken,
 } from '@/lib/bot-check-server';
 
 export const dynamic = 'force-dynamic';
 
 export async function GET(req: NextRequest) {
-  const existingToken = req.cookies.get(BOT_CHECK_COOKIE_NAME)?.value;
+  const cookieToken = req.cookies.get(BOT_CHECK_COOKIE_NAME)?.value;
+  const existingToken = extractPassToken(req);
   const pass = verifyPassToken(existingToken);
-  if (pass.valid) {
-    return NextResponse.json(
-      { alreadyVerified: true, expiresAt: pass.expiresAt },
+  if (pass.valid && existingToken) {
+    const res = NextResponse.json(
+      { alreadyVerified: true, expiresAt: pass.expiresAt, token: existingToken },
       { headers: { 'Cache-Control': 'no-store' } }
     );
+    if (!cookieToken && pass.expiresAt) {
+      const remainingSec = Math.max(Math.floor((pass.expiresAt - Date.now()) / 1000), 60);
+      setBotCheckCookie(res, req, existingToken, remainingSec);
+    }
+    return res;
   }
 
   const ip = getClientIp(req);

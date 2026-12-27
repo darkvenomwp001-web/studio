@@ -1,12 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
 import {
-  BOT_CHECK_COOKIE_NAME,
-  PASS_TTL_MS,
   checkRateLimit,
   createPassToken,
   getClientIp,
-  isHttpsRequest,
   isSameOriginPost,
+  setBotCheckCookie,
   verifyPowSolution,
 } from '@/lib/bot-check-server';
 
@@ -65,6 +63,7 @@ export async function POST(req: NextRequest) {
   const res = NextResponse.json(
     {
       ok: true,
+      token: pass.token,
       expiresAt: pass.expiresAt,
       verifiedAt: Date.now(),
       hash: check.hash,
@@ -75,17 +74,7 @@ export async function POST(req: NextRequest) {
     { headers: { 'Cache-Control': 'no-store' } }
   );
 
-  const secure = isHttpsRequest(req);
-  res.cookies.set({
-    name: BOT_CHECK_COOKIE_NAME,
-    value: pass.token,
-    httpOnly: true,
-    secure,
-    sameSite: secure ? 'none' : 'lax',
-    partitioned: secure,
-    path: '/',
-    maxAge: Math.floor(PASS_TTL_MS / 1000),
-  });
+  setBotCheckCookie(res, req, pass.token);
 
   return res;
 }

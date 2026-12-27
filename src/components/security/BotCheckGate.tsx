@@ -8,12 +8,80 @@ import { cn } from '@/lib/utils';
 const CRAWLER_UA_PATTERN =
   /bot|crawler|spider|slurp|facebookexternalhit|twitterbot|discordbot|slackbot|telegrambot|whatsapp|pinterest|linkedinbot|preview/i;
 
+export const BOT_CHECK_STORAGE_KEY = 'dv_pow_token';
+const BOT_CHECK_EVENT = 'dv-bot-check-verified';
+
+interface StoredPowPass {
+  token: string;
+  expiresAt: number;
+}
+
+function isValidStoredTokenFormat(token: string): boolean {
+  const parts = token.split('.');
+  if (parts.length !== 4) return false;
+  const [issuedRaw, expiresRaw, tag, sig] = parts;
+  return (
+    /^\d+$/.test(issuedRaw) &&
+    /^\d+$/.test(expiresRaw) &&
+    /^[a-f0-9]{12}$/i.test(tag) &&
+    /^[a-f0-9]{64}$/i.test(sig)
+  );
+}
+
+export function readStoredBotPass(): StoredPowPass | null {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.localStorage.getItem(BOT_CHECK_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<StoredPowPass>;
+    if (
+      typeof parsed?.token === 'string' &&
+      typeof parsed?.expiresAt === 'number' &&
+      Number.isFinite(parsed.expiresAt) &&
+      parsed.expiresAt > Date.now() + 15_000 &&
+      isValidStoredTokenFormat(parsed.token)
+    ) {
+      return { token: parsed.token, expiresAt: parsed.expiresAt };
+    }
+    window.localStorage.removeItem(BOT_CHECK_STORAGE_KEY);
+  } catch {
+    // Ignore storage read errors
+  }
+  return null;
+}
+
+export function saveStoredBotPass(token: string | undefined, expiresAt: number | undefined): void {
+  if (typeof window === 'undefined' || !token || !expiresAt) return;
+  if (!isValidStoredTokenFormat(token) || expiresAt <= Date.now()) return;
+  try {
+    window.localStorage.setItem(
+      BOT_CHECK_STORAGE_KEY,
+      JSON.stringify({ token, expiresAt })
+    );
+    window.dispatchEvent(
+      new CustomEvent(BOT_CHECK_EVENT, { detail: { token, expiresAt } })
+    );
+  } catch {
+    // Ignore quota/storage errors
+  }
+}
+
+export function clearStoredBotPass(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.removeItem(BOT_CHECK_STORAGE_KEY);
+  } catch {
+    // Ignore storage errors
+  }
+}
+
 interface PowChallenge {
   nonce: string;
   difficulty: number;
   expiresAt: number;
   signature: string;
   alreadyVerified?: boolean;
+  token?: string;
 }
 
 export interface VerifiedProof {
@@ -251,6 +319,9 @@ export default function BotCheckGate({
 
   const workerRef = useRef<Worker | null>(null);
   const cancelRef = useRef<{ cancelled: boolean }>({ cancelled: false });
+  const hasPassedRef = useRef(false);
+  const pathnameRef = useRef(pathname);
+  pathnameRef.current = pathname;
   // Hold callback in a ref so parent re-renders never terminate an active Web Worker
   const onVerifiedRef = useRef(onVerified);
   onVerifiedRef.current = onVerified;
@@ -277,10 +348,12 @@ export default function BotCheckGate({
     setPhase('calculating');
 
     try {
+      const localPass = !standalone ? readStoredBotPass() : null;
       const challengeRes = await fetch('/api/bot-check/challenge', {
         method: 'GET',
         cache: 'no-store',
         credentials: 'same-origin',
+        headers: localPass ? { 'X-DV-Pow-Token': localPass.token } : undefined,
       });
       if (runSignal.cancelled) return;
 
@@ -291,6 +364,8 @@ export default function BotCheckGate({
 
       const challenge = (await challengeRes.json()) as PowChallenge;
       if (challenge.alreadyVerified && !standalone) {
+        saveStoredBotPass(challenge.token, challenge.expiresAt);
+        hasPassedRef.current = true;
         setProgress(100);
         setPhase('passed');
         onVerifiedRef.current?.(null, challenge.expiresAt);
@@ -413,6 +488,7 @@ export default function BotCheckGate({
 
       const verifyData = (await verifyRes.json().catch(() => ({}))) as {
         ok?: boolean;
+        token?: string;
         expiresAt?: number;
         verifiedAt?: number;
         hash?: string;
@@ -426,13 +502,16 @@ export default function BotCheckGate({
         throw new Error(verifyData.error || 'Server rejected verification proof.');
       }
 
+      const resolvedExpiresAt = verifyData.expiresAt || Date.now() + 24 * 60 * 60 * 1000;
+      saveStoredBotPass(verifyData.token, resolvedExpiresAt);
+
       const verifiedProof: VerifiedProof = {
         hash: verifyData.hash || '',
         nonce: verifyData.nonce || challenge.nonce,
         solution: verifyData.solution || solved.solution,
         difficulty: verifyData.difficulty || challenge.difficulty,
         verifiedAt: verifyData.verifiedAt || Date.now(),
-        expiresAt: verifyData.expiresAt || Date.now() + 24 * 60 * 60 * 1000,
+        expiresAt: resolvedExpiresAt,
         elapsedMs: solved.elapsedMs,
       };
 
@@ -450,7 +529,8 @@ export default function BotCheckGate({
   }, [cleanupWorker, standalone]);
 
   useEffect(() => {
-    if (!standalone && pathname === '/bot-check') {
+    if (!standalone && pathnameRef.current === '/bot-check') {
+      hasPassedRef.current = true;
       setPhase('passed');
       return;
     }
@@ -460,39 +540,108 @@ export default function BotCheckGate({
       typeof navigator !== 'undefined' &&
       CRAWLER_UA_PATTERN.test(navigator.userAgent)
     ) {
+      hasPassedRef.current = true;
+      setPhase('passed');
+      return;
+    }
+
+    if (!standalone && hasPassedRef.current) {
       setPhase('passed');
       return;
     }
 
     let cancelled = false;
+    const localPass = !standalone ? readStoredBotPass() : null;
+
+    // Fast path for verified returning users: keep UI visible immediately without flashing
+    if (localPass && !standalone) {
+      setPhase('passed');
+      onVerifiedRef.current?.(null, localPass.expiresAt);
+    }
+
     fetch('/api/bot-check/status', {
       method: 'GET',
       cache: 'no-store',
       credentials: 'same-origin',
+      headers: localPass ? { 'X-DV-Pow-Token': localPass.token } : undefined,
     })
-      .then((res) => (res.ok ? res.json() : { verified: false }))
-      .then((data: { verified?: boolean; expiresAt?: number }) => {
+      .then(async (res) => {
+        if (!res.ok) {
+          throw new Error(`status_${res.status}`);
+        }
+        return (await res.json()) as {
+          verified?: boolean;
+          expiresAt?: number;
+          token?: string;
+        };
+      })
+      .then((data) => {
         if (cancelled) return;
         if (data?.verified && !standalone) {
+          saveStoredBotPass(data.token || localPass?.token, data.expiresAt || localPass?.expiresAt);
+          hasPassedRef.current = true;
           setPhase('passed');
-          onVerifiedRef.current?.(null, data.expiresAt || 0);
+          onVerifiedRef.current?.(null, data.expiresAt || localPass?.expiresAt || 0);
+        } else if (data?.verified && standalone) {
+          saveStoredBotPass(data.token, data.expiresAt);
+          runChallenge();
         } else {
+          // Server confirmed pass is missing, invalid, or expired
+          if (!standalone) {
+            clearStoredBotPass();
+            hasPassedRef.current = false;
+          }
           runChallenge();
         }
       })
       .catch(() => {
-        if (!cancelled) runChallenge();
+        if (cancelled) return;
+        // On transient network error, never interrupt a user who already holds an unexpired pass
+        if (localPass && !standalone) {
+          hasPassedRef.current = true;
+          return;
+        }
+        runChallenge();
       });
 
     return () => {
       cancelled = true;
       cleanupWorker();
     };
-  }, [runChallenge, cleanupWorker, standalone, pathname]);
+  }, [runChallenge, cleanupWorker, standalone]);
 
-  if (!standalone && (phase === 'passed' || pathname === '/bot-check')) {
-    return <>{children}</>;
-  }
+  // Sync verification completion across multiple open tabs
+  useEffect(() => {
+    if (standalone || typeof window === 'undefined') return;
+    const handleVerifiedBroadcast = () => {
+      const stored = readStoredBotPass();
+      if (stored) {
+        cleanupWorker();
+        hasPassedRef.current = true;
+        setPhase('passed');
+        onVerifiedRef.current?.(null, stored.expiresAt);
+      }
+    };
+    const handleStorage = (e: StorageEvent) => {
+      if (e.key === BOT_CHECK_STORAGE_KEY && e.newValue) {
+        handleVerifiedBroadcast();
+      }
+    };
+    window.addEventListener('storage', handleStorage);
+    window.addEventListener(BOT_CHECK_EVENT, handleVerifiedBroadcast);
+    return () => {
+      window.removeEventListener('storage', handleStorage);
+      window.removeEventListener(BOT_CHECK_EVENT, handleVerifiedBroadcast);
+    };
+  }, [standalone, cleanupWorker]);
+
+  const showGateOverlay =
+    standalone ||
+    (pathname !== '/bot-check' &&
+      (phase === 'calculating' ||
+        phase === 'verifying' ||
+        phase === 'verified' ||
+        phase === 'error'));
 
   const isReady = phase === 'verified';
   const statusLabel =
@@ -506,7 +655,7 @@ export default function BotCheckGate({
       ? 'Server verified!'
       : 'Check paused';
 
-  return (
+  const gatePanel = (
     <div
       className={cn(
         'w-full flex items-center justify-center bg-[#0d1117] px-4 py-8 text-slate-100',
@@ -612,7 +761,10 @@ export default function BotCheckGate({
             <button
               type="button"
               disabled={!isReady}
-              onClick={() => setPhase('passed')}
+              onClick={() => {
+                hasPassedRef.current = true;
+                setPhase('passed');
+              }}
               className={cn(
                 'mt-6 inline-flex h-12 w-full items-center justify-center gap-2 rounded-xl px-5 text-base font-semibold text-white transition-all',
                 isReady
@@ -671,5 +823,16 @@ export default function BotCheckGate({
         </div>
       </div>
     </div>
+  );
+
+  if (standalone) {
+    return gatePanel;
+  }
+
+  return (
+    <>
+      {children}
+      {showGateOverlay && gatePanel}
+    </>
   );
 }
