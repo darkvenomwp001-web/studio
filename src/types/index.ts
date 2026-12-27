@@ -398,8 +398,19 @@ export interface ThreadPost {
     reactionCounts?: Record<ReactionType, number>;
     commentsCount: number;
     repostCount?: number;
+    bookmarksCount?: number;
     isPinned?: boolean;
     isHidden?: boolean;
+    isArchived?: boolean;
+    isDeleted?: boolean;
+    archivedAt?: any;
+    deletedAt?: any;
+    visibility?: 'public' | 'private' | 'moots';
+    photoFilter?: 'none' | 'warm' | 'noir' | 'fade' | 'vivid' | 'cool';
+    fitMode?: 'full' | 'square' | 'portrait';
+    locationLabel?: string;
+    moodTag?: string;
+    altText?: string;
     type: 'original' | 'repost' | 'studio_journal' | 'identity_visual';
     songUrl?: string | null;
     songMeta?: SongMeta | null;
@@ -525,6 +536,19 @@ export interface Announcement {
     content: string;
     timestamp: any;
     updatedAt?: any;
+    category?: 'update' | 'chapter' | 'teaser' | 'schedule' | 'qa' | 'personal';
+    moodTag?: string;
+    imageUrl?: string;
+    storyId?: string;
+    storyTitle?: string;
+    storyCoverUrl?: string;
+    isPinned?: boolean;
+    isArchived?: boolean;
+    archivedAt?: any;
+    linkedFeedPostId?: string;
+    likesCount?: number;
+    likedBy?: string[];
+    commentsCount?: number;
 }
 
 export interface Prompt {

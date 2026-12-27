@@ -5,6 +5,7 @@ import {
   WRITER_GENRE_OPTIONS,
 } from '@/lib/writer-application';
 import { checkRateLimit, getClientIp, rateLimitResponse } from '@/lib/rate-limit';
+import { requireBotCheckPass } from '@/lib/bot-check-server';
 
 const FORMS_API_BASE = 'https://forms.googleapis.com/v1/forms';
 
@@ -172,6 +173,9 @@ function buildWriterFormRequests(rawConfig: any) {
 }
 
 export async function POST(req: NextRequest) {
+  const botBlock = requireBotCheckPass(req);
+  if (botBlock) return botBlock;
+
   const ip = getClientIp(req);
   const ipLimit = checkRateLimit(`gforms:post:${ip}`, 20, 60 * 1000);
   if (!ipLimit.allowed) {
@@ -274,6 +278,9 @@ export async function POST(req: NextRequest) {
 }
 
 export async function GET(req: NextRequest) {
+  const botBlock = requireBotCheckPass(req);
+  if (botBlock) return botBlock;
+
   const ip = getClientIp(req);
   const ipLimit = checkRateLimit(`gforms:get:${ip}`, 30, 60 * 1000);
   if (!ipLimit.allowed) {

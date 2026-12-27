@@ -29,7 +29,7 @@ import { cn } from '@/lib/utils';
 
 type FeedFilter = 'all' | 'following' | 'stories' | 'pinned';
 
-const LIVE_FEED_WINDOW = 25;
+const LIVE_FEED_WINDOW = 20;
 const LOAD_MORE_PAGE_SIZE = 20;
 
 export default function ThreadsFeed() {
@@ -194,7 +194,22 @@ export default function ThreadsFeed() {
     const term = searchTerm.trim().toLowerCase();
 
     const filtered = posts.filter((post) => {
-      if (post.isHidden || dismissedIds.includes(post.id)) return false;
+      if (
+        post.isHidden ||
+        post.isArchived ||
+        post.isDeleted ||
+        post.visibility === 'private' ||
+        dismissedIds.includes(post.id)
+      ) {
+        return false;
+      }
+      if (
+        post.visibility === 'moots' &&
+        post.author.id !== user?.id &&
+        !(following.includes(post.author.id))
+      ) {
+        return false;
+      }
       if (blocked.includes(post.author.id)) return false;
       if (filter === 'following' && !following.includes(post.author.id) && post.author.id !== user?.id) {
         return false;

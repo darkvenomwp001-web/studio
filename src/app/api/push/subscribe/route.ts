@@ -3,11 +3,15 @@ import { doc, getDoc } from 'firebase/firestore';
 import { db } from '@/lib/firebase-server';
 import { isValidPushSubscription, verifyFirebaseBearerToken } from '@/lib/push-server';
 import { checkRateLimit, getClientIp, rateLimitResponse } from '@/lib/rate-limit';
+import { requireBotCheckPass } from '@/lib/bot-check-server';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
 
 export async function POST(request: Request) {
+  const botBlock = requireBotCheckPass(request);
+  if (botBlock) return botBlock;
+
   const ip = getClientIp(request);
   const ipLimit = checkRateLimit(`push:sub:ip:${ip}`, 30, 60 * 1000);
   if (!ipLimit.allowed) {

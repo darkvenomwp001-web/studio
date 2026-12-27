@@ -3,6 +3,7 @@ import { doc, getDoc } from 'firebase/firestore';
 import { db } from '@/lib/firebase-server';
 import { verifyFirebaseBearerToken } from '@/lib/push-server';
 import { checkRateLimit, getClientIp, rateLimitResponse } from '@/lib/rate-limit';
+import { requireBotCheckPass } from '@/lib/bot-check-server';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -45,6 +46,9 @@ function isAppOwner(caller: { uid: string; email?: string; emailVerified?: boole
 }
 
 export async function POST(req: NextRequest) {
+  const botBlock = requireBotCheckPass(req);
+  if (botBlock) return botBlock;
+
   const ip = getClientIp(req);
   const ipLimit = checkRateLimit(`email:ip:${ip}`, 15, 10 * 60 * 1000);
   if (!ipLimit.allowed) {

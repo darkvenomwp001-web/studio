@@ -34,7 +34,7 @@ import { useToast } from '@/hooks/use-toast';
 import { useAuth } from '@/hooks/useAuth';
 import { cn, formatCompactNumber } from '@/lib/utils';
 import { db } from '@/lib/firebase';
-import { doc, onSnapshot, collection, query, where } from 'firebase/firestore';
+import { doc, onSnapshot, collection, query, where, getCountFromServer } from 'firebase/firestore';
 import { useStoryPreview } from '@/context/StoryPreviewProvider';
 import { Drawer, DrawerContent, DrawerHeader, DrawerTitle, DrawerDescription } from '@/components/ui/drawer';
 import { useRouter } from 'next/navigation';
@@ -124,14 +124,17 @@ function StoryPreviewContent({ storyId }: { storyId: string }) {
         setIsLoading(false);
     });
 
+    let cancelled = false;
     const commentsQuery = query(collection(db, 'comments'), where('storyId', '==', storyId));
-    const unsubscribeComments = onSnapshot(commentsQuery, (snapshot) => {
-      setCommentCount(snapshot.size);
-    }, () => {});
+    getCountFromServer(commentsQuery)
+      .then((snap) => {
+        if (!cancelled) setCommentCount(snap.data().count);
+      })
+      .catch(() => {});
 
     return () => {
+      cancelled = true;
       unsubscribeStory();
-      unsubscribeComments();
     };
   }, [storyId, user?.id, onClose, toast, isOffline]);
 

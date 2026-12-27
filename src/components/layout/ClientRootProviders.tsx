@@ -18,6 +18,7 @@ import OfflineOverlay from '@/components/layout/OfflineOverlay';
 import ServiceWorkerRegistrar from '@/components/layout/ServiceWorkerRegistrar';
 import AutoNightModeManager from '@/components/layout/AutoNightModeManager';
 import ChunkRecoveryGuard from '@/components/layout/ChunkRecoveryGuard';
+import BotCheckGate from '@/components/security/BotCheckGate';
 import { Loader2 } from 'lucide-react';
 
 export default function ClientRootProviders({
@@ -33,36 +34,38 @@ export default function ClientRootProviders({
       disableTransitionOnChange
     >
       <DynamicIslandProvider>
-        <AuthProvider>
-          <ChunkRecoveryGuard />
-          <ServiceWorkerRegistrar />
-          <AutoNightModeManager />
-          <AppearanceManager />
-          <NativePermissionGuard />
-          <OfflineOverlay />
-          <HomepageDisplayProvider>
-            <SplashWrapper>
-              <StoryPreviewProvider>
-                <FirebaseErrorListener />
-                <ScrollToTop />
-                <div className="relative flex min-h-screen w-full min-w-0 flex-col overflow-x-clip">
-                  <Suspense
-                    fallback={
-                      <div className="flex justify-center items-center h-screen bg-background">
-                        <Loader2 className="animate-spin text-primary" />
-                      </div>
-                    }
-                  >
-                    {children}
-                  </Suspense>
-                </div>
-                <Toaster />
-                <PasswordSetupDialog />
-                <StoryPreviewDrawer />
-              </StoryPreviewProvider>
-            </SplashWrapper>
-          </HomepageDisplayProvider>
-        </AuthProvider>
+        <BotCheckGate>
+          <AuthProvider>
+            <ChunkRecoveryGuard />
+            <ServiceWorkerRegistrar />
+            <AutoNightModeManager />
+            <AppearanceManager />
+            <NativePermissionGuard />
+            <OfflineOverlay />
+            <HomepageDisplayProvider>
+              <SplashWrapper>
+                <StoryPreviewProvider>
+                  <FirebaseErrorListener />
+                  <ScrollToTop />
+                  <div className="relative flex min-h-screen w-full min-w-0 flex-col overflow-x-clip">
+                    <Suspense
+                      fallback={
+                        <div className="flex justify-center items-center h-screen bg-background">
+                          <Loader2 className="animate-spin text-primary" />
+                        </div>
+                      }
+                    >
+                      {children}
+                    </Suspense>
+                  </div>
+                  <Toaster />
+                  <PasswordSetupDialog />
+                  <StoryPreviewDrawer />
+                </StoryPreviewProvider>
+              </SplashWrapper>
+            </HomepageDisplayProvider>
+          </AuthProvider>
+        </BotCheckGate>
       </DynamicIslandProvider>
     </ThemeProvider>
   );

@@ -8,6 +8,7 @@ import {
   query,
   where,
   orderBy,
+  limit,
   onSnapshot,
   doc,
   addDoc,
@@ -1028,7 +1029,8 @@ function AnnotationComments({ annotationId }: { annotationId: string }) {
     if (!activeDb) return;
     const q = query(
       collection(activeDb, 'annotations', annotationId, 'comments'),
-      orderBy('timestamp', 'asc')
+      orderBy('timestamp', 'asc'),
+      limit(80)
     );
     const unsubscribe = onSnapshot(
       q,
@@ -1742,7 +1744,7 @@ export default function AnnotationFeed() {
     [storageKey, showIsland]
   );
 
-  // Community highlights
+  // Community highlights (capped + automatic fallback if composite index is not deployed yet)
   useEffect(() => {
     const activeDb = db;
     if (!activeDb) {
@@ -1751,30 +1753,50 @@ export default function AnnotationFeed() {
     }
     setIsLoadingCommunity(true);
     setLoadError(null);
-    const communityQuery = query(
+
+    let fallbackUnsub: (() => void) | null = null;
+    const primaryQuery = query(
       collection(activeDb, 'annotations'),
-      where('visibility', '==', 'public')
+      where('visibility', '==', 'public'),
+      orderBy('timestamp', 'desc'),
+      limit(50)
     );
 
+    const handleSnapshot = (snapshot: { docs: Array<{ id: string; data: () => unknown }> }) => {
+      const list = snapshot.docs
+        .map((d) => ({ id: d.id, ...(d.data() as Record<string, unknown>) } as Annotation))
+        .sort((a, b) => getTimestampMs(b.timestamp) - getTimestampMs(a.timestamp));
+      setCommunityAnnotations(list);
+      setIsLoadingCommunity(false);
+    };
+
     const unsubscribe = onSnapshot(
-      communityQuery,
-      (snapshot) => {
-        const list = snapshot.docs
-          .map((d) => ({ id: d.id, ...d.data() } as Annotation))
-          .sort((a, b) => getTimestampMs(b.timestamp) - getTimestampMs(a.timestamp));
-        setCommunityAnnotations(list);
-        setIsLoadingCommunity(false);
-      },
+      primaryQuery,
+      handleSnapshot,
       () => {
-        setLoadError('Could not load highlights right now.');
-        setIsLoadingCommunity(false);
+        const fallbackQuery = query(
+          collection(activeDb, 'annotations'),
+          where('visibility', '==', 'public'),
+          limit(50)
+        );
+        fallbackUnsub = onSnapshot(
+          fallbackQuery,
+          handleSnapshot,
+          () => {
+            setLoadError('Could not load highlights right now.');
+            setIsLoadingCommunity(false);
+          }
+        );
       }
     );
 
-    return () => unsubscribe();
+    return () => {
+      unsubscribe();
+      if (fallbackUnsub) fallbackUnsub();
+    };
   }, [retryToken]);
 
-  // Own highlights
+  // Own highlights (capped + automatic fallback if composite index is not deployed yet)
   useEffect(() => {
     const activeDb = db;
     if (!activeDb || !user) {
@@ -1783,24 +1805,47 @@ export default function AnnotationFeed() {
       return;
     }
     setIsLoadingMine(true);
-    const myQuery = query(collection(activeDb, 'annotations'), where('userId', '==', user.id));
+
+    let fallbackUnsub: (() => void) | null = null;
+    const myQuery = query(
+      collection(activeDb, 'annotations'),
+      where('userId', '==', user.id),
+      orderBy('timestamp', 'desc'),
+      limit(60)
+    );
+
+    const handleSnapshot = (snapshot: { docs: Array<{ id: string; data: () => unknown }> }) => {
+      const list = snapshot.docs
+        .map((d) => ({ id: d.id, ...(d.data() as Record<string, unknown>) } as Annotation))
+        .sort((a, b) => getTimestampMs(b.timestamp) - getTimestampMs(a.timestamp));
+      setMyAnnotations(list);
+      setIsLoadingMine(false);
+    };
 
     const unsubscribe = onSnapshot(
       myQuery,
-      (snapshot) => {
-        const list = snapshot.docs
-          .map((d) => ({ id: d.id, ...d.data() } as Annotation))
-          .sort((a, b) => getTimestampMs(b.timestamp) - getTimestampMs(a.timestamp));
-        setMyAnnotations(list);
-        setIsLoadingMine(false);
-      },
+      handleSnapshot,
       () => {
-        setMyAnnotations([]);
-        setIsLoadingMine(false);
+        const fallbackQuery = query(
+          collection(activeDb, 'annotations'),
+          where('userId', '==', user.id),
+          limit(60)
+        );
+        fallbackUnsub = onSnapshot(
+          fallbackQuery,
+          handleSnapshot,
+          () => {
+            setMyAnnotations([]);
+            setIsLoadingMine(false);
+          }
+        );
       }
     );
 
-    return () => unsubscribe();
+    return () => {
+      unsubscribe();
+      if (fallbackUnsub) fallbackUnsub();
+    };
   }, [user?.id, retryToken]);
 
   const allAnnotations = useMemo(() => {

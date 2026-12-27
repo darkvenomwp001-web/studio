@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from 'react';
 import { db } from '@/lib/firebase';
-import { collection, query, where, orderBy, onSnapshot, Timestamp } from 'firebase/firestore';
+import { collection, query, where, orderBy, limit, onSnapshot, Timestamp } from 'firebase/firestore';
 import type { ThreadPost } from '@/types';
 import { Loader2, CameraOff, Grid, List, Heart, MessageCircle } from 'lucide-react';
 import NextImage from 'next/image';
@@ -33,7 +33,8 @@ export default function ProfilePhotoGrid({ userId, isOwnProfile }: ProfilePhotoG
             collection(db, 'feedPosts'),
             where('author.id', '==', userId),
             where('timestamp', '>', Timestamp.fromDate(FEED_RESET_DATE)),
-            orderBy('timestamp', 'desc')
+            orderBy('timestamp', 'desc'),
+            limit(60)
         );
 
         const unsubscribe = onSnapshot(postsQuery, (snapshot) => {

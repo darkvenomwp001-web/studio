@@ -68,7 +68,7 @@ export default function GlobalChatRoom() {
     const q = query(
       collection(db, 'globalChatMessages'),
       orderBy('timestamp', 'desc'),
-      limit(50)
+      limit(30)
     );
 
     const unsubscribe = onSnapshot(q, (snapshot) => {
@@ -97,6 +97,8 @@ export default function GlobalChatRoom() {
   }, [messages]);
 
 
+  const lastSentAtRef = useRef<number>(0);
+
   const handleSendMessage = async (e: FormEvent) => {
     e.preventDefault();
     if (!user || newMessage.trim() === '') return;
@@ -104,6 +106,12 @@ export default function GlobalChatRoom() {
         toast({ title: "Please Sign Up", description: "You need a full account to join the chat.", variant: "destructive"});
         return;
     }
+    const now = Date.now();
+    if (now - lastSentAtRef.current < 1500) {
+      toast({ title: 'Slow down a moment', description: 'Please wait a second before sending another message.' });
+      return;
+    }
+    lastSentAtRef.current = now;
 
     setIsSending(true);
 

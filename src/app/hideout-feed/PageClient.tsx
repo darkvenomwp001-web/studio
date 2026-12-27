@@ -25,7 +25,7 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/com
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import { db } from '@/lib/firebase';
-import { collection, query, orderBy, onSnapshot, addDoc, serverTimestamp } from 'firebase/firestore';
+import { collection, query, orderBy, limit, onSnapshot, addDoc, serverTimestamp } from 'firebase/firestore';
 import { useToast } from '@/hooks/use-toast';
 import { cn } from '@/lib/utils';
 import { isAppOwner, isPremiumOrOwner } from '@/lib/ownership';
@@ -57,7 +57,7 @@ export default function HideoutFeedPage() {
       setIsFeedLoading(false);
       return;
     }
-    const q = query(collection(db, 'hideoutFeed'), orderBy('timestamp', 'desc'));
+    const q = query(collection(db, 'hideoutFeed'), orderBy('timestamp', 'desc'), limit(30));
     const unsub = onSnapshot(q, (snap) => {
       const items = snap.docs.map(d => ({ id: d.id, ...d.data() } as HideoutFeedItem));
       setFeedItems(items);

@@ -3,7 +3,7 @@
 
 import { useState, useEffect } from 'react';
 import { db } from '@/lib/firebase';
-import { collection, query, orderBy, onSnapshot, where, Timestamp } from 'firebase/firestore';
+import { collection, query, orderBy, limit, onSnapshot, where, Timestamp } from 'firebase/firestore';
 import type { ThreadPost } from '@/types';
 import { Loader2 } from 'lucide-react';
 import ThreadPostCard from './ThreadPostCard';
@@ -31,7 +31,8 @@ export default function UserFeed({ userId }: UserFeedProps) {
         collection(db, 'feedPosts'),
         where('author.id', '==', userId),
         where('timestamp', '>', Timestamp.fromDate(FEED_RESET_DATE)),
-        orderBy('timestamp', 'desc')
+        orderBy('timestamp', 'desc'),
+        limit(30)
     );
 
     const unsubscribe = onSnapshot(postsQuery, (snapshot) => {

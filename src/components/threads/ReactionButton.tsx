@@ -10,7 +10,10 @@ import { Loader2, ThumbsUp } from 'lucide-react';
 import {
   collection,
   doc,
-  onSnapshot,
+  getDoc,
+  getDocs,
+  limit,
+  query,
   runTransaction,
   serverTimestamp,
   increment,
@@ -40,6 +43,9 @@ const REACTION_OPTIONS = [
   { type: 'angry' as const, emoji: '😡', label: 'Fierce', color: 'text-orange-600' },
 ];
 
+const USER_REACTION_CACHE_TTL_MS = 5 * 60 * 1000;
+const userReactionCache = new Map<string, { type: ReactionType | null; ts: number }>();
+
 function ReactorsList({
   postId,
   parentCollection,
@@ -52,18 +58,23 @@ function ReactorsList({
 
   useEffect(() => {
     if (!db) return;
-    const reactionsColRef = collection(db, parentCollection, postId, 'reactions');
-    const unsubscribe = onSnapshot(
-      reactionsColRef,
-      (snapshot) => {
+    let cancelled = false;
+    const reactionsColRef = query(
+      collection(db, parentCollection, postId, 'reactions'),
+      limit(50)
+    );
+    getDocs(reactionsColRef)
+      .then((snapshot) => {
+        if (cancelled) return;
         const results: Reaction[] = [];
         snapshot.forEach((docSnap) => {
           results.push({ id: docSnap.id, ...docSnap.data() } as Reaction);
         });
         setReactions(results);
         setIsLoading(false);
-      },
-      () => {
+      })
+      .catch(() => {
+        if (cancelled) return;
         errorEmitter.emit(
           'permission-error',
           new FirestorePermissionError({
@@ -72,10 +83,11 @@ function ReactorsList({
           } satisfies SecurityRuleContext)
         );
         setIsLoading(false);
-      }
-    );
+      });
 
-    return () => unsubscribe();
+    return () => {
+      cancelled = true;
+    };
   }, [postId, parentCollection]);
 
   if (isLoading) {
@@ -129,6 +141,8 @@ function ReactorsList({
   );
 }
 
+const EMPTY_REACTION_COUNTS: Record<string, number> = {};
+
 interface ReactionButtonProps {
   postId: string;
   authorId?: string;
@@ -143,47 +157,67 @@ export default function ReactionButton({
   authorId,
   parentCollection = 'feedPosts',
   initialReactionsCount,
-  reactionCounts = {},
+  reactionCounts = EMPTY_REACTION_COUNTS,
   compact = false,
 }: ReactionButtonProps) {
   const { user, addNotification } = useAuth();
   const { toast } = useToast();
   const [userReaction, setUserReaction] = useState<ReactionType | null>(null);
   const [liveReactionsCount, setLiveReactionsCount] = useState(initialReactionsCount);
-  const [liveReactionCounts, setLiveReactionCounts] = useState(reactionCounts);
+  const [liveReactionCounts, setLiveReactionCounts] = useState<Record<string, number>>(reactionCounts);
   const [isProcessing, setIsProcessing] = useState(false);
   const [isPickerOpen, setIsPickerOpen] = useState(false);
 
   const longPressTimer = useRef<NodeJS.Timeout | null>(null);
   const openedViaLongPressRef = useRef(false);
 
-  useEffect(() => {
-    if (!user || !postId || !db || !auth?.currentUser) return;
-    const reactionRef = doc(db, parentCollection, postId, 'reactions', user.id);
-    return onSnapshot(
-      reactionRef,
-      (docSnap) => {
-        setUserReaction(docSnap.exists() ? (docSnap.data().type as ReactionType) : null);
-      },
-      () => {}
-    );
-  }, [postId, user?.id, parentCollection]);
+  const reactionCountsKey = useMemo(() => {
+    const entries = Object.entries(reactionCounts).sort(([a], [b]) => a.localeCompare(b));
+    return JSON.stringify(entries);
+  }, [reactionCounts]);
 
   useEffect(() => {
-    if (!postId || !db) return;
-    const postRef = doc(db, parentCollection, postId);
-    return onSnapshot(
-      postRef,
-      (snap) => {
-        if (snap.exists()) {
-          const data = snap.data();
-          setLiveReactionsCount(data.reactionsCount || 0);
-          setLiveReactionCounts(data.reactionCounts || {});
-        }
-      },
-      () => {}
-    );
-  }, [postId, parentCollection]);
+    setLiveReactionsCount((prev) => (prev === initialReactionsCount ? prev : initialReactionsCount));
+  }, [initialReactionsCount]);
+
+  useEffect(() => {
+    setLiveReactionCounts((prev) => {
+      const prevEntries = Object.entries(prev).sort(([a], [b]) => a.localeCompare(b));
+      if (JSON.stringify(prevEntries) === reactionCountsKey) {
+        return prev;
+      }
+      return reactionCounts;
+    });
+  }, [reactionCountsKey, reactionCounts]);
+
+  // Fetch the signed-in user's own reaction once with a short in-memory cache (zero live listeners per card)
+  useEffect(() => {
+    if (!user || !postId || !db || !auth?.currentUser) {
+      setUserReaction(null);
+      return;
+    }
+    const cacheKey = `${parentCollection}:${postId}:${user.id}`;
+    const cached = userReactionCache.get(cacheKey);
+    if (cached && Date.now() - cached.ts < USER_REACTION_CACHE_TTL_MS) {
+      setUserReaction(cached.type);
+      return;
+    }
+
+    let cancelled = false;
+    const reactionRef = doc(db, parentCollection, postId, 'reactions', user.id);
+    getDoc(reactionRef)
+      .then((docSnap) => {
+        if (cancelled) return;
+        const resolvedType = docSnap.exists() ? (docSnap.data().type as ReactionType) : null;
+        userReactionCache.set(cacheKey, { type: resolvedType, ts: Date.now() });
+        setUserReaction(resolvedType);
+      })
+      .catch(() => {});
+
+    return () => {
+      cancelled = true;
+    };
+  }, [postId, user?.id, parentCollection]);
 
   const handleReaction = async (type: ReactionType) => {
     if (!user || user.isAnonymous || !db) {
@@ -193,6 +227,38 @@ export default function ReactionButton({
 
     setIsProcessing(true);
     setIsPickerOpen(false);
+
+    const prevReaction = userReaction;
+    const prevTotal = liveReactionsCount;
+    const prevCounts = { ...liveReactionCounts };
+    const cacheKey = `${parentCollection}:${postId}:${user.id}`;
+
+    // Optimistic UI update so interactions feel instant under high load
+    if (prevReaction === type) {
+      setUserReaction(null);
+      setLiveReactionsCount(Math.max(0, prevTotal - 1));
+      setLiveReactionCounts({
+        ...prevCounts,
+        [type]: Math.max(0, (prevCounts[type] || 1) - 1),
+      });
+      userReactionCache.set(cacheKey, { type: null, ts: Date.now() });
+    } else if (prevReaction) {
+      setUserReaction(type);
+      setLiveReactionCounts({
+        ...prevCounts,
+        [prevReaction]: Math.max(0, (prevCounts[prevReaction] || 1) - 1),
+        [type]: (prevCounts[type] || 0) + 1,
+      });
+      userReactionCache.set(cacheKey, { type, ts: Date.now() });
+    } else {
+      setUserReaction(type);
+      setLiveReactionsCount(prevTotal + 1);
+      setLiveReactionCounts({
+        ...prevCounts,
+        [type]: (prevCounts[type] || 0) + 1,
+      });
+      userReactionCache.set(cacheKey, { type, ts: Date.now() });
+    }
 
     const postRef = doc(db, parentCollection, postId);
     const reactionRef = doc(db, parentCollection, postId, 'reactions', user.id);
@@ -260,6 +326,11 @@ export default function ReactionButton({
         }).catch(() => {});
       }
     } catch {
+      // Roll back optimistic state on failure
+      setUserReaction(prevReaction);
+      setLiveReactionsCount(prevTotal);
+      setLiveReactionCounts(prevCounts);
+      userReactionCache.set(cacheKey, { type: prevReaction, ts: Date.now() });
       errorEmitter.emit(
         'permission-error',
         new FirestorePermissionError({

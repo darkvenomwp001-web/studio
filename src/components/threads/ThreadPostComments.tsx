@@ -25,6 +25,7 @@ import {
   onSnapshot,
   serverTimestamp,
   doc,
+  limit,
   runTransaction,
   updateDoc,
 } from 'firebase/firestore';
@@ -252,7 +253,8 @@ export default function ThreadPostComments({
     setIsLoadingComments(true);
     const commentsQuery = query(
       collection(db, parentCollection, postId, 'comments'),
-      orderBy('timestamp', 'asc')
+      orderBy('timestamp', 'asc'),
+      limit(100)
     );
 
     const unsubscribe = onSnapshot(

@@ -38,6 +38,7 @@ import {
   writeBatch,
   getDocs,
   getDocFromServer,
+  getCountFromServer,
   deleteDoc,
   arrayUnion,
   arrayRemove,
@@ -706,7 +707,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             errorEmitter.emit('permission-error', new FirestorePermissionError({ path: userRef.path, operation: 'get' }));
         });
         
-        const notifsQuery = query(collection(db, 'notifications'), where('userId', '==', firebaseUser.uid), orderBy('timestamp', 'desc'), limit(100));
+        const notifsQuery = query(collection(db, 'notifications'), where('userId', '==', firebaseUser.uid), orderBy('timestamp', 'desc'), limit(30));
         let initialNotifsLoaded = false;
         unsubscribeNotifs = onSnapshot(notifsQuery, (snapshot) => {
             const fetchedNotifs = snapshot.docs.map(docSnap => ({ id: docSnap.id, ...docSnap.data() } as NotificationType));
@@ -788,11 +789,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         });
 
         const lettersQuery = query(collection(db, 'letters'), where('authorId', '==', firebaseUser.uid), where('isReadByAuthor', '==', false));
-        unsubscribeLetters = onSnapshot(lettersQuery, (snapshot) => {
-          setUnreadLettersCount(snapshot.size);
-        }, () => {});
+        getCountFromServer(lettersQuery)
+          .then((snap) => setUnreadLettersCount(snap.data().count))
+          .catch(() => {});
 
-        const convsQuery = query(collection(db, 'conversations'), where('participantIds', 'array-contains', firebaseUser.uid));
+        const convsQuery = query(collection(db, 'conversations'), where('participantIds', 'array-contains', firebaseUser.uid), limit(40));
         let initialConvsLoaded = false;
         const lastSeenMessageIds = new Map<string, string>();
 

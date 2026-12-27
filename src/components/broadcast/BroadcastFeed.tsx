@@ -31,7 +31,7 @@ export default function BroadcastFeed() {
       collection(db, 'broadcasts'),
       orderBy('isPinned', 'desc'),
       orderBy('timestamp', 'desc'),
-      limit(50)
+      limit(20)
     );
 
     const unsubscribe = onSnapshot(

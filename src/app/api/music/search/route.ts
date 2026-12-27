@@ -6,6 +6,7 @@ import {
   type ResolvedTrackFallback,
 } from '@/lib/music-search';
 import { checkRateLimit, getClientIp, rateLimitResponse } from '@/lib/rate-limit';
+import { requireBotCheckPass } from '@/lib/bot-check-server';
 
 export const dynamic = 'force-dynamic';
 
@@ -47,6 +48,9 @@ async function resolveSpotifyOEmbed(spotifyUrl: string): Promise<{
 }
 
 export async function GET(request: NextRequest) {
+  const botBlock = requireBotCheckPass(request);
+  if (botBlock) return botBlock;
+
   const ip = getClientIp(request);
   const ipLimit = checkRateLimit(`music:search:${ip}`, 45, 60 * 1000);
   if (!ipLimit.allowed) {

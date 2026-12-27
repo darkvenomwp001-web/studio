@@ -108,7 +108,7 @@ import { db, rtdb } from '@/lib/firebase';
 import { errorEmitter } from '@/firebase/error-emitter';
 import { FirestorePermissionError, type SecurityRuleContext } from '@/firebase/errors';
 import { ref, onValue } from 'firebase/database';
-import { doc, onSnapshot, updateDoc, Timestamp, addDoc, collection, serverTimestamp, increment, getDocs, query, where, runTransaction } from 'firebase/firestore';
+import { doc, onSnapshot, updateDoc, Timestamp, addDoc, collection, serverTimestamp, increment, getDocs, query, where, limit, runTransaction } from 'firebase/firestore';
 import { EditorContent, useEditor, BubbleMenu } from '@tiptap/react'
 import StarterKit from '@tiptap/starter-kit'
 import TiptapUnderline from '@tiptap/extension-underline'
@@ -1761,7 +1761,7 @@ export default function ChapterReaderClient({ storyId, chapterId }: { storyId: s
       return;
     }
 
-    const q = query(collection(activeDb, 'annotations'), where('userId', '==', currentUser.id));
+    const q = query(collection(activeDb, 'annotations'), where('userId', '==', currentUser.id), limit(100));
     const unsubscribe = onSnapshot(
       q,
       (snapshot) => {

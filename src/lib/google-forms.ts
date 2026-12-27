@@ -97,7 +97,7 @@ export async function connectGoogleForms(
   if (loginHint && loginHint.includes('@')) {
     provider.setCustomParameters({ login_hint: loginHint });
   } else {
-    provider.setCustomParameters({ prompt: 'consent select_account' });
+    provider.setCustomParameters({ prompt: 'select_account' });
   }
 
   try {
