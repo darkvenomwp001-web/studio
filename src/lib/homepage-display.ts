@@ -1,4 +1,9 @@
-import type { HomepageDisplayConfig } from '@/types';
+import type {
+  CarouselFocalPoint,
+  CarouselOverlayStrength,
+  CarouselSlide,
+  HomepageDisplayConfig,
+} from '@/types';
 
 export const DEFAULT_HOMEPAGE_DISPLAY_CONFIG: HomepageDisplayConfig = {
   cardWidthMobile: 104,
@@ -11,6 +16,9 @@ export const DEFAULT_HOMEPAGE_DISPLAY_CONFIG: HomepageDisplayConfig = {
   showCardMeta: true,
   bannerRadius: 24,
   bannerHeight: 'standard',
+  carouselAutoplay: true,
+  carouselAutoplayMs: 4500,
+  showCarouselDots: true,
 };
 
 export const WATTPAD_COMPACT_PRESET: HomepageDisplayConfig = {
@@ -24,6 +32,9 @@ export const WATTPAD_COMPACT_PRESET: HomepageDisplayConfig = {
   showCardMeta: true,
   bannerRadius: 24,
   bannerHeight: 'standard',
+  carouselAutoplay: true,
+  carouselAutoplayMs: 4500,
+  showCarouselDots: true,
 };
 
 export const SLIGHTLY_LARGER_PRESET: HomepageDisplayConfig = {
@@ -37,6 +48,9 @@ export const SLIGHTLY_LARGER_PRESET: HomepageDisplayConfig = {
   showCardMeta: true,
   bannerRadius: 24,
   bannerHeight: 'standard',
+  carouselAutoplay: true,
+  carouselAutoplayMs: 4500,
+  showCarouselDots: true,
 };
 
 export function normalizeHomepageDisplayConfig(
@@ -77,6 +91,20 @@ export function normalizeHomepageDisplayConfig(
       raw?.bannerHeight && validHeights.includes(raw.bannerHeight)
         ? raw.bannerHeight
         : DEFAULT_HOMEPAGE_DISPLAY_CONFIG.bannerHeight,
+    carouselAutoplay:
+      typeof raw?.carouselAutoplay === 'boolean'
+        ? raw.carouselAutoplay
+        : DEFAULT_HOMEPAGE_DISPLAY_CONFIG.carouselAutoplay,
+    carouselAutoplayMs: clamp(
+      raw?.carouselAutoplayMs,
+      2500,
+      10000,
+      DEFAULT_HOMEPAGE_DISPLAY_CONFIG.carouselAutoplayMs ?? 4500
+    ),
+    showCarouselDots:
+      typeof raw?.showCarouselDots === 'boolean'
+        ? raw.showCarouselDots
+        : DEFAULT_HOMEPAGE_DISPLAY_CONFIG.showCarouselDots,
   };
 }
 
@@ -120,4 +148,48 @@ export function getBannerAspectClass(height: HomepageDisplayConfig['bannerHeight
     default:
       return 'aspect-[16/9] md:aspect-[3/1] lg:max-h-[390px] xl:max-h-[440px]';
   }
+}
+
+export function getCarouselObjectPositionClass(focalPoint?: CarouselFocalPoint): string {
+  switch (focalPoint) {
+    case 'top':
+      return 'object-top';
+    case 'bottom':
+      return 'object-bottom';
+    case 'left':
+      return 'object-left';
+    case 'right':
+      return 'object-right';
+    case 'center':
+    default:
+      return 'object-center';
+  }
+}
+
+export function getCarouselOverlayClass(strength?: CarouselOverlayStrength): string {
+  switch (strength) {
+    case 'light':
+      return 'bg-gradient-to-t from-black/70 via-black/25 to-transparent';
+    case 'deep':
+      return 'bg-gradient-to-t from-black/90 via-black/55 to-black/15';
+    case 'balanced':
+    default:
+      return 'bg-gradient-to-t from-black/82 via-black/40 to-transparent';
+  }
+}
+
+export function getCarouselSlideScheduleState(
+  slide: Partial<CarouselSlide>,
+  nowMs = Date.now()
+): 'live' | 'scheduled' | 'expired' | 'hidden' {
+  if (slide.isActive === false) return 'hidden';
+  if (slide.startAt) {
+    const startMs = Date.parse(slide.startAt);
+    if (Number.isFinite(startMs) && nowMs < startMs) return 'scheduled';
+  }
+  if (slide.endAt) {
+    const endMs = Date.parse(slide.endAt);
+    if (Number.isFinite(endMs) && nowMs > endMs) return 'expired';
+  }
+  return 'live';
 }

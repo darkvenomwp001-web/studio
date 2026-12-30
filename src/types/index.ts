@@ -131,7 +131,8 @@ export interface User {
   updatedAt?: any;
   isAnonymous?: boolean;
   isBanned?: boolean; 
-  isVerified?: boolean; 
+  isVerified?: boolean;
+  supportSettings?: AuthorSupportSettings;
 }
 
 export interface UserSummary {
@@ -210,6 +211,9 @@ export interface Chapter {
   views?: number;
   commentsCount?: number;
   publishedAt?: any;
+  supportUnlockEnabled?: boolean;
+  supportSuggestedAmount?: string;
+  supportPerksNote?: string;
 }
 
 export interface Comment {
@@ -258,7 +262,7 @@ export interface Annotation {
 export interface NotificationType {
     id: string;
     userId: string;
-    type: 'new_follower' | 'new_chapter' | 'story_update' | 'comment_reply' | 'mention' | 'announcement' | 'new_letter' | 'letter_response' | 'premium_access' | 'achievement_unlocked' | 'author_announcement' | 'app_update' | 'user_update' | 'notice_update' | 'reaction' | 'repost' | 'comment';
+    type: 'new_follower' | 'new_chapter' | 'story_update' | 'comment_reply' | 'mention' | 'announcement' | 'new_letter' | 'letter_response' | 'premium_access' | 'achievement_unlocked' | 'author_announcement' | 'app_update' | 'user_update' | 'notice_update' | 'reaction' | 'repost' | 'comment' | 'chapter_support';
     message: string;
     link: string;
     isRead: boolean;
@@ -281,6 +285,19 @@ export interface Letter {
     isPinned: boolean;
     isReadByAuthor: boolean;
     authorResponse?: string;
+    letterKind?: 'standard' | 'chapter_support';
+    supportMeta?: {
+      chapterOrder: number;
+      requestKind: 'special_access' | 'in_kind_tip';
+      provider: SupportChannelProvider;
+      channelLabel: string;
+      amountText: string;
+      referenceCode: string;
+      receiptImageUrl?: string;
+      note?: string;
+      status: 'pending' | 'approved' | 'declined';
+      reviewedAt?: any;
+    };
 }
 
 export interface Conversation {
@@ -519,15 +536,27 @@ export interface CustomNoteSticker {
     createdAt?: string;
 }
 
+export type CarouselFocalPoint = 'center' | 'top' | 'bottom' | 'left' | 'right';
+export type CarouselOverlayStrength = 'light' | 'balanced' | 'deep';
+
 export interface CarouselSlide {
     id: string;
     title: string;
+    subtitle?: string;
+    kicker?: string;
     imageUrl: string;
     ctaLink: string;
     ctaText?: string;
+    focalPoint?: CarouselFocalPoint;
+    textAlign?: 'left' | 'center';
+    overlayOpacity?: CarouselOverlayStrength;
+    startAt?: string | null;
+    endAt?: string | null;
+    storyId?: string;
     order: number;
     isActive: boolean;
     createdAt: any;
+    updatedAt?: any;
 }
 
 export interface Announcement {
@@ -717,6 +746,9 @@ export interface HomepageDisplayConfig {
   showCardMeta: boolean;
   bannerRadius: number;
   bannerHeight: 'compact' | 'standard' | 'tall';
+  carouselAutoplay?: boolean;
+  carouselAutoplayMs?: number;
+  showCarouselDots?: boolean;
   updatedAt?: any;
 }
 
@@ -876,3 +908,52 @@ export interface StoryCompendiumData {
   legacyNotesImported?: boolean;
   updatedAt?: string;
 }
+
+export type SupportChannelProvider = 'gcash' | 'maya' | 'bank' | 'external' | 'other';
+
+export interface AuthorSupportChannel {
+  id: string;
+  provider: SupportChannelProvider;
+  label: string;
+  bankName?: string;
+  accountName?: string;
+  accountNumber?: string;
+  qrImageUrl?: string;
+  externalUrl?: string;
+  instructions?: string;
+}
+
+export interface AuthorSupportSettings {
+  enabled: boolean;
+  headline?: string;
+  message?: string;
+  externalSupportUrl?: string;
+  externalPlatformName?: string;
+  channels: AuthorSupportChannel[];
+  defaultChapterSupportLabel?: string;
+  updatedAt?: string;
+}
+
+export interface ChapterSupportRequest {
+  id: string;
+  storyId: string;
+  storyTitle: string;
+  chapterId: string;
+  chapterOrder: number;
+  chapterTitle: string;
+  authorId: string;
+  readerId: string;
+  reader: UserSummary;
+  requestKind: 'special_access' | 'in_kind_tip';
+  provider: SupportChannelProvider;
+  channelLabel: string;
+  amountText: string;
+  referenceCode: string;
+  receiptImageUrl?: string;
+  note?: string;
+  status: 'pending' | 'approved' | 'declined';
+  storageSource?: 'chapterSupportRequests' | 'letters';
+  createdAt: any;
+  reviewedAt?: any;
+}
+

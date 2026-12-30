@@ -5,11 +5,11 @@ const nextConfig: NextConfig = {
   output: 'standalone',
   poweredByHeader: false,
   onDemandEntries: {
-    maxInactiveAge: 1000 * 60 * 10,
-    pagesBufferLength: 12,
+    maxInactiveAge: 1000 * 60 * 60,
+    pagesBufferLength: 32,
   },
   experimental: {
-    optimizePackageImports: ['lucide-react', 'date-fns'],
+    optimizePackageImports: ['lucide-react', 'date-fns', 'recharts'],
   },
   async headers() {
     const reportOnlyCsp = [
@@ -26,7 +26,7 @@ const nextConfig: NextConfig = {
       "object-src 'none'",
     ].join('; ');
 
-    return [
+    const baseRules = [
       {
         source: '/(.*)',
         headers: [
@@ -43,6 +43,17 @@ const nextConfig: NextConfig = {
         ],
       },
     ];
+
+    if (process.env.NODE_ENV === 'development') {
+      baseRules.unshift({
+        source: '/_next/static/:path*',
+        headers: [
+          { key: 'Cache-Control', value: 'no-store, no-cache, must-revalidate' },
+        ],
+      });
+    }
+
+    return baseRules;
   },
   typescript: {
     ignoreBuildErrors: true,
@@ -100,6 +111,9 @@ const nextConfig: NextConfig = {
       '@opentelemetry/exporter-trace-otlp-grpc': false,
       '@opentelemetry/sdk-node': false,
     };
+    if (config.output) {
+      config.output.chunkLoadTimeout = 120000;
+    }
     return config;
   },
 };

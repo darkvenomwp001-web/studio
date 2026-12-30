@@ -53,11 +53,6 @@ const TabsContent = React.forwardRef<
 ))
 TabsContent.displayName = TabsPrimitive.Content.displayName
 
-const ScrollAreaPrimitive = React.lazy(() => import("@radix-ui/react-scroll-area").then(mod => ({ default: mod.Root })));
-const ScrollAreaViewport = React.lazy(() => import("@radix-ui/react-scroll-area").then(mod => ({ default: mod.Viewport })));
-const ScrollAreaScrollbar = React.lazy(() => import("@radix-ui/react-scroll-area").then(mod => ({ default: mod.Scrollbar })));
-const ScrollAreaThumb = React.lazy(() => import("@radix-ui/react-scroll-area").then(mod => ({ default: mod.Thumb })));
-
 const ScrollBar = React.forwardRef<
   React.ElementRef<"div">,
   React.HTMLAttributes<HTMLDivElement> & { orientation?: "horizontal" | "vertical" }

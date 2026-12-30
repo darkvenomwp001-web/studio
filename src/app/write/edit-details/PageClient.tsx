@@ -43,14 +43,23 @@ import {
   Save,
   BookMarked,
   ShieldAlert,
-  Highlighter
+  Highlighter,
+  HeartHandshake,
+  Check,
+  ExternalLink
 } from 'lucide-react';
 import { useAuth } from '@/hooks/useAuth';
 import { useToast } from '@/hooks/use-toast';
 import { db } from '@/lib/firebase'; 
 import { doc, setDoc, updateDoc, deleteDoc, onSnapshot, collection, query, where, limit, getDocs, serverTimestamp, arrayUnion, arrayRemove, Timestamp } from 'firebase/firestore';
-import type { Story, UserSummary, Chapter, User as AppUser } from '@/types';
+import type { Story, UserSummary, Chapter, User as AppUser, ChapterSupportRequest } from '@/types';
 import { canWriteStories, getAccountRoleLabel } from '@/lib/ownership';
+import {
+  fetchStoryChapterSupportRequests,
+  hasConfiguredAuthorSupport,
+  reviewChapterSupportRequest,
+  sanitizeSupportUrl,
+} from '@/lib/author-support';
 import { getMergedChapterViews, getMergedChapterVotes, type ChapterStatEntry } from '@/lib/chapter-stats';
 import { Card, CardHeader, CardTitle, CardContent, CardDescription, CardFooter } from '@/components/ui/card';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -169,45 +178,77 @@ function ChapterSchedulingDialog({ storyId, chapter, onUpdate }: { storyId: stri
     );
 }
 
-function ChapterAccessDialog({ storyId, chapter, onUpdate }: { storyId: string, chapter: Chapter, onUpdate: (updates: Partial<Chapter>) => void }) {
+function ChapterAccessDialog({
+    storyId,
+    storyTitle,
+    chapter,
+    requests,
+    onReviewRequest,
+    hasAuthorSupportSetup,
+    onUpdate,
+}: {
+    storyId: string;
+    storyTitle: string;
+    chapter: Chapter;
+    requests: ChapterSupportRequest[];
+    onReviewRequest: (request: ChapterSupportRequest, decision: 'approved' | 'declined') => Promise<void>;
+    hasAuthorSupportSetup: boolean;
+    onUpdate: (updates: Partial<Chapter>) => void;
+}) {
     const [inviteUsername, setInviteUsername] = useState('');
     const [isSearching, setIsSearching] = useState(false);
+    const [suggestedAmount, setSuggestedAmount] = useState(chapter.supportSuggestedAmount || '');
+    const [perksNote, setPerksNote] = useState(chapter.supportPerksNote || '');
+    const [reviewingId, setReviewingId] = useState<string | null>(null);
     const { toast } = useToast();
+
+    useEffect(() => {
+        setSuggestedAmount(chapter.supportSuggestedAmount || '');
+        setPerksNote(chapter.supportPerksNote || '');
+    }, [chapter.id, chapter.supportSuggestedAmount, chapter.supportPerksNote]);
 
     const handleInviteUser = async () => {
         if (!inviteUsername.trim()) return;
         setIsSearching(true);
-        const q = query(collection(db, 'users'), where('username', '==', inviteUsername.trim().toLowerCase()), limit(1));
-        const snap = await getDocs(q);
-        if (!snap.empty) {
-            const targetId = snap.docs[0].id;
-            if (chapter.invitedUserIds?.includes(targetId)) {
-                toast({ title: "Already invited" });
+        try {
+            const q = query(collection(db, 'users'), where('username', '==', inviteUsername.trim().toLowerCase()), limit(1));
+            const snap = await getDocs(q);
+            if (!snap.empty) {
+                const targetId = snap.docs[0].id;
+                const currentIds = Array.isArray(chapter.invitedUserIds) ? chapter.invitedUserIds : [];
+                if (currentIds.includes(targetId)) {
+                    toast({ title: "Already invited" });
+                } else {
+                    onUpdate({ invitedUserIds: [...currentIds, targetId] });
+                    setInviteUsername('');
+                    toast({ title: "User Invited!" });
+                }
             } else {
-                onUpdate({ invitedUserIds: arrayUnion(targetId) as any });
-                setInviteUsername('');
-                toast({ title: "User Invited!" });
+                toast({ title: "User not found", variant: "destructive" });
             }
-        } else {
-            toast({ title: "User not found", variant: "destructive" });
+        } finally {
+            setIsSearching(false);
         }
-        setIsSearching(false);
     };
 
+    const chapterRequests = requests.filter((r) => r.chapterId === chapter.id);
+
     return (
-        <DialogContent className="rounded-3xl max-w-md">
+        <DialogContent className="rounded-3xl max-w-lg max-h-[88vh] overflow-y-auto">
             <DialogHeader>
                 <DialogTitle className="font-headline text-2xl flex items-center gap-2">
                     <Lock className="h-6 w-6 text-yellow-500" />
                     Special Access
                 </DialogTitle>
-                <DialogDescription>Chapters marked as exclusive are only readable by you and specific invited users.</DialogDescription>
+                <DialogDescription>
+                    Lock this chapter for invited readers or let supporters request unlock after sending an in-kind contribution.
+                </DialogDescription>
             </DialogHeader>
-            <div className="space-y-6 py-4">
-                <div className="flex items-center justify-between p-4 bg-muted/20 rounded-2xl">
-                    <div className="space-y-0.5">
-                        <Label className="text-sm font-bold block">Exclusive Mode</Label>
-                        <p className="text-[10px] text-muted-foreground uppercase tracking-tight">Manual invitations only</p>
+            <div className="space-y-5 py-3">
+                <div className="flex items-center justify-between gap-4 p-4 bg-muted/25 rounded-2xl border border-border/50">
+                    <div className="space-y-0.5 min-w-0">
+                        <Label className="text-sm font-bold block">Exclusive Special Chapter</Label>
+                        <p className="text-xs text-muted-foreground">Only readable by you and invited or approved supporters</p>
                     </div>
                     <Switch 
                         checked={chapter.accessType === 'exclusive'} 
@@ -216,9 +257,164 @@ function ChapterAccessDialog({ storyId, chapter, onUpdate }: { storyId: string, 
                 </div>
 
                 {chapter.accessType === 'exclusive' && (
-                    <div className="space-y-4 animate-in fade-in slide-in-from-top-2 duration-500">
+                    <div className="space-y-5 animate-in fade-in slide-in-from-top-2 duration-300">
+                        {/* In-Kind Support Unlock Configuration */}
+                        <div className="p-4 rounded-2xl border border-primary/25 bg-primary/5 space-y-4">
+                            <div className="flex items-center justify-between gap-4">
+                                <div className="space-y-0.5 min-w-0">
+                                    <Label className="text-sm font-bold flex items-center gap-1.5">
+                                        <HeartHandshake className="h-4 w-4 text-primary shrink-0" />
+                                        Accept In-Kind Support to Unlock
+                                    </Label>
+                                    <p className="text-xs text-muted-foreground">
+                                        Readers can donate via your GCash, Maya, Bank, or external site and submit verification for access.
+                                    </p>
+                                </div>
+                                <Switch
+                                    checked={Boolean(chapter.supportUnlockEnabled)}
+                                    onCheckedChange={(c) => onUpdate({ supportUnlockEnabled: c })}
+                                />
+                            </div>
+
+                            {!hasAuthorSupportSetup && (
+                                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 p-3 rounded-xl bg-amber-500/10 border border-amber-500/25 text-xs">
+                                    <span className="text-amber-700 dark:text-amber-300 font-medium">
+                                        Link your GCash, Maya, Bank, or external donation page first so readers know where to send support.
+                                    </span>
+                                    <Link
+                                        href="/settings/profile#support-donations"
+                                        className="font-bold text-primary hover:underline whitespace-nowrap shrink-0"
+                                    >
+                                        Set Up Now →
+                                    </Link>
+                                </div>
+                            )}
+
+                            {chapter.supportUnlockEnabled && (
+                                <div className="space-y-3 pt-1">
+                                    <div className="space-y-1.5">
+                                        <Label className="text-xs font-semibold text-muted-foreground">
+                                            Suggested In-Kind Contribution (optional)
+                                        </Label>
+                                        <Input
+                                            value={suggestedAmount}
+                                            onChange={(e) => setSuggestedAmount(e.target.value)}
+                                            onBlur={() => onUpdate({ supportSuggestedAmount: suggestedAmount.trim() })}
+                                            placeholder="e.g. ₱50 or any voluntary amount"
+                                            className="h-10 rounded-xl bg-background border-border/60 text-sm"
+                                            maxLength={60}
+                                        />
+                                    </div>
+                                    <div className="space-y-1.5">
+                                        <Label className="text-xs font-semibold text-muted-foreground">
+                                            Perks / Compensation Note (optional)
+                                        </Label>
+                                        <Input
+                                            value={perksNote}
+                                            onChange={(e) => setPerksNote(e.target.value)}
+                                            onBlur={() => onUpdate({ supportPerksNote: perksNote.trim() })}
+                                            placeholder="e.g. Special epilogue chapter & bonus scene access"
+                                            className="h-10 rounded-xl bg-background border-border/60 text-sm"
+                                            maxLength={140}
+                                        />
+                                    </div>
+                                </div>
+                            )}
+                        </div>
+
+                        {/* Reader Unlock Requests for This Chapter */}
+                        {chapterRequests.length > 0 && (
+                            <div className="space-y-2">
+                                <Label className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                                    Reader Support Requests ({chapterRequests.length})
+                                </Label>
+                                <div className="space-y-2 max-h-52 overflow-y-auto pr-1">
+                                    {chapterRequests.map((req) => {
+                                        const safeReceipt = sanitizeSupportUrl(req.receiptImageUrl);
+                                        return (
+                                            <div key={req.id} className="p-3 rounded-xl border border-border/70 bg-background space-y-2">
+                                                <div className="flex items-center justify-between gap-2">
+                                                    <div className="min-w-0">
+                                                        <p className="text-xs font-bold text-foreground truncate">
+                                                            @{req.reader.username} • {req.channelLabel}
+                                                        </p>
+                                                        <p className="text-[11px] text-muted-foreground tabular-nums">
+                                                            {req.amountText || 'In-kind gift'} • Ref: {req.referenceCode}
+                                                        </p>
+                                                    </div>
+                                                    <span className={cn(
+                                                        "text-[10px] font-bold uppercase px-2 py-0.5 rounded-full shrink-0",
+                                                        req.status === 'approved'
+                                                            ? "bg-emerald-500/15 text-emerald-600"
+                                                            : req.status === 'declined'
+                                                                ? "bg-destructive/15 text-destructive"
+                                                                : "bg-amber-500/15 text-amber-600"
+                                                    )}>
+                                                        {req.status}
+                                                    </span>
+                                                </div>
+                                                {req.note && (
+                                                    <p className="text-xs text-muted-foreground italic">“{req.note}”</p>
+                                                )}
+                                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                                    {safeReceipt ? (
+                                                        <a
+                                                            href={safeReceipt}
+                                                            target="_blank"
+                                                            rel="noopener noreferrer"
+                                                            className="inline-flex items-center gap-1 text-[11px] font-semibold text-primary hover:underline"
+                                                        >
+                                                            View Receipt <ExternalLink className="h-3 w-3" />
+                                                        </a>
+                                                    ) : <span />}
+                                                    {req.status === 'pending' && (
+                                                        <div className="flex items-center gap-1.5">
+                                                            <Button
+                                                                type="button"
+                                                                size="sm"
+                                                                variant="outline"
+                                                                disabled={reviewingId === req.id}
+                                                                onClick={async () => {
+                                                                    setReviewingId(req.id);
+                                                                    try {
+                                                                        await onReviewRequest(req, 'declined');
+                                                                    } finally {
+                                                                        setReviewingId(null);
+                                                                    }
+                                                                }}
+                                                                className="h-8 rounded-lg px-2.5 text-xs"
+                                                            >
+                                                                Decline
+                                                            </Button>
+                                                            <Button
+                                                                type="button"
+                                                                size="sm"
+                                                                disabled={reviewingId === req.id}
+                                                                onClick={async () => {
+                                                                    setReviewingId(req.id);
+                                                                    try {
+                                                                        await onReviewRequest(req, 'approved');
+                                                                    } finally {
+                                                                        setReviewingId(null);
+                                                                    }
+                                                                }}
+                                                                className="h-8 rounded-lg px-3 text-xs font-semibold gap-1"
+                                                            >
+                                                                {reviewingId === req.id ? <Loader2 className="h-3 w-3 animate-spin" /> : <Check className="h-3 w-3" />}
+                                                                Approve &amp; Unlock
+                                                            </Button>
+                                                        </div>
+                                                    )}
+                                                </div>
+                                            </div>
+                                        );
+                                    })}
+                                </div>
+                            </div>
+                        )}
+
                         <div className="space-y-2">
-                            <Label className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground ml-1">Invite User</Label>
+                            <Label className="text-xs font-bold uppercase tracking-wider text-muted-foreground ml-1">Invite Reader Manually</Label>
                             <div className="flex gap-2">
                                 <div className="relative flex-1">
                                     <AtSign className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
@@ -229,15 +425,17 @@ function ChapterAccessDialog({ storyId, chapter, onUpdate }: { storyId: string, 
                                         className="pl-9 bg-muted/30 border-none rounded-xl h-11"
                                     />
                                 </div>
-                                <Button onClick={handleInviteUser} disabled={isSearching || !inviteUsername.trim()} className="rounded-xl px-6">
+                                <Button onClick={handleInviteUser} disabled={isSearching || !inviteUsername.trim()} className="rounded-xl px-5 min-h-[44px]">
                                     {isSearching ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Invite'}
                                 </Button>
                             </div>
                         </div>
 
                         <div className="space-y-2">
-                             <Label className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground ml-1">Invited Access ({chapter.invitedUserIds?.length || 0})</Label>
-                             <ScrollArea className="h-32 border rounded-2xl p-2 bg-muted/10">
+                             <Label className="text-xs font-bold uppercase tracking-wider text-muted-foreground ml-1">
+                                 Unlocked Readers ({chapter.invitedUserIds?.length || 0})
+                             </Label>
+                             <ScrollArea className="h-28 border rounded-2xl p-2 bg-muted/10">
                                 {chapter.invitedUserIds && chapter.invitedUserIds.length > 0 ? (
                                     <div className="space-y-1">
                                         {chapter.invitedUserIds.map(uid => (
@@ -246,16 +444,16 @@ function ChapterAccessDialog({ storyId, chapter, onUpdate }: { storyId: string, 
                                                 <Button 
                                                     variant="ghost" 
                                                     size="icon" 
-                                                    className="h-6 w-6 text-destructive"
-                                                    onClick={() => onUpdate({ invitedUserIds: arrayRemove(uid) as any })}
+                                                    className="h-7 w-7 text-destructive"
+                                                    onClick={() => onUpdate({ invitedUserIds: (chapter.invitedUserIds || []).filter((id) => id !== uid) })}
                                                 >
-                                                    <X className="h-3 w-3" />
+                                                    <X className="h-3.5 w-3.5" />
                                                 </Button>
                                             </div>
                                         ))}
                                     </div>
                                 ) : (
-                                    <p className="text-[10px] text-center text-muted-foreground py-10 italic">No invitations sent yet.</p>
+                                    <p className="text-xs text-center text-muted-foreground py-8 italic">No invited readers yet.</p>
                                 )}
                              </ScrollArea>
                         </div>
@@ -263,7 +461,25 @@ function ChapterAccessDialog({ storyId, chapter, onUpdate }: { storyId: string, 
                 )}
             </div>
             <DialogFooter>
-                <DialogClose asChild><Button variant="outline" className="rounded-full px-8">Done</Button></DialogClose>
+                <DialogClose asChild>
+                    <Button
+                        variant="outline"
+                        className="rounded-full px-8 min-h-[44px]"
+                        onClick={() => {
+                            if (
+                                suggestedAmount.trim() !== (chapter.supportSuggestedAmount || '') ||
+                                perksNote.trim() !== (chapter.supportPerksNote || '')
+                            ) {
+                                onUpdate({
+                                    supportSuggestedAmount: suggestedAmount.trim(),
+                                    supportPerksNote: perksNote.trim(),
+                                });
+                            }
+                        }}
+                    >
+                        Done
+                    </Button>
+                </DialogClose>
             </DialogFooter>
         </DialogContent>
     );
@@ -275,6 +491,14 @@ function StoryDetailsInner() {
   const { user, addNotification, loading: authLoading } = useAuth();
   const { toast } = useToast();
   const queryStoryId = searchParams.get('storyId');
+  const queryTabParam = searchParams.get('tab');
+  const initialTab =
+    queryTabParam === 'chapters' || queryTabParam === 'advanced' || queryTabParam === 'team'
+      ? queryTabParam
+      : 'canvas';
+  const [activeTab, setActiveTab] = useState<'canvas' | 'chapters' | 'advanced' | 'team'>(initialTab);
+  const [supportRequests, setSupportRequests] = useState<ChapterSupportRequest[]>([]);
+  const [reviewingRequestId, setReviewingRequestId] = useState<string | null>(null);
 
   const [story, setStory] = useState<Story | null>(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -464,6 +688,59 @@ function StoryDetailsInner() {
     }
 
   }, [queryStoryId, userId, userCanWrite, authLoading, router]);
+
+  useEffect(() => {
+    if (!story?.id || !story?.author?.id || !db) return;
+    let active = true;
+    fetchStoryChapterSupportRequests(db, story.id, story.author.id)
+      .then((list) => {
+        if (active) setSupportRequests(list);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [story?.id, story?.author?.id]);
+
+  const handleReviewSupportRequest = useCallback(
+    async (req: ChapterSupportRequest, decision: 'approved' | 'declined') => {
+      if (!user || !db) return;
+      setReviewingRequestId(req.id);
+      try {
+        await reviewChapterSupportRequest({
+          db,
+          request: req,
+          decision,
+          authorSummary: {
+            id: user.id,
+            username: user.username,
+            displayName: user.displayName || user.username,
+            avatarUrl: user.avatarUrl,
+          },
+          addNotification,
+        });
+        setSupportRequests((prev) =>
+          prev.map((item) => (item.id === req.id ? { ...item, status: decision } : item))
+        );
+        toast({
+          title: decision === 'approved' ? 'Special access granted!' : 'Request declined',
+          description:
+            decision === 'approved'
+              ? `@${req.reader.username} can now read "${req.chapterTitle}".`
+              : `Updated request from @${req.reader.username}.`,
+        });
+      } catch {
+        toast({
+          title: 'Could not update request',
+          description: 'Please check your connection and try again.',
+          variant: 'destructive',
+        });
+      } finally {
+        setReviewingRequestId(null);
+      }
+    },
+    [user, addNotification, toast]
+  );
 
   useEffect(() => {
     if (!userId || !userCanWrite || !db) return;
@@ -883,7 +1160,7 @@ function StoryDetailsInner() {
           </div>
       </header>
 
-      <Tabs defaultValue="canvas" className="w-full min-w-0">
+      <Tabs value={activeTab} onValueChange={(v) => setActiveTab(v as any)} className="w-full min-w-0">
           <TabsList className="inline-flex flex-nowrap items-center justify-between sm:justify-start w-full sm:w-fit max-w-full gap-0.5 sm:gap-1.5 h-auto p-1 sm:p-1.5 mb-8 rounded-full bg-white/55 dark:bg-white/[0.06] backdrop-blur-xl backdrop-saturate-150 border border-white/60 dark:border-white/[0.14] shadow-[0_8px_28px_-6px_rgba(15,23,42,0.12),inset_0_1px_0_rgba(255,255,255,0.75)] dark:shadow-[0_10px_30px_-6px_rgba(0,0,0,0.45),inset_0_1px_0_rgba(255,255,255,0.12)]">
               <TabsTrigger
                 value="canvas"
@@ -1117,7 +1394,78 @@ function StoryDetailsInner() {
               </div>
           </TabsContent>
 
-          <TabsContent value="chapters" className="animate-in fade-in slide-in-from-bottom-2 duration-500">
+          <TabsContent value="chapters" className="animate-in fade-in slide-in-from-bottom-2 duration-500 space-y-6">
+              {supportRequests.some((r) => r.status === 'pending') && (
+                <Card className="rounded-3xl border border-primary/35 bg-primary/5 shadow-sm overflow-hidden">
+                  <CardHeader className="p-4 sm:p-5 border-b border-primary/15 bg-primary/10">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <CardTitle className="font-headline text-base sm:text-lg flex items-center gap-2">
+                        <HeartHandshake className="h-5 w-5 text-primary" />
+                        Pending Special Access Support Requests ({supportRequests.filter((r) => r.status === 'pending').length})
+                      </CardTitle>
+                      <Link href="/settings/profile#support-donations" className="text-xs font-semibold text-primary hover:underline">
+                        Manage Wallet / QR Links
+                      </Link>
+                    </div>
+                  </CardHeader>
+                  <CardContent className="p-4 sm:p-5 space-y-3">
+                    {supportRequests
+                      .filter((r) => r.status === 'pending')
+                      .map((req) => {
+                        const safeReceipt = sanitizeSupportUrl(req.receiptImageUrl);
+                        return (
+                          <div
+                            key={req.id}
+                            className="p-3.5 rounded-2xl bg-card border border-border/60 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                          >
+                            <div className="space-y-1 min-w-0">
+                              <p className="text-sm font-bold text-foreground truncate">
+                                @{req.reader.username} • Part {req.chapterOrder}: {req.chapterTitle}
+                              </p>
+                              <p className="text-xs text-muted-foreground tabular-nums">
+                                {req.channelLabel} • {req.amountText || 'In-kind gift'} • Ref: <span className="font-semibold text-foreground">{req.referenceCode}</span>
+                              </p>
+                              {req.note && <p className="text-xs text-muted-foreground italic">“{req.note}”</p>}
+                              {safeReceipt && (
+                                <a
+                                  href={safeReceipt}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="inline-flex items-center gap-1 text-xs font-semibold text-primary hover:underline"
+                                >
+                                  View Receipt <ExternalLink className="h-3.5 w-3.5" />
+                                </a>
+                              )}
+                            </div>
+                            <div className="flex items-center gap-2 shrink-0">
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                disabled={reviewingRequestId === req.id}
+                                onClick={() => handleReviewSupportRequest(req, 'declined')}
+                                className="min-h-[40px] rounded-xl px-3.5 text-xs font-semibold"
+                              >
+                                Decline
+                              </Button>
+                              <Button
+                                type="button"
+                                size="sm"
+                                disabled={reviewingRequestId === req.id}
+                                onClick={() => handleReviewSupportRequest(req, 'approved')}
+                                className="min-h-[40px] rounded-xl px-4 text-xs font-semibold gap-1.5"
+                              >
+                                {reviewingRequestId === req.id ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Check className="h-3.5 w-3.5" />}
+                                Approve &amp; Unlock
+                              </Button>
+                            </div>
+                          </div>
+                        );
+                      })}
+                  </CardContent>
+                </Card>
+              )}
+
               <Card className="rounded-3xl border border-border/70 shadow-sm overflow-hidden bg-card">
                   <CardHeader className="flex flex-col sm:flex-row items-start sm:items-center justify-between border-b border-border/60 bg-muted/25 p-5 sm:p-6 gap-4">
                       <div className="space-y-1 min-w-0">
@@ -1267,7 +1615,15 @@ function StoryDetailsInner() {
                                                             <Lock className="h-4 w-4" /> Special Access
                                                         </DropdownMenuItem>
                                                     </DialogTrigger>
-                                                    <ChapterAccessDialog storyId={story.id} chapter={ch} onUpdate={(u) => handleUpdateChapter(ch.id, u)} />
+                                                    <ChapterAccessDialog
+                                                        storyId={story.id}
+                                                        storyTitle={story.title}
+                                                        chapter={ch}
+                                                        requests={supportRequests}
+                                                        onReviewRequest={handleReviewSupportRequest}
+                                                        hasAuthorSupportSetup={hasConfiguredAuthorSupport(user.supportSettings)}
+                                                        onUpdate={(u) => handleUpdateChapter(ch.id, u)}
+                                                    />
                                                 </Dialog>
 
                                                 <AlertDialog>

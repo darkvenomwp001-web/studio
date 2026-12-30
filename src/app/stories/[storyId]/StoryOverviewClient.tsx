@@ -130,6 +130,7 @@ export default function StoryOverviewClient({ storyId }: { storyId: string }) {
         return (
           ch.status === 'Published' ||
           ch.accessType === 'premium' ||
+          (ch.accessType === 'exclusive' && ch.supportUnlockEnabled) ||
           (ch.accessType === 'exclusive' && user && ch.invitedUserIds?.includes(user.id))
         );
       })

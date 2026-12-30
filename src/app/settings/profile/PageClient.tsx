@@ -18,6 +18,8 @@ import type { User as AppUser, WritingStatus } from '@/types';
 import NextImage from 'next/image';
 import { isAppOwner } from '@/lib/ownership';
 import { uploadToCloudinary as uploadCloudinaryAsset } from '@/lib/cloudinary';
+import AuthorSupportSettingsCard from '@/components/settings/AuthorSupportSettingsCard';
+import type { AuthorSupportSettings } from '@/types';
 
 // Native Camera Bridge
 import { Camera as NativeCamera, CameraResultType, CameraSource } from '@capacitor/camera';
@@ -463,6 +465,14 @@ export default function EditProfilePage() {
             </CardFooter>
           </Card>
         </form>
+
+        <AuthorSupportSettingsCard
+          initialSettings={user.supportSettings}
+          disabled={anySubmitting}
+          onSave={async (nextSupportSettings: AuthorSupportSettings) => {
+            await updateUserProfile({ supportSettings: nextSupportSettings });
+          }}
+        />
     </div>
   );
 }

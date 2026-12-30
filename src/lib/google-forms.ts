@@ -10,6 +10,7 @@ import {
   type Auth,
 } from 'firebase/auth';
 import workspaceFirebaseConfig from '../../firebase-applet-config.json';
+import { firebaseConfig as primaryFirebaseConfig } from '@/lib/firebase';
 import type { WriterApplicationConfig } from '@/types';
 
 export const GOOGLE_FORMS_SCOPES = [
@@ -17,7 +18,8 @@ export const GOOGLE_FORMS_SCOPES = [
   'https://www.googleapis.com/auth/forms.responses.readonly',
 ] as const;
 
-const WORKSPACE_APP_NAME = 'google-forms-workspace';
+const APPLET_WORKSPACE_APP_NAME = 'google-forms-workspace';
+const PRIMARY_WORKSPACE_APP_NAME = 'google-forms-primary-workspace';
 
 // In-memory cache only — never store OAuth access tokens in localStorage or sessionStorage.
 let cachedAccessToken: string | null = null;
@@ -25,12 +27,51 @@ let cachedAccountEmail: string | null = null;
 let workspaceAuthInstance: Auth | null = null;
 let authWatcherInitialized = false;
 
+function isAiStudioOrLocalHost(hostname: string): boolean {
+  const host = hostname.toLowerCase();
+  const appletHostPrefix = (workspaceFirebaseConfig.projectId || '').toLowerCase();
+  return (
+    host === 'localhost' ||
+    host === '127.0.0.1' ||
+    host.endsWith('.run.app') ||
+    host.endsWith('.aistudio.google.com') ||
+    (Boolean(appletHostPrefix) &&
+      (host === `${appletHostPrefix}.firebaseapp.com` ||
+        host === `${appletHostPrefix}.web.app`))
+  );
+}
+
+function resolveWorkspaceTarget(): {
+  appName: string;
+  config: typeof primaryFirebaseConfig | typeof workspaceFirebaseConfig;
+  projectId: string;
+} {
+  const hostname = typeof window !== 'undefined' ? window.location.hostname : '';
+  if (!hostname || isAiStudioOrLocalHost(hostname)) {
+    return {
+      appName: APPLET_WORKSPACE_APP_NAME,
+      config: workspaceFirebaseConfig,
+      projectId: workspaceFirebaseConfig.projectId || 'gen-lang-client-0161793201',
+    };
+  }
+
+  // On custom domains (e.g. darvenom.eu.cc), use an isolated secondary Firebase app
+  // bound to the primary project (darvenom-official) so the domain is authorized and
+  // DVHIDEOUT's main @arnv session is never replaced or signed out.
+  return {
+    appName: PRIMARY_WORKSPACE_APP_NAME,
+    config: primaryFirebaseConfig,
+    projectId: primaryFirebaseConfig.projectId || 'darvenom-official',
+  };
+}
+
 function getWorkspaceAuth(): Auth {
   if (workspaceAuthInstance) return workspaceAuthInstance;
 
-  const existingApp = getApps().find((a) => a.name === WORKSPACE_APP_NAME);
+  const target = resolveWorkspaceTarget();
+  const existingApp = getApps().find((a) => a.name === target.appName);
   const workspaceApp: FirebaseApp =
-    existingApp || initializeApp(workspaceFirebaseConfig, WORKSPACE_APP_NAME);
+    existingApp || initializeApp(target.config, target.appName);
 
   workspaceAuthInstance = getAuth(workspaceApp);
 
@@ -91,18 +132,23 @@ export async function disconnectGoogleForms(): Promise<void> {
 export async function connectGoogleForms(
   loginHint?: string | null
 ): Promise<{ accessToken: string; email: string | null }> {
+  const target = resolveWorkspaceTarget();
   const workspaceAuth = getWorkspaceAuth();
   const provider = new GoogleAuthProvider();
   GOOGLE_FORMS_SCOPES.forEach((scope) => provider.addScope(scope));
   if (loginHint && loginHint.includes('@')) {
-    provider.setCustomParameters({ login_hint: loginHint });
+    provider.setCustomParameters({
+      login_hint: loginHint,
+      include_granted_scopes: 'true',
+    });
   } else {
-    provider.setCustomParameters({ prompt: 'select_account' });
+    provider.setCustomParameters({
+      prompt: 'select_account',
+      include_granted_scopes: 'true',
+    });
   }
 
   try {
-    // Uses the isolated Workspace OAuth app (gen-lang-client-0161793201) so DVHIDEOUT's
-    // main darvenom-official @arnv session is never replaced or signed out.
     const result = await signInWithPopup(workspaceAuth, provider);
     const credential = GoogleAuthProvider.credentialFromResult(result);
     if (!credential?.accessToken) {
@@ -114,6 +160,7 @@ export async function connectGoogleForms(
     return { accessToken: cachedAccessToken, email: cachedAccountEmail };
   } catch (err: any) {
     const code = err?.code || '';
+    const host = typeof window !== 'undefined' ? window.location.hostname : 'this domain';
     if (code === 'auth/popup-blocked') {
       throw new Error('Browser blocked the Google sign-in pop-up. Allow pop-ups for this site and try again.');
     }
@@ -122,11 +169,11 @@ export async function connectGoogleForms(
     }
     if (code === 'auth/unauthorized-domain') {
       throw new Error(
-        `This domain (${typeof window !== 'undefined' ? window.location.hostname : 'preview'}) is not yet authorized in the Google OAuth project.`
+        `Domain "${host}" is not listed under Authorized Domains in Firebase project "${target.projectId}". Add "${host}" in Firebase Console -> Authentication -> Settings -> Authorized domains.`
       );
     }
     if (code === 'auth/operation-not-allowed') {
-      throw new Error('Google Sign-In is not enabled in the Workspace OAuth project yet.');
+      throw new Error(`Google Sign-In is not enabled in Firebase project "${target.projectId}".`);
     }
     throw new Error(err?.message || `Google authorization failed (${code || 'unknown'}).`);
   }

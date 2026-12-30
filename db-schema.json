@@ -22,7 +22,8 @@
           "achievements": { "type": "array", "description": "Array of achievement objects the user has unlocked." },
           "createdAt": { "type": "timestamp", "description": "When the user account was created." },
           "updatedAt": { "type": "timestamp", "description": "When the user profile was last updated." },
-          "isAnonymous": { "type": "boolean", "description": "Flag for guest users." }
+          "isAnonymous": { "type": "boolean", "description": "Flag for guest users." },
+          "supportSettings": { "type": "map", "description": "Writer PH e-wallet/bank channels, QR codes, and external donation website configuration." }
         }
       },
       "stories": {
@@ -216,6 +217,20 @@
               "question": { "type": "string", "description": "The poll question." },
               "options": { "type": "array", "description": "Array of poll options with their vote counts." },
               "createdAt": { "type": "timestamp", "description": "When the poll was created." }
+          }
+      },
+      "chapterSupportRequests": {
+          "description": "In-kind donation verification and special-access chapter unlock requests from readers to writers.",
+          "fields": {
+              "storyId": { "type": "string", "description": "Target story ID.", "reference": "stories" },
+              "chapterId": { "type": "string", "description": "Target chapter ID." },
+              "authorId": { "type": "string", "description": "Story author user ID.", "reference": "users" },
+              "readerId": { "type": "string", "description": "Requesting reader user ID.", "reference": "users" },
+              "provider": { "type": "string", "description": "gcash, maya, bank, external, or other." },
+              "amountText": { "type": "string", "description": "Stated in-kind contribution amount or gift." },
+              "referenceCode": { "type": "string", "description": "Payment/transaction reference number." },
+              "status": { "type": "string", "description": "pending, approved, or declined." },
+              "createdAt": { "type": "timestamp", "description": "Creation timestamp." }
           }
       }
     }

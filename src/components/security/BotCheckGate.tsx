@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { usePathname } from 'next/navigation';
 import { ArrowRight, CheckCircle2, ChevronDown, Loader2, RotateCcw, ShieldCheck } from 'lucide-react';
+import { useOnlineStatus } from '@/hooks/useOnlineStatus';
 import { cn } from '@/lib/utils';
 
 const CRAWLER_UA_PATTERN =
@@ -307,6 +308,7 @@ export default function BotCheckGate({
   onVerified,
 }: BotCheckGateProps) {
   const pathname = usePathname();
+  const isOnline = useOnlineStatus();
   const [phase, setPhase] = useState<GatePhase>('checking');
   const [difficulty, setDifficulty] = useState(4);
   const [hashRate, setHashRate] = useState(0);
@@ -335,6 +337,13 @@ export default function BotCheckGate({
   }, []);
 
   const runChallenge = useCallback(async () => {
+    if (!standalone && typeof navigator !== 'undefined' && navigator.onLine === false) {
+      cleanupWorker();
+      setErrorMessage(null);
+      setPhase('passed');
+      return;
+    }
+
     cleanupWorker();
     const runSignal = { cancelled: false };
     cancelRef.current = runSignal;
@@ -521,6 +530,11 @@ export default function BotCheckGate({
       onVerifiedRef.current?.(verifiedProof, verifiedProof.expiresAt);
     } catch (err) {
       if (runSignal.cancelled) return;
+      if (!standalone && typeof navigator !== 'undefined' && navigator.onLine === false) {
+        setErrorMessage(null);
+        setPhase('passed');
+        return;
+      }
       setErrorMessage(
         err instanceof Error ? err.message : 'Unable to complete verification right now.'
       );
@@ -529,6 +543,14 @@ export default function BotCheckGate({
   }, [cleanupWorker, standalone]);
 
   useEffect(() => {
+    const browserOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
+    if (!standalone && (!isOnline || browserOffline)) {
+      cleanupWorker();
+      setErrorMessage(null);
+      setPhase('passed');
+      return;
+    }
+
     if (!standalone && pathnameRef.current === '/bot-check') {
       hasPassedRef.current = true;
       setPhase('passed');
@@ -577,6 +599,10 @@ export default function BotCheckGate({
       })
       .then((data) => {
         if (cancelled) return;
+        if (!standalone && typeof navigator !== 'undefined' && navigator.onLine === false) {
+          setPhase('passed');
+          return;
+        }
         if (data?.verified && !standalone) {
           saveStoredBotPass(data.token || localPass?.token, data.expiresAt || localPass?.expiresAt);
           hasPassedRef.current = true;
@@ -596,6 +622,10 @@ export default function BotCheckGate({
       })
       .catch(() => {
         if (cancelled) return;
+        if (!standalone && typeof navigator !== 'undefined' && navigator.onLine === false) {
+          setPhase('passed');
+          return;
+        }
         // On transient network error, never interrupt a user who already holds an unexpired pass
         if (localPass && !standalone) {
           hasPassedRef.current = true;
@@ -608,7 +638,7 @@ export default function BotCheckGate({
       cancelled = true;
       cleanupWorker();
     };
-  }, [runChallenge, cleanupWorker, standalone]);
+  }, [runChallenge, cleanupWorker, standalone, isOnline]);
 
   // Sync verification completion across multiple open tabs
   useEffect(() => {
@@ -637,7 +667,8 @@ export default function BotCheckGate({
 
   const showGateOverlay =
     standalone ||
-    (pathname !== '/bot-check' &&
+    (isOnline &&
+      pathname !== '/bot-check' &&
       (phase === 'calculating' ||
         phase === 'verifying' ||
         phase === 'verified' ||

@@ -631,6 +631,89 @@ service cloud.firestore {
       allow update, delete: if isSignedIn() && (isOwner(resource.data.author.id) || isAppOwner());
     }
 
+    // --- Reader Support & Special Access Chapter Requests ---
+    function isValidChapterSupportRequestCreate(data) {
+      return data.keys().hasAll([
+               'storyId',
+               'storyTitle',
+               'chapterId',
+               'chapterOrder',
+               'chapterTitle',
+               'authorId',
+               'readerId',
+               'reader',
+               'requestKind',
+               'provider',
+               'channelLabel',
+               'amountText',
+               'referenceCode',
+               'status',
+               'createdAt'
+             ])
+             && data.keys().hasOnly([
+               'storyId',
+               'storyTitle',
+               'chapterId',
+               'chapterOrder',
+               'chapterTitle',
+               'authorId',
+               'readerId',
+               'reader',
+               'requestKind',
+               'provider',
+               'channelLabel',
+               'amountText',
+               'referenceCode',
+               'receiptImageUrl',
+               'note',
+               'status',
+               'createdAt'
+             ])
+             && isValidDocId(data.storyId)
+             && data.storyTitle is string && data.storyTitle.size() <= 140
+             && isValidDocId(data.chapterId)
+             && data.chapterOrder is int && data.chapterOrder >= 0 && data.chapterOrder <= 5000
+             && data.chapterTitle is string && data.chapterTitle.size() <= 140
+             && isValidDocId(data.authorId)
+             && data.readerId == request.auth.uid
+             && data.reader is map && data.reader.id == request.auth.uid
+             && data.requestKind in ['special_access', 'in_kind_tip']
+             && data.provider in ['gcash', 'maya', 'bank', 'external', 'other']
+             && data.channelLabel is string && data.channelLabel.size() > 0 && data.channelLabel.size() <= 60
+             && data.amountText is string && data.amountText.size() <= 60
+             && data.referenceCode is string && data.referenceCode.size() > 0 && data.referenceCode.size() <= 120
+             && (!('receiptImageUrl' in data) || (data.receiptImageUrl is string && data.receiptImageUrl.size() <= 1000))
+             && (!('note' in data) || (data.note is string && data.note.size() <= 400))
+             && data.status == 'pending'
+             && data.createdAt == request.time
+             && exists(storyDocPath(data.storyId))
+             && get(storyDocPath(data.storyId)).data.author.id == data.authorId;
+    }
+
+    match /chapterSupportRequests/{requestId} {
+      allow get: if isValidDocId(requestId)
+                    && isSignedIn()
+                    && (isOwner(resource.data.readerId) || isOwner(resource.data.authorId) || isAppOwner());
+      allow list: if isSignedIn()
+                     && (isAppOwner() || resource.data.readerId == request.auth.uid || resource.data.authorId == request.auth.uid);
+      allow create: if isValidDocId(requestId)
+                       && isSignedIn()
+                       && isNotBanned()
+                       && isValidRateLimit()
+                       && isValidChapterSupportRequestCreate(request.resource.data);
+      allow update: if isValidDocId(requestId)
+                       && isSignedIn()
+                       && isNotBanned()
+                       && (isOwner(resource.data.authorId) || isAppOwner())
+                       && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'reviewedAt'])
+                       && request.resource.data.status in ['approved', 'declined']
+                       && request.resource.data.reviewedAt == request.time
+                       && (resource.data.status == 'pending' || isAppOwner());
+      allow delete: if isValidDocId(requestId)
+                       && isSignedIn()
+                       && (isOwner(resource.data.readerId) || isOwner(resource.data.authorId) || isAppOwner());
+    }
+
     // --- Default Deny Fallback ---
     match /{document=**} {
       allow read, write: if false;

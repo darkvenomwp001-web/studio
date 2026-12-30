@@ -95,12 +95,13 @@ import {
   WifiOff,
   Check,
   Globe,
-  Eraser
+  Eraser,
+  HeartHandshake
 } from 'lucide-react';
 import { useTheme } from 'next-themes';
 import { ScrollArea, ScrollBar } from '@/components/ui/scroll-area';
 import { Separator } from '@/components/ui/separator';
-import type { Story, Chapter, Annotation, Comment as CommentType } from '@/types'; 
+import type { Story, Chapter, Annotation, Comment as CommentType, User as AppUser } from '@/types'; 
 import { useToast } from '@/hooks/use-toast';
 import { useAuth } from '@/hooks/useAuth';
 import { cn, formatCompactNumber } from '@/lib/utils';
@@ -108,7 +109,7 @@ import { db, rtdb } from '@/lib/firebase';
 import { errorEmitter } from '@/firebase/error-emitter';
 import { FirestorePermissionError, type SecurityRuleContext } from '@/firebase/errors';
 import { ref, onValue } from 'firebase/database';
-import { doc, onSnapshot, updateDoc, Timestamp, addDoc, collection, serverTimestamp, increment, getDocs, query, where, limit, runTransaction } from 'firebase/firestore';
+import { doc, getDoc, onSnapshot, updateDoc, Timestamp, addDoc, collection, serverTimestamp, increment, getDocs, query, where, limit, runTransaction } from 'firebase/firestore';
 import { EditorContent, useEditor, BubbleMenu } from '@tiptap/react'
 import StarterKit from '@tiptap/starter-kit'
 import TiptapUnderline from '@tiptap/extension-underline'
@@ -142,6 +143,8 @@ import {
 } from '@/lib/chapter-stats';
 import { isAppOwner } from '@/lib/ownership';
 import CharacterProfileView from '@/components/compendium/CharacterProfileView';
+import ChapterSupportSheet from '@/components/story/ChapterSupportSheet';
+import { hasConfiguredAuthorSupport } from '@/lib/author-support';
 
 type FontSize = 'sm' | 'base' | 'lg' | 'xl';
 type FontFamily = 'sans' | 'serif';
@@ -381,6 +384,10 @@ export default function ChapterReaderClient({ storyId, chapterId }: { storyId: s
   const [isAccessGranted, setIsAccessGranted] = useState(false);
   const [accessReason, setAccessReason] = useState<'locked' | 'scheduled' | 'exclusive' | 'none'>('none');
   const [isVoting, setIsVoting] = useState(false);
+  const [isSupportSheetOpen, setIsSupportSheetOpen] = useState(false);
+  const [supportInitialTab, setSupportInitialTab] = useState<'support' | 'unlock'>('support');
+  const [authorSupportProfile, setAuthorSupportProfile] = useState<AppUser | null>(null);
+  const [isLoadingAuthorSupport, setIsLoadingAuthorSupport] = useState(false);
 
   // Discussion Node state
   const [paragraphCommentCounts, setParagraphCommentCounts] = useState<Record<string, number>>({});
@@ -907,6 +914,35 @@ export default function ChapterReaderClient({ storyId, chapterId }: { storyId: s
       unsubscribeStory();
     };
   }, [activeStoryId, activeChapterId, isOffline, applyStoryData]);
+
+  // Fetch author's reader-support & PH donation configuration when online
+  useEffect(() => {
+    const authorId = story?.author?.id;
+    if (!authorId || isOffline || !db) {
+      setAuthorSupportProfile(null);
+      return;
+    }
+    let cancelled = false;
+    setIsLoadingAuthorSupport(true);
+    getDoc(doc(db, 'users', authorId))
+      .then((snap) => {
+        if (cancelled) return;
+        if (snap.exists()) {
+          setAuthorSupportProfile({ id: snap.id, ...snap.data() } as AppUser);
+        } else {
+          setAuthorSupportProfile(null);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setAuthorSupportProfile(null);
+      })
+      .finally(() => {
+        if (!cancelled) setIsLoadingAuthorSupport(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [story?.author?.id, isOffline]);
 
   // Persist scroll reading progress periodically
   useEffect(() => {
@@ -3413,6 +3449,20 @@ export default function ChapterReaderClient({ storyId, chapterId }: { storyId: s
                                             </Button>
                                         </Link>
                                     )}
+                                    {hasConfiguredAuthorSupport(authorSupportProfile?.supportSettings) && (
+                                        <Button
+                                            type="button"
+                                            size="sm"
+                                            variant="outline"
+                                            className="rounded-full px-5 gap-2 border-primary/35 text-primary hover:bg-primary/10"
+                                            onClick={() => {
+                                                setSupportInitialTab('support');
+                                                setIsSupportSheetOpen(true);
+                                            }}
+                                        >
+                                            <HeartHandshake className="h-4 w-4" /> Support Writer
+                                        </Button>
+                                    )}
                                 </div>
                             )}
                         </aside>
@@ -3421,7 +3471,57 @@ export default function ChapterReaderClient({ storyId, chapterId }: { storyId: s
                 </article>
             </div>
         ) : (
-            <div className="flex flex-col items-center justify-center min-h-[70vh] p-6 sm:p-8 text-center animate-in fade-in zoom-in-95 duration-500"><Lock className="h-16 w-16 sm:h-20 sm:w-20 text-yellow-500/30 mb-6" /><h2 className="text-2xl sm:text-3xl font-headline font-bold mb-2">Chapter Locked</h2><p className="text-muted-foreground max-w-xs mb-10">This chapter is currently locked or scheduled for a later release.</p><Button variant="outline" className="rounded-full px-10 sm:px-12 h-12 sm:h-14 font-bold text-xs border-border/40" onClick={() => router.push(isOffline ? '/library' : `/stories/${activeStoryId}`)}>{isOffline ? 'Back to Library' : 'Back to Story'}</Button></div>
+            <div className="flex flex-col items-center justify-center min-h-[70vh] p-6 sm:p-8 text-center animate-in fade-in zoom-in-95 duration-500">
+              <div className="h-20 w-20 rounded-3xl bg-amber-500/10 border border-amber-500/25 flex items-center justify-center mb-6">
+                <Lock className="h-10 w-10 text-amber-500" />
+              </div>
+              <h2 className="text-2xl sm:text-3xl font-headline font-bold mb-2">
+                {accessReason === 'exclusive' ? 'Special Access Chapter' : 'Chapter Locked'}
+              </h2>
+              <p className="text-sm text-muted-foreground max-w-md mb-4 leading-relaxed">
+                {accessReason === 'exclusive'
+                  ? currentChapter?.supportUnlockEnabled
+                    ? `Support @${story.author?.username || 'the author'} with a voluntary in-kind contribution via GCash, Maya, Philippine Bank, or their external tip website to request unlock access.`
+                    : `This exclusive chapter is available to invited readers and supporters of @${story.author?.username || 'the author'}.`
+                  : 'This chapter is currently locked or scheduled for a later release.'}
+              </p>
+              {accessReason === 'exclusive' && (currentChapter?.supportSuggestedAmount || currentChapter?.supportPerksNote) && (
+                <div className="max-w-md w-full rounded-2xl border border-primary/25 bg-primary/5 p-4 mb-6 text-left space-y-1">
+                  {currentChapter.supportSuggestedAmount && (
+                    <p className="text-xs font-bold text-primary tabular-nums">
+                      Suggested In-Kind Contribution: {currentChapter.supportSuggestedAmount}
+                    </p>
+                  )}
+                  {currentChapter.supportPerksNote && (
+                    <p className="text-xs text-muted-foreground leading-relaxed">
+                      {currentChapter.supportPerksNote}
+                    </p>
+                  )}
+                </div>
+              )}
+              <div className="flex flex-wrap items-center justify-center gap-3">
+                {!isOffline && accessReason === 'exclusive' && (
+                  <Button
+                    type="button"
+                    className="rounded-full px-7 h-12 sm:h-13 font-bold text-xs sm:text-sm gap-2 shadow-lg shadow-primary/25"
+                    onClick={() => {
+                      setSupportInitialTab(hasConfiguredAuthorSupport(authorSupportProfile?.supportSettings) ? 'support' : 'unlock');
+                      setIsSupportSheetOpen(true);
+                    }}
+                  >
+                    <HeartHandshake className="h-4 w-4" />
+                    Donate / Request Access
+                  </Button>
+                )}
+                <Button
+                  variant="outline"
+                  className="rounded-full px-8 h-12 sm:h-13 font-bold text-xs border-border/50"
+                  onClick={() => router.push(isOffline ? '/library' : `/stories/${activeStoryId}`)}
+                >
+                  {isOffline ? 'Back to Library' : 'Back to Story'}
+                </Button>
+              </div>
+            </div>
         )}
       </main>
 
@@ -3430,18 +3530,18 @@ export default function ChapterReaderClient({ storyId, chapterId }: { storyId: s
         controlsVisible && !isInteractionLocked ? 'translate-y-0 opacity-100 pointer-events-auto' : 'translate-y-24 opacity-0 scale-95 pointer-events-none'
       )}>
         <div className="bg-card/90 text-foreground backdrop-blur-3xl border border-border/60 shadow-[0_25px_60px_rgba(0,0,0,0.35)] rounded-[2.5rem] p-2 flex items-center justify-between">
-            <Button variant="ghost" size="icon" className="h-12 w-12 rounded-full transition-all active:scale-90" onClick={() => prevChapterId && navigateToChapter(prevChapterId)} disabled={!prevChapterId}><ArrowLeft className="h-6 w-6" /></Button>
-            <div className="flex items-center gap-1 bg-muted/40 rounded-full p-1 border border-white/5 shadow-inner">
+            <Button variant="ghost" size="icon" className="h-12 w-12 rounded-full transition-all active:scale-90 shrink-0" onClick={() => prevChapterId && navigateToChapter(prevChapterId)} disabled={!prevChapterId}><ArrowLeft className="h-6 w-6" /></Button>
+            <div className="flex items-center gap-0.5 sm:gap-1 bg-muted/40 rounded-full p-1 border border-white/5 shadow-inner">
                 <Button
                   variant="ghost"
                   size="sm"
-                  className={cn("rounded-full h-10 md:h-12 px-5 gap-2.5 transition-all", isOffline && "opacity-40 cursor-not-allowed")}
+                  className={cn("rounded-full h-10 md:h-12 px-3.5 sm:px-5 gap-2 transition-all", isOffline && "opacity-40 cursor-not-allowed")}
                   onClick={handleVoteClick}
                   disabled={isVoting || isOffline}
                   title={isOffline ? "Voting unavailable offline" : "Vote for this chapter"}
                 >
                   <ThumbsUp className={cn("h-5 w-5", hasVotedCurrentChapter && "fill-primary text-primary")} />
-                  <span className="text-xs font-black">{formatCompactNumber(displayedChapterVotes)}</span>
+                  <span className="text-xs font-black tabular-nums">{formatCompactNumber(displayedChapterVotes)}</span>
                 </Button>
 
                 {isOffline || !commentsEnabled ? (
@@ -3449,22 +3549,48 @@ export default function ChapterReaderClient({ storyId, chapterId }: { storyId: s
                     variant="ghost"
                     size="sm"
                     disabled
-                    className="rounded-full h-10 md:h-12 px-5 gap-2.5 opacity-40 cursor-not-allowed"
+                    className="rounded-full h-10 md:h-12 px-3.5 sm:px-5 gap-2 opacity-40 cursor-not-allowed"
                     title={isOffline ? "Comments unavailable offline" : "Comments paused by author"}
                   >
                     <MessageSquare className="h-5 w-5" />
-                    <span className="text-xs font-black">{formatCompactNumber(currentChapter?.commentsCount || 0)}</span>
+                    <span className="text-xs font-black tabular-nums">{formatCompactNumber(currentChapter?.commentsCount || 0)}</span>
                   </Button>
                 ) : (
                   <Link href={`/stories/${activeStoryId}/read/${activeChapterId}/comments`} passHref>
-                    <Button variant="ghost" size="sm" className="rounded-full h-10 md:h-12 px-5 gap-2.5">
+                    <Button variant="ghost" size="sm" className="rounded-full h-10 md:h-12 px-3.5 sm:px-5 gap-2">
                       <MessageSquare className="h-5 w-5" />
-                      <span className="text-xs font-black">{formatCompactNumber(currentChapter?.commentsCount || 0)}</span>
+                      <span className="text-xs font-black tabular-nums">{formatCompactNumber(currentChapter?.commentsCount || 0)}</span>
                     </Button>
                   </Link>
                 )}
 
-                <div className="w-px h-6 bg-border/40 mx-1" />
+                <div className="w-px h-6 bg-border/40 mx-0.5 sm:mx-1" />
+
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon"
+                  disabled={isOffline}
+                  className={cn(
+                    "rounded-full h-10 md:h-12 w-10 md:w-12 transition-all",
+                    hasConfiguredAuthorSupport(authorSupportProfile?.supportSettings)
+                      ? "text-primary bg-primary/10 hover:bg-primary/20"
+                      : "text-foreground/80 hover:bg-muted/60",
+                    isOffline && "opacity-40 cursor-not-allowed"
+                  )}
+                  onClick={() => {
+                    setSupportInitialTab(!isAccessGranted && accessReason === 'exclusive' ? 'unlock' : 'support');
+                    setIsSupportSheetOpen(true);
+                  }}
+                  aria-label="Support author with GCash, Maya, Bank, or external donation site"
+                  title={
+                    isOffline
+                      ? "Support options unavailable offline"
+                      : "Support author (GCash, Maya, PH Bank, QR or external site)"
+                  }
+                >
+                  <HeartHandshake className="h-5 w-5" />
+                </Button>
 
                 <Button
                   variant="ghost"
@@ -3477,9 +3603,23 @@ export default function ChapterReaderClient({ storyId, chapterId }: { storyId: s
                   {isInLibrary ? <BookmarkCheck className="h-5 w-5" /> : <Plus className="h-5 w-5" />}
                 </Button>
             </div>
-            <Button variant="ghost" size="icon" className="h-12 w-12 rounded-full transition-all active:scale-90" onClick={() => nextChapterId && navigateToChapter(nextChapterId)} disabled={!nextChapterId}><ArrowRight className="h-6 w-6" /></Button>
+            <Button variant="ghost" size="icon" className="h-12 w-12 rounded-full transition-all active:scale-90 shrink-0" onClick={() => nextChapterId && navigateToChapter(nextChapterId)} disabled={!nextChapterId}><ArrowRight className="h-6 w-6" /></Button>
         </div>
       </footer>
+
+      {story && currentChapter && (
+        <ChapterSupportSheet
+          open={isSupportSheetOpen}
+          onOpenChange={setIsSupportSheetOpen}
+          story={story}
+          chapter={currentChapter}
+          authorProfile={authorSupportProfile}
+          isLoadingAuthor={isLoadingAuthorSupport}
+          isOffline={isOffline}
+          isLockedExclusive={!isAccessGranted && accessReason === 'exclusive'}
+          initialTab={supportInitialTab}
+        />
+      )}
       
       <Sheet open={isAnnotationDialogOpen} onOpenChange={handleAnnotationDialogOpenChange}>
           <SheetContent

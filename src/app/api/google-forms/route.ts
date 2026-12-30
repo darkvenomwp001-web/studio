@@ -17,7 +17,14 @@ function getBearerHeader(req: NextRequest): string | null {
 }
 
 function extractGoogleApiError(payload: any, fallback: string): string {
-  return payload?.error?.message || payload?.message || fallback;
+  const raw = payload?.error?.message || payload?.message || '';
+  if (/has not been used in project|is disabled/i.test(raw)) {
+    return 'Google Forms API (forms.googleapis.com) is not enabled in the Google Cloud project yet. Enable "Google Forms API" in Google Cloud Console and try again.';
+  }
+  if (/insufficient authentication scopes|insufficient permission/i.test(raw)) {
+    return 'Google Forms permissions were not granted. Disconnect and reconnect Google Forms, and allow Forms access on the Google prompt.';
+  }
+  return raw || fallback;
 }
 
 function buildWriterFormRequests(rawConfig: any) {

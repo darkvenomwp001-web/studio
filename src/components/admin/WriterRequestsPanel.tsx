@@ -170,6 +170,7 @@ export default function WriterRequestsPanel({
   const [formsToken, setFormsToken] = useState<string | null>(() => getGoogleFormsAccessToken());
   const [formsAccountEmail, setFormsAccountEmail] = useState<string | null>(() => getGoogleFormsAccountEmail());
   const [connectingGoogle, setConnectingGoogle] = useState(false);
+  const [googleConnectError, setGoogleConnectError] = useState<string | null>(null);
   const [creatingForm, setCreatingForm] = useState(false);
   const [confirmCreateOpen, setConfirmCreateOpen] = useState(false);
   const [loadingResponses, setLoadingResponses] = useState(false);
@@ -376,6 +377,7 @@ export default function WriterRequestsPanel({
 
   const handleConnectGoogleForms = async (loginHint?: string | null) => {
     setConnectingGoogle(true);
+    setGoogleConnectError(null);
     setResponsesError(null);
     try {
       const { accessToken, email } = await connectGoogleForms(loginHint);
@@ -386,9 +388,12 @@ export default function WriterRequestsPanel({
         description: email ? `Connected as ${email}` : 'Ready to create your form and read responses.',
       });
     } catch (err: any) {
+      const msg =
+        err?.message || 'Sign-in was cancelled or blocked. Please allow pop-ups and try again.';
+      setGoogleConnectError(msg);
       toast({
         title: 'Could not connect Google Forms',
-        description: err?.message || 'Sign-in was cancelled or blocked. Please allow pop-ups and try again.',
+        description: msg,
         variant: 'destructive',
       });
     } finally {
@@ -974,6 +979,12 @@ export default function WriterRequestsPanel({
                   loading={connectingGoogle}
                   label="Sign in with Google"
                 />
+              </div>
+            )}
+            {googleConnectError && (
+              <div className="rounded-lg border border-destructive/40 bg-destructive/10 p-2.5 text-[11px] text-destructive leading-relaxed flex items-start gap-2">
+                <AlertCircle className="h-3.5 w-3.5 shrink-0 mt-0.5" />
+                <span>{googleConnectError}</span>
               </div>
             )}
             {validResponderUrl && (

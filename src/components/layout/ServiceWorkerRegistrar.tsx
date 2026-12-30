@@ -71,7 +71,7 @@ export default function ServiceWorkerRegistrar() {
         if (navigator.onLine && 'caches' in window) {
           const res = await fetch('/library', { credentials: 'same-origin' });
           if (res && res.ok) {
-            const cache = await caches.open('d4rkv3nom-pages-v8');
+            const cache = await caches.open('d4rkv3nom-pages-v20');
             await cache.put('/library', res);
           }
         }
@@ -80,7 +80,12 @@ export default function ServiceWorkerRegistrar() {
       }
     };
 
-    if (document.readyState === 'complete') {
+    const isDevPreviewHost =
+      window.location.hostname === 'localhost' ||
+      window.location.hostname === '127.0.0.1' ||
+      window.location.hostname.startsWith('ais-dev-');
+
+    if (isDevPreviewHost || document.readyState === 'complete') {
       registerSW();
     } else {
       window.addEventListener('load', registerSW, { once: true });

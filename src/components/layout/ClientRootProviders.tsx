@@ -34,9 +34,9 @@ export default function ClientRootProviders({
       disableTransitionOnChange
     >
       <DynamicIslandProvider>
+        <ChunkRecoveryGuard />
         <BotCheckGate>
           <AuthProvider>
-            <ChunkRecoveryGuard />
             <ServiceWorkerRegistrar />
             <AutoNightModeManager />
             <AppearanceManager />

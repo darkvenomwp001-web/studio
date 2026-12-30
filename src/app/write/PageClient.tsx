@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
-import { Loader2, BookOpen, Feather, Lock, ArrowLeft, Plus } from 'lucide-react';
+import { Loader2, BookOpen, Feather, Lock, ArrowLeft, Plus, HeartHandshake } from 'lucide-react';
 import { canWriteStories, getAccountRoleLabel } from '@/lib/ownership';
 import { useState, useEffect, useMemo, Suspense } from 'react';
 import type { Story } from '@/types';
@@ -223,14 +223,25 @@ function DashboardContent() {
             </TabsTrigger>
           </TabsList>
 
-          <Link
-            href="/write/edit-details"
-            aria-label="Create new story"
-            title="Create new story"
-            className="inline-flex items-center justify-center h-11 w-11 rounded-full bg-primary text-primary-foreground shadow-md shadow-primary/20 hover:bg-primary/90 active:scale-95 transition-all shrink-0"
-          >
-            <Plus className="h-5 w-5" />
-          </Link>
+          <div className="flex items-center gap-2 shrink-0">
+            <Link
+              href="/settings/profile#support-donations"
+              aria-label="Donations and Support Setup"
+              title="Set up GCash, Maya, Bank QR & Donations"
+              className="inline-flex items-center justify-center gap-1.5 h-11 px-3.5 rounded-full border border-border/60 bg-card/70 hover:bg-muted/80 text-xs font-semibold text-foreground transition-all shrink-0 whitespace-nowrap"
+            >
+              <HeartHandshake className="h-4 w-4 text-primary shrink-0" />
+              <span className="hidden sm:inline">Donations &amp; QR</span>
+            </Link>
+            <Link
+              href="/write/edit-details"
+              aria-label="Create new story"
+              title="Create new story"
+              className="inline-flex items-center justify-center h-11 w-11 rounded-full bg-primary text-primary-foreground shadow-md shadow-primary/20 hover:bg-primary/90 active:scale-95 transition-all shrink-0"
+            >
+              <Plus className="h-5 w-5" />
+            </Link>
+          </div>
         </div>
 
         <TabsContent value="published" className="mt-0 focus-visible:outline-none">

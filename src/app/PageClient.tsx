@@ -12,17 +12,26 @@ import {
   Radio,
   RefreshCw,
   AlertCircle,
-  Palette
+  Palette,
+  Pause,
+  Play,
+  BookOpen,
 } from 'lucide-react';
 import StoryCard from '@/components/shared/StoryCard';
 import CompactStoryCard from '@/components/shared/CompactStoryCard';
 import StorySpotlightOverlay, { type SpotlightStory } from '@/components/shared/StorySpotlightOverlay';
 import { useAuth } from '@/hooks/useAuth';
+import { useOnlineStatus } from '@/hooks/useOnlineStatus';
 import Image from 'next/image';
 import type { Story, CarouselSlide } from '@/types';
-import { getBannerAspectClass } from '@/lib/homepage-display';
+import {
+  getBannerAspectClass,
+  getCarouselObjectPositionClass,
+  getCarouselOverlayClass,
+  getCarouselSlideScheduleState,
+} from '@/lib/homepage-display';
 import { useHomepageDisplay } from '@/context/HomepageDisplayProvider';
-import { useEffect, useRef, useState, Suspense } from 'react';
+import { useEffect, useMemo, useRef, useState, Suspense } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { db } from '@/lib/firebase';
 import { collection, onSnapshot, query, where, orderBy, limit as firestoreLimit, doc, getDoc } from 'firebase/firestore';
@@ -31,7 +40,7 @@ import Header from '@/components/layout/Header';
 import BottomNavigationBar from '@/components/layout/BottomNavigationBar';
 import StatusFeature from '@/components/status/StatusFeature';
 import PromptCard from '@/components/shared/PromptCard';
-import { Carousel, CarouselContent, CarouselItem, CarouselNext, CarouselPrevious } from '@/components/ui/carousel';
+import { Carousel, CarouselContent, CarouselItem, CarouselNext, CarouselPrevious, type CarouselApi } from '@/components/ui/carousel';
 import Autoplay from "embla-carousel-autoplay";
 import AnnotationFeed from '@/components/annotations/AnnotationFeed';
 import ThreadsFeed from '@/components/threads/ThreadsFeed';
@@ -42,15 +51,70 @@ import { ScrollArea } from '@/components/ui/scroll-area';
 
 function ForYouTabContent() {
   const { user } = useAuth();
+  const isOnline = useOnlineStatus();
   const { config: displayConfig } = useHomepageDisplay();
   const [allStories, setAllStories] = useState<Story[]>([]);
   const [carouselSlides, setCarouselSlides] = useState<CarouselSlide[]>([]);
   const [isDataLoading, setIsDataLoading] = useState(true);
   const [activeReadingList, setActiveReadingList] = useState<any[]>([]);
   const [spotlightState, setSpotlightState] = useState<{ stories: SpotlightStory[]; index: number } | null>(null);
-  const autoplayPlugin = useRef(
-    Autoplay({ delay: 3000, stopOnInteraction: false, stopOnMouseEnter: true })
-  );
+  const [carouselApi, setCarouselApi] = useState<CarouselApi>();
+  const [activeSlideIndex, setActiveSlideIndex] = useState(0);
+  const [isUserPaused, setIsUserPaused] = useState(false);
+  const [prefersReducedMotion, setPrefersReducedMotion] = useState(false);
+  const [failedSlideImages, setFailedSlideImages] = useState<Record<string, boolean>>({});
+
+  const autoplayDelayMs = displayConfig.carouselAutoplayMs ?? 4500;
+  const isAutoplayConfigured = displayConfig.carouselAutoplay !== false;
+  const autoplayPlugins = useMemo(() => {
+    if (!isAutoplayConfigured || prefersReducedMotion) return [];
+    return [Autoplay({ delay: autoplayDelayMs, stopOnInteraction: false, stopOnMouseEnter: true })];
+  }, [autoplayDelayMs, isAutoplayConfigured, prefersReducedMotion]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return;
+    const mq = window.matchMedia('(prefers-reduced-motion: reduce)');
+    setPrefersReducedMotion(mq.matches);
+    const onChange = (e: MediaQueryListEvent) => setPrefersReducedMotion(e.matches);
+    mq.addEventListener?.('change', onChange);
+    return () => mq.removeEventListener?.('change', onChange);
+  }, []);
+
+  useEffect(() => {
+    if (!carouselApi) return;
+    const handleSelect = () => {
+      setActiveSlideIndex(carouselApi.selectedScrollSnap());
+    };
+    handleSelect();
+    carouselApi.on('select', handleSelect);
+    carouselApi.on('reInit', handleSelect);
+    return () => {
+      carouselApi.off('select', handleSelect);
+      carouselApi.off('reInit', handleSelect);
+    };
+  }, [carouselApi]);
+
+  useEffect(() => {
+    const autoplayPlugin = carouselApi?.plugins()?.autoplay as
+      | { play?: (jump?: boolean) => void; stop?: () => void }
+      | undefined;
+    if (!autoplayPlugin) return;
+
+    const syncPlayback = () => {
+      const hidden = typeof document !== 'undefined' && document.hidden;
+      if (isUserPaused || hidden || !isOnline || prefersReducedMotion || !isAutoplayConfigured) {
+        autoplayPlugin.stop?.();
+      } else {
+        autoplayPlugin.play?.();
+      }
+    };
+
+    syncPlayback();
+    document.addEventListener('visibilitychange', syncPlayback);
+    return () => {
+      document.removeEventListener('visibilitychange', syncPlayback);
+    };
+  }, [carouselApi, isUserPaused, isOnline, prefersReducedMotion, isAutoplayConfigured]);
 
   useEffect(() => {
     if (!db) {
@@ -147,7 +211,10 @@ function ForYouTabContent() {
     };
   }, [user?.readingList]);
 
-  const validSlides = carouselSlides.filter(s => s && !!s.imageUrl && !!s.ctaLink);
+  const nowMs = Date.now();
+  const validSlides = carouselSlides.filter(
+    (s) => s && !!s.imageUrl && !!s.ctaLink && getCarouselSlideScheduleState(s, nowMs) === 'live'
+  );
   const trendingStories = [...allStories].filter(s => !!s).sort((a,b) => ((b.views || 0) + ((b as any).rating || 0) * 100) - ((a.views || 0) + ((a as any).rating || 0) * 100)).slice(0, 12);
 
   if (isDataLoading) return <div className="flex justify-center py-20"><Loader2 className="animate-spin text-primary" /></div>;
@@ -156,35 +223,140 @@ function ForYouTabContent() {
     <div className="space-y-4 animate-in fade-in duration-700">
       {validSlides.length > 0 && (
         <div className="w-full max-w-[1440px] mx-auto md:px-6 lg:px-8">
-          <Carousel plugins={[autoplayPlugin.current]} opts={{ loop: true }} className="w-full relative group">
-              <CarouselContent className="-ml-0">
-                  {validSlides.map(slide => (
-                      <CarouselItem key={slide.id} className="pl-0 basis-full">
-                          <Link
-                            href={slide.ctaLink || '/'}
-                            style={{
-                              borderBottomLeftRadius: `${displayConfig.bannerRadius}px`,
-                              borderBottomRightRadius: `${displayConfig.bannerRadius}px`,
-                            }}
-                            className={cn(
-                              'block relative overflow-hidden bg-muted md:rounded-t-[24px]',
-                              getBannerAspectClass(displayConfig.bannerHeight)
-                            )}
-                          >
-                              <Image src={slide.imageUrl} alt={slide.title || ''} fill className="object-cover" />
-                              <div className="absolute inset-0 bg-gradient-to-t from-background/80 to-transparent flex flex-col justify-end p-4 sm:p-8 lg:p-10">
-                                  <Button size="sm" className="rounded-full w-fit px-5 sm:px-10 sm:h-11 sm:text-base font-bold shadow-xl">{(slide as any).ctaText || 'Read Now'}</Button>
-                              </div>
-                          </Link>
-                      </CarouselItem>
-                  ))}
-              </CarouselContent>
-              {validSlides.length > 1 && (
-                <>
-                  <CarouselPrevious className="hidden md:flex left-4 h-10 w-10 bg-background/75 hover:bg-background/95 backdrop-blur-md border-border/50 opacity-80 group-hover:opacity-100 transition-opacity" />
-                  <CarouselNext className="hidden md:flex right-4 h-10 w-10 bg-background/75 hover:bg-background/95 backdrop-blur-md border-border/50 opacity-80 group-hover:opacity-100 transition-opacity" />
-                </>
-              )}
+          <Carousel
+            setApi={setCarouselApi}
+            plugins={autoplayPlugins}
+            opts={{ loop: validSlides.length > 1 }}
+            className="w-full relative group"
+          >
+            <CarouselContent className="-ml-0">
+              {validSlides.map((slide, idx) => {
+                const isCentered = slide.textAlign === 'center';
+                const imageFailed = Boolean(failedSlideImages[slide.id]);
+                return (
+                  <CarouselItem key={slide.id} className="pl-0 basis-full">
+                    <Link
+                      href={slide.ctaLink || '/'}
+                      style={{
+                        borderBottomLeftRadius: `${displayConfig.bannerRadius}px`,
+                        borderBottomRightRadius: `${displayConfig.bannerRadius}px`,
+                      }}
+                      className={cn(
+                        'block relative overflow-hidden bg-zinc-950 md:rounded-t-[24px]',
+                        getBannerAspectClass(displayConfig.bannerHeight)
+                      )}
+                    >
+                      {!imageFailed ? (
+                        <Image
+                          src={slide.imageUrl}
+                          alt={slide.title || 'Featured story banner'}
+                          fill
+                          priority={idx === 0}
+                          sizes="(max-width: 768px) 100vw, 1440px"
+                          referrerPolicy="no-referrer"
+                          onError={() =>
+                            setFailedSlideImages((prev) => ({ ...prev, [slide.id]: true }))
+                          }
+                          className={cn(
+                            'object-cover transition-transform duration-700 ease-out group-hover:scale-[1.02]',
+                            getCarouselObjectPositionClass(slide.focalPoint)
+                          )}
+                        />
+                      ) : (
+                        <div className="absolute inset-0 bg-gradient-to-br from-zinc-900 via-zinc-800 to-stone-900 flex items-center justify-center">
+                          <BookOpen className="h-12 w-12 text-white/20" />
+                        </div>
+                      )}
+
+                      <div
+                        className={cn(
+                          'absolute inset-0 flex flex-col justify-end p-5 sm:p-8 lg:p-11',
+                          getCarouselOverlayClass(slide.overlayOpacity),
+                          isCentered ? 'items-center text-center' : 'items-start text-left'
+                        )}
+                      >
+                        <div
+                          className={cn(
+                            'max-w-2xl space-y-1.5 sm:space-y-2.5 pb-5 sm:pb-3',
+                            isCentered && 'flex flex-col items-center'
+                          )}
+                        >
+                          {slide.kicker && (
+                            <p className="text-[11px] sm:text-xs font-semibold tracking-wider text-white/85 uppercase">
+                              {slide.kicker}
+                            </p>
+                          )}
+                          {slide.title && (
+                            <h2 className="font-headline text-xl sm:text-3xl lg:text-4xl font-bold leading-tight text-white text-balance drop-shadow-sm">
+                              {slide.title}
+                            </h2>
+                          )}
+                          {slide.subtitle && (
+                            <p className="text-xs sm:text-sm text-white/85 line-clamp-2 max-w-xl leading-relaxed">
+                              {slide.subtitle}
+                            </p>
+                          )}
+                          <div className="pt-1.5 sm:pt-2">
+                            <Button
+                              size="sm"
+                              className="rounded-full w-fit px-6 sm:px-9 h-9 sm:h-11 text-xs sm:text-sm font-bold shadow-xl"
+                            >
+                              {slide.ctaText || 'Read Now'}
+                            </Button>
+                          </div>
+                        </div>
+                      </div>
+                    </Link>
+                  </CarouselItem>
+                );
+              })}
+            </CarouselContent>
+
+            {validSlides.length > 1 && (
+              <>
+                <CarouselPrevious className="hidden md:flex left-4 h-10 w-10 bg-background/75 hover:bg-background/95 backdrop-blur-md border-border/50 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity" />
+                <CarouselNext className="hidden md:flex right-4 h-10 w-10 bg-background/75 hover:bg-background/95 backdrop-blur-md border-border/50 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity" />
+
+                {isAutoplayConfigured && !prefersReducedMotion && (
+                  <button
+                    type="button"
+                    onClick={() => setIsUserPaused((p) => !p)}
+                    aria-label={isUserPaused ? 'Resume slideshow autoplay' : 'Pause slideshow autoplay'}
+                    className="hidden sm:inline-flex items-center justify-center absolute top-3.5 right-3.5 z-10 h-9 w-9 rounded-full bg-black/45 hover:bg-black/70 text-white backdrop-blur-md border border-white/15 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity"
+                  >
+                    {isUserPaused ? <Play className="h-3.5 w-3.5 fill-current" /> : <Pause className="h-3.5 w-3.5" />}
+                  </button>
+                )}
+
+                {displayConfig.showCarouselDots !== false && (
+                  <div
+                    className="absolute bottom-3 left-1/2 -translate-x-1/2 z-10 flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-black/35 backdrop-blur-sm"
+                    role="tablist"
+                    aria-label="Featured banner slides"
+                  >
+                    {validSlides.map((slide, idx) => {
+                      const isCurrent = idx === activeSlideIndex;
+                      return (
+                        <button
+                          key={slide.id}
+                          type="button"
+                          role="tab"
+                          aria-selected={isCurrent}
+                          aria-label={`Go to slide ${idx + 1}: ${slide.title || 'Featured'}`}
+                          onClick={() => carouselApi?.scrollTo(idx)}
+                          className={cn(
+                            'h-1.5 rounded-full transition-all duration-300',
+                            isCurrent
+                              ? 'w-6 bg-white'
+                              : 'w-1.5 bg-white/45 hover:bg-white/75'
+                          )}
+                        />
+                      );
+                    })}
+                  </div>
+                )}
+              </>
+            )}
           </Carousel>
         </div>
       )}
